@@ -1,0 +1,753 @@
+"""
+Planner application services.
+"""
+from __future__ import annotations
+from datetime import datetime, timedelta, date
+from typing import Optional, List
+import uuid
+from django.db import transaction, models
+from django.utils import timezone
+from shared.application.services import ApplicationService
+from shared.domain.exceptions import (
+    NotFoundError, ValidationError, ConflictError, CircularDependencyError,
+    InvalidTransitionError
+)
+from modules.planner.domain.exceptions import TimerAlreadyRunningError
+from shared.pagination import PaginationParams, paginate_queryset, build_paginated_response
+from shared.utilities.timezone import get_user_timezone, utc_now
+from shared.utilities.recurrence import get_occurrences_in_range
+from modules.planner.domain.entities import Task, TaskDependency, CalendarEvent, TimeEntry, TimeBlock
+from modules.planner.domain.enums import TaskStatus, TaskPriority, EventType, DependencyType
+from modules.planner.application.commands import *
+from modules.planner.application.queries import *
+from modules.planner.application.dto import *
+from modules.planner.infrastructure.repositories import (
+    TaskRepository, TaskDependencyRepository, CalendarEventRepository,
+    TimeEntryRepository, TimeBlockRepository
+)
+
+
+class TaskService(ApplicationService):
+    """Task management service."""
+
+    def __init__(self):
+        super().__init__()
+        self.task_repo = TaskRepository()
+        self.dependency_repo = TaskDependencyRepository()
+
+    def create_task(self, command: CreateTaskCommand) -> TaskDTO:
+        """Create a new task."""
+        # Validate parent task if provided
+        if command.parent_task_id:
+            parent = self.task_repo.get_by_id(command.parent_task_id, command.owner_id)
+            if not parent:
+                raise NotFoundError("Parent task not found")
+
+        # Validate project/node/goal exist (would check respective repositories)
+        # For now, skip cross-module validation
+
+        task = Task(
+            owner_id=command.owner_id,
+            title=command.title,
+            description=command.description,
+            status=command.status,
+            priority=command.priority,
+            start_date=command.start_date,
+            due_date=command.due_date,
+            estimated_duration=command.estimated_duration,
+            project_id=command.project_id,
+            project_node_id=command.project_node_id,
+            parent_task_id=command.parent_task_id,
+            tags=command.tag_ids,
+            category_id=command.category_id,
+        )
+
+        task = self.task_repo.create(task)
+        self.publish_domain_events(task)
+
+        return self._task_to_dto(task)
+
+    def update_task(self, command: UpdateTaskCommand) -> TaskDTO:
+        """Update a task."""
+        task = self.task_repo.get_by_id(command.task_id, command.owner_id)
+        if not task:
+            raise NotFoundError("Task not found")
+
+        # Validate parent task
+        if command.parent_task_id is not None:
+            if command.parent_task_id == command.task_id:
+                raise CircularDependencyError("Task cannot be its own parent")
+            if command.parent_task_id:
+                parent = self.task_repo.get_by_id(command.parent_task_id, command.owner_id)
+                if not parent:
+                    raise NotFoundError("Parent task not found")
+                # Check for cycles
+                if self._would_create_cycle(task, command.parent_task_id):
+                    raise CircularDependencyError("Would create circular dependency")
+
+        # Build update dict
+        updates = {}
+        if command.title is not None:
+            updates["title"] = command.title
+        if command.description is not None:
+            updates["description"] = command.description
+        if command.status is not None:
+            updates["status"] = command.status
+        if command.priority is not None:
+            updates["priority"] = command.priority
+        if command.start_date is not None:
+            updates["start_date"] = command.start_date
+        if command.due_date is not None:
+            updates["due_date"] = command.due_date
+        if command.estimated_duration is not None:
+            updates["estimated_duration"] = command.estimated_duration
+        if command.project_id is not None:
+            updates["project_id"] = command.project_id
+        if command.project_node_id is not None:
+            updates["project_node_id"] = command.project_node_id
+        if command.goal_id is not None:
+            updates["goal_id"] = command.goal_id
+        if command.parent_task_id is not None:
+            updates["parent_task_id"] = command.parent_task_id
+        if command.tag_ids is not None:
+            updates["tags"] = command.tag_ids
+        if command.category_id is not None:
+            updates["category_id"] = command.category_id
+
+        task.update(**updates)
+        self.task_repo.update(task)
+        self.publish_domain_events(task)
+
+        return self._task_to_dto(task)
+
+    def complete_task(self, command: CompleteTaskCommand) -> TaskDTO:
+        """Complete a task."""
+        task = self.task_repo.get_by_id(command.task_id, command.owner_id)
+        if not task:
+            raise NotFoundError("Task not found")
+
+        task.complete()
+        self.task_repo.update(task)
+        self.publish_domain_events(task)
+
+        return self._task_to_dto(task)
+
+    def cancel_task(self, command: CancelTaskCommand) -> TaskDTO:
+        """Cancel a task."""
+        task = self.task_repo.get_by_id(command.task_id, command.owner_id)
+        if not task:
+            raise NotFoundError("Task not found")
+
+        task.cancel()
+        self.task_repo.update(task)
+        self.publish_domain_events(task)
+
+        return self._task_to_dto(task)
+
+    def archive_task(self, command: ArchiveTaskCommand) -> TaskDTO:
+        """Archive a task."""
+        task = self.task_repo.get_by_id(command.task_id, command.owner_id)
+        if not task:
+            raise NotFoundError("Task not found")
+
+        task.archive()
+        self.task_repo.update(task)
+        self.publish_domain_events(task)
+
+        return self._task_to_dto(task)
+
+    def reopen_task(self, command: ReopenTaskCommand) -> TaskDTO:
+        """Reopen a completed task."""
+        task = self.task_repo.get_by_id(command.task_id, command.owner_id)
+        if not task:
+            raise NotFoundError("Task not found")
+
+        task.reopen()
+        self.task_repo.update(task)
+        self.publish_domain_events(task)
+
+        return self._task_to_dto(task)
+
+    def get_task(self, query: GetTaskQuery) -> TaskDTO:
+        """Get a single task."""
+        task = self.task_repo.get_by_id(query.task_id, query.owner_id, query.include_deleted)
+        if not task:
+            raise NotFoundError("Task not found")
+        return self._task_to_dto(task)
+
+    def list_tasks(self, query: ListTasksQuery) -> TaskListResponse:
+        """List tasks with filters."""
+        qs = self.task_repo.for_owner(query.owner_id)
+
+        if query.status:
+            qs = qs.filter(status__in=[s.value for s in query.status])
+        if query.priority:
+            qs = qs.filter(priority__in=query.priority)
+        if query.project_id:
+            qs = qs.filter(project_id=query.project_id)
+        if query.project_node_id:
+            qs = qs.filter(project_node_id=query.project_node_id)
+        if query.goal_id:
+            qs = qs.filter(goal_id=query.goal_id)
+        if query.tag_ids:
+            qs = qs.filter(tags__id__in=query.tag_ids).distinct()
+        if query.category_id:
+            qs = qs.filter(category_id=query.category_id)
+        if query.overdue_only:
+            qs = qs.filter(due_date__lt=utc_now()).exclude(
+                status__in=[TaskStatus.DONE.value, TaskStatus.CANCELLED.value]
+            )
+        if query.due_before:
+            qs = qs.filter(due_date__lt=query.due_before)
+        if query.due_after:
+            qs = qs.filter(due_date__gt=query.due_after)
+        if query.search:
+            qs = qs.filter(
+                models.Q(title__icontains=query.search) |
+                models.Q(description__icontains=query.search)
+            )
+
+        qs = qs.order_by(*query.ordering)
+
+        items, total = paginate_queryset(qs, query.params)
+        return TaskListResponse(
+            items=[self._task_to_dto(t) for t in items],
+            total=total,
+            page=query.params.page,
+            page_size=query.params.page_size,
+            total_pages=(total + query.params.page_size - 1) // query.params.page_size,
+        )
+
+    def create_dependency(self, command: CreateTaskDependencyCommand) -> TaskDependencyDTO:
+        """Create a task dependency."""
+        # Validate both tasks exist and belong to owner
+        pred = self.task_repo.get_by_id(command.predecessor_id, command.owner_id)
+        succ = self.task_repo.get_by_id(command.successor_id, command.owner_id)
+        if not pred or not succ:
+            raise NotFoundError("One or both tasks not found")
+
+        if command.predecessor_id == command.successor_id:
+            raise CircularDependencyError("Task cannot depend on itself")
+
+        # Check for cycles
+        dep = TaskDependency(
+            predecessor_id=command.predecessor_id,
+            successor_id=command.successor_id,
+            dependency_type=command.dependency_type,
+            lag=command.lag,
+        )
+
+        # Validate no cycle with existing dependencies
+        existing = self.dependency_repo.get_for_task(command.owner_id)
+        if not dep.validate_no_cycle(existing + [dep]):
+            raise CircularDependencyError("Dependency would create a cycle")
+
+        self.dependency_repo.create(dep)
+        return self._dependency_to_dto(dep)
+
+    def delete_dependency(self, command: DeleteTaskDependencyCommand) -> None:
+        """Delete a task dependency."""
+        dep = self.dependency_repo.get_by_id(command.dependency_id)
+        if not dep:
+            raise NotFoundError("Dependency not found")
+
+        # Verify ownership through tasks
+        pred = self.task_repo.get_by_id(dep.predecessor_id, command.owner_id)
+        if not pred:
+            raise NotFoundError("Dependency not found")
+
+        self.dependency_repo.delete(dep)
+
+    def get_dependencies(self, query: GetTaskDependenciesQuery) -> List[TaskDependencyDTO]:
+        """Get task dependencies."""
+        deps = self.dependency_repo.get_for_task(query.task_id, query.owner_id, query.direction)
+        return [self._dependency_to_dto(d) for d in deps]
+
+    def _would_create_cycle(self, task: Task, new_parent_id: uuid.UUID) -> bool:
+        """Check if setting new parent would create a cycle."""
+        current_id = new_parent_id
+        while current_id:
+            if current_id == task.id:
+                return True
+            parent = self.task_repo.get_by_id(current_id, task.owner_id)
+            if not parent or not parent.parent_task_id:
+                break
+            current_id = parent.parent_task_id
+        return False
+
+    def _task_to_dto(self, task) -> TaskDTO:
+        # Handle both domain entity (owner_id) and model (owner)
+        owner_id = getattr(task, 'owner_id', None)
+        if owner_id is None and hasattr(task, 'owner'):
+            owner_id = task.owner.id if task.owner else None
+        
+        # Handle tags - domain entity has list, model has ManyToManyManager
+        tags = getattr(task, 'tags', None)
+        if hasattr(tags, 'all'):
+            tags = [t.id for t in tags.all()]
+        
+        return TaskDTO(
+            id=task.id,
+            owner_id=owner_id,
+            title=task.title,
+            description=task.description,
+            status=task.status,
+            priority=task.priority,
+            start_date=task.start_date,
+            due_date=task.due_date,
+            estimated_duration=task.estimated_duration,
+            actual_duration=task.actual_duration,
+            project_id=task.project_id,
+            project_node_id=task.project_node_id,
+            parent_task_id=task.parent_task_id,
+            tags=tags or [],
+            category_id=task.category_id,
+            completed_at=task.completed_at,
+            cancelled_at=task.cancelled_at,
+            archived_at=task.archived_at,
+            created_at=task.created_at,
+            updated_at=task.updated_at,
+        )
+
+    def _dependency_to_dto(self, dep: TaskDependency) -> TaskDependencyDTO:
+        return TaskDependencyDTO(
+            id=dep.id,
+            predecessor_id=dep.predecessor_id,
+            successor_id=dep.successor_id,
+            dependency_type=dep.dependency_type,
+            lag=dep.lag,
+            created_at=dep.created_at,
+        )
+
+
+class CalendarService(ApplicationService):
+    """Calendar service."""
+
+    def __init__(self):
+        super().__init__()
+        self.event_repo = CalendarEventRepository()
+
+    def create_event(self, command: CreateCalendarEventCommand) -> CalendarEventDTO:
+        """Create a calendar event."""
+        event = CalendarEvent(
+            owner_id=command.owner_id,
+            title=command.title,
+            description=command.description,
+            event_type=command.event_type,
+            start=command.start,
+            end=command.end,
+            timezone=command.timezone,
+            all_day=command.all_day,
+            location=command.location,
+            contact_ids=command.contact_ids,
+            recurrence_rule=command.recurrence_rule or "",
+            recurrence_exceptions=command.recurrence_exceptions,
+            reminder_minutes=command.reminder_minutes,
+            task_id=command.task_id,
+        )
+
+        event = self.event_repo.create(event)
+        self.publish_domain_events(event)
+
+        return self._event_to_dto(event)
+
+    def update_event(self, command: UpdateCalendarEventCommand) -> CalendarEventDTO:
+        """Update a calendar event."""
+        event = self.event_repo.get_by_id(command.event_id, command.owner_id)
+        if not event:
+            raise NotFoundError("Event not found")
+
+        updates = {}
+        for field in ["title", "description", "event_type", "start", "end", "timezone",
+                      "all_day", "location", "contact_ids", "status", "recurrence_rule",
+                      "recurrence_exceptions", "reminder_minutes"]:
+            value = getattr(command, field)
+            if value is not None:
+                updates[field] = value
+
+        event.update(**updates)
+        self.event_repo.update(event)
+        self.publish_domain_events(event)
+
+        return self._event_to_dto(event)
+
+    def get_events(self, query: GetCalendarEventsQuery) -> CalendarEventListResponse:
+        """Get calendar events in range."""
+        qs = self.event_repo.for_owner(query.owner_id)
+
+        if query.include_recurring:
+            # Include recurring events by expanding them
+            events = self.event_repo.get_events_in_range(
+                query.owner_id, query.start_date, query.end_date
+            )
+            items = [self._event_to_dto(e) for e in events]
+            total = len(items)
+        else:
+            qs = qs.filter(start__gte=query.start_date, end__lte=query.end_date)
+            if query.event_types:
+                qs = qs.filter(event_type__in=[t.value for t in query.event_types])
+            qs = qs.order_by("start")
+            items, total = paginate_queryset(qs, PaginationParams(page=1, page_size=1000))
+
+        return CalendarEventListResponse(
+            items=items,
+            total=total,
+            page=1,
+            page_size=total,
+            total_pages=1,
+        )
+
+    def _event_to_dto(self, event) -> CalendarEventDTO:
+        # Handle both domain entity (owner_id) and model (owner)
+        owner_id = getattr(event, 'owner_id', None)
+        if owner_id is None and hasattr(event, 'owner'):
+            owner_id = event.owner.id if event.owner else None
+        
+        # Handle contacts - domain entity has list, model has ManyToManyManager
+        contact_ids = getattr(event, 'contact_ids', None)
+        if contact_ids is None and hasattr(event, 'contacts'):
+            contact_ids = [c.id for c in event.contacts.all()]
+        
+        return CalendarEventDTO(
+            id=event.id,
+            owner_id=owner_id,
+            title=event.title,
+            description=event.description,
+            event_type=event.event_type,
+            start=event.start,
+            end=event.end,
+            timezone=event.timezone,
+            all_day=event.all_day,
+            location=event.location,
+            contact_ids=contact_ids or [],
+            status=event.status,
+            recurrence_rule=event.recurrence_rule,
+            recurrence_exceptions=event.recurrence_exceptions,
+            reminder_minutes=event.reminder_minutes,
+            task_id=event.task_id,
+            created_at=event.created_at,
+            updated_at=event.updated_at,
+        )
+
+
+class TimeTrackingService(ApplicationService):
+    """Time tracking service."""
+
+    def __init__(self):
+        super().__init__()
+        self.entry_repo = TimeEntryRepository()
+        self.block_repo = TimeBlockRepository()
+
+    def start_timer(self, command: StartTimerCommand) -> TimeEntryDTO:
+        """Start a timer."""
+        # Check if there's already a running timer
+        running = self.entry_repo.get_running_timer(command.owner_id)
+        if running:
+            raise TimerAlreadyRunningError("A timer is already running")
+
+        entry = TimeEntry(
+            owner_id=command.owner_id,
+            task_id=command.task_id,
+            description=command.description,
+            start_time=utc_now(),
+            is_running=True,
+        )
+
+        entry = self.entry_repo.create(entry)
+        return self._entry_to_dto(entry)
+
+    def stop_timer(self, command: StopTimerCommand) -> TimeEntryDTO:
+        """Stop the running timer."""
+        entry = self.entry_repo.get_running_timer(command.owner_id)
+        if not entry:
+            raise NotFoundError("No running timer found")
+
+        entry.stop()
+        self.entry_repo.update(entry)
+        return self._entry_to_dto(entry)
+
+    def create_time_entry(self, command: CreateTimeEntryCommand) -> TimeEntryDTO:
+        """Create a manual time entry."""
+        if command.duration and not command.end_time:
+            command.end_time = command.start_time + command.duration
+        elif command.end_time and not command.duration:
+            command.duration = command.end_time - command.start_time
+
+        entry = TimeEntry(
+            owner_id=command.owner_id,
+            task_id=command.task_id,
+            description=command.description,
+            start_time=command.start_time,
+            end_time=command.end_time,
+            duration=command.duration,
+            is_running=False,
+        )
+
+        entry = self.entry_repo.create(entry)
+        return self._entry_to_dto(entry)
+
+    def get_entries(self, query: GetTimeEntriesQuery) -> TimeEntryListResponse:
+        """Get time entries."""
+        qs = self.entry_repo.for_owner(query.owner_id)
+
+        if query.task_id:
+            qs = qs.filter(task_id=query.task_id)
+        if query.start_date:
+            qs = qs.filter(start_time__date__gte=query.start_date)
+        if query.end_date:
+            qs = qs.filter(start_time__date__lte=query.end_date)
+
+        qs = qs.order_by("-start_time")
+        items, total = paginate_queryset(qs, query.params)
+
+        return TimeEntryListResponse(
+            items=[self._entry_to_dto(e) for e in items],
+            total=total,
+            page=query.params.page,
+            page_size=query.params.page_size,
+            total_pages=(total + query.params.page_size - 1) // query.params.page_size,
+        )
+
+    def _entry_to_dto(self, entry) -> TimeEntryDTO:
+        # Handle both domain entity (owner_id) and model (owner)
+        owner_id = getattr(entry, 'owner_id', None)
+        if owner_id is None and hasattr(entry, 'owner'):
+            owner_id = entry.owner.id if entry.owner else None
+        
+        return TimeEntryDTO(
+            id=entry.id,
+            owner_id=owner_id,
+            task_id=entry.task_id,
+            description=entry.description,
+            start_time=entry.start_time,
+            end_time=entry.end_time,
+            duration=entry.duration,
+            is_running=entry.is_running,
+            created_at=entry.created_at,
+            updated_at=entry.updated_at,
+        )
+
+
+class SchedulingService(ApplicationService):
+    """Scheduling service for time blocks and availability."""
+
+    def __init__(self):
+        super().__init__()
+        self.block_repo = TimeBlockRepository()
+        self.task_repo = TaskRepository()
+        self.event_repo = CalendarEventRepository()
+
+    def create_time_block(self, command: CreateTimeBlockCommand) -> TimeBlockDTO:
+        """Create a time block for a task."""
+        # Check for conflicts
+        conflicts = self._check_conflicts(command.owner_id, command.start, command.end)
+        if conflicts:
+            raise ConflictError(f"Time slot conflicts with {len(conflicts)} existing event(s)")
+
+        block = TimeBlock(
+            owner_id=command.owner_id,
+            task_id=command.task_id,
+            start=command.start,
+            end=command.end,
+            timezone=command.timezone,
+        )
+
+        block = self.block_repo.create(block)
+        return self._block_to_dto(block)
+
+    def update_time_block(self, command: UpdateTimeBlockCommand) -> TimeBlockDTO:
+        """Update a time block."""
+        block = self.block_repo.get_by_id(command.block_id, command.owner_id)
+        if not block:
+            raise NotFoundError("Time block not found")
+
+        if command.start or command.end:
+            start = command.start or block.start
+            end = command.end or block.end
+            conflicts = self._check_conflicts(command.owner_id, start, end, exclude_id=command.block_id)
+            if conflicts:
+                raise ConflictError("Time slot conflicts with existing event(s)")
+
+        if command.start:
+            block.start = command.start
+        if command.end:
+            block.end = command.end
+        if command.task_id:
+            block.task_id = command.task_id
+
+        block = self.block_repo.update(block)
+        return self._block_to_dto(block)
+
+    def complete_time_block(self, command: CompleteTimeBlockCommand) -> TimeBlockDTO:
+        """Complete a time block."""
+        block = self.block_repo.get_by_id(command.block_id, command.owner_id)
+        if not block:
+            raise NotFoundError("Time block not found")
+
+        block.complete()
+        block = self.block_repo.update(block)
+        return self._block_to_dto(block)
+
+    def get_today_schedule(self, query: GetTodayScheduleQuery) -> TodayScheduleDTO:
+        """Get today's schedule."""
+        target_date = query.date or date.today()
+        tz = get_user_timezone(query.owner_id)  # Would get from user settings
+        start, end = tz.get_date_range(target_date)
+
+        tasks = self.task_repo.get_for_date(query.owner_id, start, end)
+        events = self.event_repo.get_events_in_range(query.owner_id, start, end)
+        blocks = self.block_repo.get_for_date(query.owner_id, start, end)
+
+        return TodayScheduleDTO(
+            date=target_date,
+            tasks=[self._task_to_dto(t) for t in tasks],
+            events=[self._event_to_dto(e) for e in events],
+            time_blocks=[self._block_to_dto(b) for b in blocks],
+        )
+
+    def get_weekly_schedule(self, query: GetWeeklyScheduleQuery) -> WeeklyScheduleDTO:
+        """Get weekly schedule."""
+        week_start = query.week_start or date.today()
+        # Adjust to week start day (Monday)
+        week_start = week_start - timedelta(days=week_start.weekday())
+        week_end = week_start + timedelta(days=6)
+
+        tz = get_user_timezone(query.owner_id)
+        start, _ = tz.get_date_range(week_start)
+        _, end = tz.get_date_range(week_end)
+
+        tasks = self.task_repo.get_for_date(query.owner_id, start, end)
+        events = self.event_repo.get_events_in_range(query.owner_id, start, end)
+        blocks = self.block_repo.get_for_date_range(query.owner_id, start, end)
+
+        # Group by day
+        days = []
+        for i in range(7):
+            day_date = week_start + timedelta(days=i)
+            day_start, day_end = tz.get_date_range(day_date)
+
+            day_tasks = [t for t in tasks if day_start <= t.due_date < day_end] if tasks else []
+            day_events = [e for e in events if day_start <= e.start < day_end] if events else []
+            day_blocks = [b for b in blocks if day_start <= b.start < day_end] if blocks else []
+
+            days.append(TodayScheduleDTO(
+                date=day_date,
+                tasks=[self._task_to_dto(t) for t in day_tasks],
+                events=[self._event_to_dto(e) for e in day_events],
+                time_blocks=[self._block_to_dto(b) for b in day_blocks],
+            ))
+
+        return WeeklyScheduleDTO(week_start=week_start, days=days)
+
+    def find_available_time(self, query: FindAvailableTimeQuery) -> List[AvailableTimeDTO]:
+        """Find available time slots."""
+        # Get all busy slots (events + time blocks)
+        busy_slots = self._get_busy_slots(query.owner_id, query.start_date, query.end_date, query.exclude_task_id)
+
+        # Find gaps
+        available = []
+        current = query.start_date
+        duration = timedelta(minutes=query.duration)
+
+        for slot in busy_slots:
+            if current + duration <= slot["start"]:
+                available.append(AvailableTimeDTO(
+                    start=current,
+                    end=current + duration,
+                    duration_minutes=query.duration,
+                ))
+            current = max(current, slot["end"])
+
+        # Check after last busy slot
+        if current + duration <= query.end_date:
+            available.append(AvailableTimeDTO(
+                start=current,
+                end=current + duration,
+                duration_minutes=query.duration,
+            ))
+
+        return available
+
+    def get_overdue_tasks(self, query: GetOverdueTasksQuery) -> TaskListResponse:
+        """Get overdue tasks."""
+        return self.task_repo.get_overdue(query.owner_id, query.params)
+
+    def _check_conflicts(self, owner_id: uuid.UUID, start: datetime, end: datetime,
+                         exclude_id: Optional[uuid.UUID] = None) -> List:
+        """Check for time conflicts."""
+        conflicts = []
+        # Check events
+        events = self.event_repo.get_overlapping(owner_id, start, end, exclude_id)
+        conflicts.extend(events)
+        # Check time blocks
+        blocks = self.block_repo.get_overlapping(owner_id, start, end, exclude_id)
+        conflicts.extend(blocks)
+        return conflicts
+
+    def _get_busy_slots(self, owner_id: uuid.UUID, start: datetime, end: datetime,
+                        exclude_task_id: Optional[uuid.UUID]) -> List[dict]:
+        """Get all busy time slots."""
+        slots = []
+        events = self.event_repo.get_overlapping(owner_id, start, end)
+        for e in events:
+            if e.task_id != exclude_task_id:
+                slots.append({"start": e.start, "end": e.end})
+        blocks = self.block_repo.get_overlapping(owner_id, start, end)
+        for b in blocks:
+            if b.task_id != exclude_task_id:
+                slots.append({"start": b.start, "end": b.end})
+        slots.sort(key=lambda x: x["start"])
+        return slots
+
+    def _task_to_dto(self, task: Task) -> TaskDTO:
+        return TaskDTO(
+            id=task.id, owner_id=task.owner_id, title=task.title,
+            description=task.description, status=task.status, priority=task.priority,
+            start_date=task.start_date, due_date=task.due_date,
+            estimated_duration=task.estimated_duration, actual_duration=task.actual_duration,
+            project_id=task.project_id, project_node_id=task.project_node_id,
+            parent_task_id=task.parent_task_id,
+            tags=task.tags, category_id=task.category_id,
+            completed_at=task.completed_at, cancelled_at=task.cancelled_at,
+            archived_at=task.archived_at, created_at=task.created_at, updated_at=task.updated_at,
+        )
+
+    def _event_to_dto(self, event) -> CalendarEventDTO:
+        # Handle both domain entity (owner_id) and model (owner)
+        owner_id = getattr(event, 'owner_id', None)
+        if owner_id is None and hasattr(event, 'owner'):
+            owner_id = event.owner.id if event.owner else None
+        
+        # Handle contacts - domain entity has list, model has ManyToManyManager
+        contact_ids = getattr(event, 'contact_ids', None)
+        if contact_ids is None and hasattr(event, 'contacts'):
+            contact_ids = [c.id for c in event.contacts.all()]
+        
+        # Handle timezone - domain entity has Timezone object, model has string
+        tz = getattr(event, 'timezone', 'UTC')
+        if hasattr(tz, 'name'):
+            tz = tz.name
+        
+        return CalendarEventDTO(
+            id=event.id, owner_id=owner_id, title=event.title,
+            description=event.description, event_type=event.event_type,
+            start=event.start, end=event.end, timezone=tz,
+            all_day=event.all_day, location=event.location, contact_ids=contact_ids or [],
+            status=event.status, recurrence_rule=event.recurrence_rule,
+            recurrence_exceptions=event.recurrence_exceptions, reminder_minutes=event.reminder_minutes,
+            task_id=event.task_id,
+            created_at=event.created_at, updated_at=event.updated_at,
+        )
+
+    def _block_to_dto(self, block) -> TimeBlockDTO:
+        # Handle both domain entity (owner_id) and model (owner)
+        owner_id = getattr(block, 'owner_id', None)
+        if owner_id is None and hasattr(block, 'owner'):
+            owner_id = block.owner.id if block.owner else None
+        
+        return TimeBlockDTO(
+            id=block.id, owner_id=owner_id, task_id=block.task_id,
+            start=block.start, end=block.end, timezone=block.timezone,
+            is_completed=block.is_completed, is_cancelled=block.is_cancelled,
+            created_at=block.created_at, updated_at=block.updated_at,
+        )

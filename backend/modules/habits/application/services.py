@@ -1,0 +1,519 @@
+"""Habits application services."""
+from __future__ import annotations
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from typing import Optional, List
+import uuid
+from django.db import transaction as db_transaction
+from django.utils import timezone
+from shared.application.services import ApplicationService
+from shared.domain.exceptions import ValidationError, NotFoundError, ConflictError
+from shared.domain.enums import HabitStatus
+from modules.habits.domain.enums import (
+    HabitFrequency,
+    HabitScheduleType,
+    HabitGoalType,
+    CompletionStatus,
+)
+from modules.habits.domain.exceptions import (
+    HabitNotFoundError,
+    HabitCompletionNotFoundError,
+    HabitStatusError,
+    HabitScheduleError,
+    HabitCompletionError,
+    DuplicateCompletionError,
+    HabitNotDueError,
+)
+from modules.habits.infrastructure.repositories import (
+    HabitRepository,
+    HabitCompletionRepository,
+)
+from modules.habits.application.commands import *
+from modules.habits.application.queries import *
+from modules.habits.application.dtos import *
+
+
+class HabitService(ApplicationService):
+    """Habit service."""
+
+    def __init__(self):
+        super().__init__()
+        self.habit_repo = HabitRepository()
+        self.completion_repo = HabitCompletionRepository()
+
+    def create_habit(self, command: CreateHabitCommand) -> HabitDTO:
+        from modules.habits.infrastructure.models import Habit
+
+        # Validate schedule
+        self._validate_schedule(command)
+
+        schedule = HabitScheduleDTO(
+            schedule_type=command.schedule_type,
+            frequency=command.frequency,
+            interval=command.interval,
+            weekdays=command.weekdays or [],
+            month_days=command.month_days or [],
+            rrule=command.rrule,
+            reminder_time=command.reminder_time,
+        )
+
+        goal = None
+        if command.goal_type:
+            goal = HabitGoalDTO(
+                goal_type=command.goal_type,
+                target_value=command.goal_target_value or 0,
+                target_date=command.goal_target_date,
+            )
+
+        with db_transaction.atomic():
+            habit = Habit.objects.create(
+                owner_id=command.owner_id,
+                title=command.title,
+                description=command.description,
+                status=HabitStatus.ACTIVE.value,
+                schedule_type=command.schedule_type.value,
+                frequency=command.frequency.value,
+                interval=command.interval,
+                weekdays=command.weekdays or [],
+                month_days=command.month_days or [],
+                rrule=command.rrule,
+                reminder_time=command.reminder_time,
+                goal_type=command.goal_type.value if command.goal_type else "",
+                goal_target_value=command.goal_target_value,
+                goal_target_date=command.goal_target_date,
+                start_date=command.start_date or date.today(),
+                end_date=command.end_date,
+            )
+
+        self._record_event("habit_created", {"habit_id": str(habit.id), "title": habit.title})
+        return self._habit_to_dto(habit)
+
+    def update_habit(self, command: UpdateHabitCommand) -> HabitDTO:
+        habit = self.habit_repo.get_by_id(command.habit_id, command.owner_id)
+        if not habit:
+            raise HabitNotFoundError(str(command.habit_id))
+
+        if command.title is not None:
+            habit.title = command.title
+        if command.description is not None:
+            habit.description = command.description
+        if command.status is not None:
+            habit.status = command.status.value
+        if command.schedule_type is not None:
+            habit.schedule_type = command.schedule_type.value
+        if command.frequency is not None:
+            habit.frequency = command.frequency.value
+        if command.interval is not None:
+            habit.interval = command.interval
+        if command.weekdays is not None:
+            habit.weekdays = command.weekdays
+        if command.month_days is not None:
+            habit.month_days = command.month_days
+        if command.rrule is not None:
+            habit.rrule = command.rrule
+        if command.reminder_time is not None:
+            habit.reminder_time = command.reminder_time
+        if command.goal_type is not None:
+            habit.goal_type = command.goal_type.value
+        if command.goal_target_value is not None:
+            habit.goal_target_value = command.goal_target_value
+        if command.goal_target_date is not None:
+            habit.goal_target_date = command.goal_target_date
+        if command.start_date is not None:
+            habit.start_date = command.start_date
+        if command.end_date is not None:
+            habit.end_date = command.end_date
+
+        habit.save()
+        self._record_event("habit_updated", {"habit_id": str(habit.id)})
+        return self._habit_to_dto(habit)
+
+    def complete_habit(self, command: CompleteHabitCommand) -> HabitCompletionDTO:
+        habit = self.habit_repo.get_by_id(command.habit_id, command.owner_id)
+        if not habit:
+            raise HabitNotFoundError(str(command.habit_id))
+
+        if habit.status != HabitStatus.ACTIVE.value:
+            raise HabitStatusError(habit.status, "complete")
+
+        if not habit.is_due_today(command.completion_date):
+            raise HabitNotDueError(str(habit.id), str(command.completion_date))
+
+        # Check for duplicate completion
+        existing = self.completion_repo.get_for_date(habit.id, command.completion_date, command.owner_id)
+        if existing:
+            if existing.status == CompletionStatus.COMPLETED.value:
+                raise DuplicateCompletionError(str(habit.id), str(command.completion_date))
+            # Update existing
+            existing.status = CompletionStatus.COMPLETED.value
+            existing.completed_at = timezone.now()
+            existing.notes = command.notes
+            existing.save(update_fields=["status", "completed_at", "notes", "updated_at"])
+            completion = existing
+        else:
+            # Create new completion record
+            completion = self.completion_repo.model.objects.create(
+                owner_id=command.owner_id,
+                habit=habit,
+                completion_date=command.completion_date,
+                status=CompletionStatus.COMPLETED.value,
+                completed_at=timezone.now(),
+                notes=command.notes,
+            )
+
+        # Update habit statistics
+        self._update_habit_statistics(habit)
+
+        self._record_event("habit_completed", {"habit_id": str(habit.id), "date": str(command.completion_date)})
+        return self._completion_to_dto(completion)
+
+    def skip_habit(self, command: SkipHabitCommand) -> HabitCompletionDTO:
+        habit = self.habit_repo.get_by_id(command.habit_id, command.owner_id)
+        if not habit:
+            raise HabitNotFoundError(str(command.habit_id))
+
+        if not habit.is_due_today(command.completion_date):
+            raise HabitNotDueError(str(habit.id), str(command.completion_date))
+
+        existing = self.completion_repo.get_for_date(habit.id, command.completion_date, command.owner_id)
+        if existing:
+            if existing.status == CompletionStatus.SKIPPED.value:
+                raise DuplicateCompletionError(str(habit.id), str(command.completion_date))
+            existing.status = CompletionStatus.SKIPPED.value
+            existing.notes = command.notes
+            existing.save(update_fields=["status", "notes", "updated_at"])
+            completion = existing
+        else:
+            completion = self.completion_repo.model.objects.create(
+                owner_id=command.owner_id,
+                habit=habit,
+                completion_date=command.completion_date,
+                status=CompletionStatus.SKIPPED.value,
+                notes=command.notes,
+            )
+
+        self._record_event("habit_skipped", {"habit_id": str(habit.id), "date": str(command.completion_date)})
+        return self._completion_to_dto(completion)
+
+    def activate_habit(self, command: ActivateHabitCommand) -> HabitDTO:
+        habit = self.habit_repo.get_by_id(command.habit_id, command.owner_id)
+        if not habit:
+            raise HabitNotFoundError(str(command.habit_id))
+
+        habit.activate()
+        self._record_event("habit_activated", {"habit_id": str(habit.id)})
+        return self._habit_to_dto(habit)
+
+    def pause_habit(self, command: PauseHabitCommand) -> HabitDTO:
+        habit = self.habit_repo.get_by_id(command.habit_id, command.owner_id)
+        if not habit:
+            raise HabitNotFoundError(str(command.habit_id))
+
+        habit.pause()
+        self._record_event("habit_paused", {"habit_id": str(habit.id)})
+        return self._habit_to_dto(habit)
+
+    def archive_habit(self, command: ArchiveHabitCommand) -> HabitDTO:
+        habit = self.habit_repo.get_by_id(command.habit_id, command.owner_id)
+        if not habit:
+            raise HabitNotFoundError(str(command.habit_id))
+
+        habit.archive()
+        self._record_event("habit_archived", {"habit_id": str(habit.id)})
+        return self._habit_to_dto(habit)
+
+    def unarchive_habit(self, command: UnarchiveHabitCommand) -> HabitDTO:
+        habit = self.habit_repo.get_by_id(command.habit_id, command.owner_id)
+        if not habit:
+            raise HabitNotFoundError(str(command.habit_id))
+
+        habit.unarchive()
+        self._record_event("habit_unarchived", {"habit_id": str(habit.id)})
+        return self._habit_to_dto(habit)
+
+    def delete_habit(self, command: DeleteHabitCommand) -> None:
+        habit = self.habit_repo.get_by_id(command.habit_id, command.owner_id)
+        if not habit:
+            raise HabitNotFoundError(str(command.habit_id))
+
+        if command.cascade:
+            habit.completion_records.all().delete()
+        habit.delete()
+        self._record_event("habit_deleted", {"habit_id": str(command.habit_id)})
+
+    def get_habit(self, query: GetHabitQuery) -> HabitDTO:
+        habit = self.habit_repo.get_by_id(query.habit_id, query.owner_id)
+        if not habit:
+            raise HabitNotFoundError(str(query.habit_id))
+        return self._habit_to_dto(habit)
+
+    def list_habits(self, query: ListHabitsQuery) -> HabitListResponse:
+        filters = {}
+        if query.status:
+            filters["status"] = query.status
+        if query.schedule_type:
+            filters["schedule_type"] = query.schedule_type
+        if query.start_date:
+            filters["start_date__gte"] = query.start_date
+        if query.end_date:
+            filters["end_date__lte"] = query.end_date
+
+        items, total = self.habit_repo.list(query.owner_id, filters=filters)
+        return HabitListResponse(
+            items=[self._habit_to_dto(h) for h in items],
+            total=total,
+            page=1,
+            page_size=total,
+            total_pages=1,
+        )
+
+    def get_due_habits(self, query: GetDueHabitsQuery) -> List[HabitSummaryDTO]:
+        habits = self.habit_repo.get_due_habits(query.owner_id, query.date)
+        summaries = []
+        completed_today = 0
+
+        for habit in habits:
+            summary = self._habit_to_summary_dto(habit, query.date)
+            if summary.today_completion and summary.today_completion.status == CompletionStatus.COMPLETED:
+                completed_today += 1
+            summaries.append(summary)
+
+        total_due = len(summaries)
+        completion_rate = Decimal("0")
+        if total_due > 0:
+            completion_rate = (Decimal(str(completed_today)) / Decimal(str(total_due)) * Decimal("100")).quantize(Decimal("0.01"))
+
+        return HabitSummaryListResponse(
+            owner_id=query.owner_id,
+            date=query.date,
+            due_habits=summaries,
+            completed_today=completed_today,
+            total_due=total_due,
+            completion_rate=completion_rate,
+        )
+
+    def get_habit_summary(self, query: GetHabitSummaryQuery) -> HabitSummaryDTO:
+        habit = self.habit_repo.get_by_id(query.habit_id, query.owner_id)
+        if not habit:
+            raise HabitNotFoundError(str(query.habit_id))
+
+        return self._habit_to_summary_dto(habit, query.date or date.today())
+
+    def get_habit_statistics(self, query: GetHabitStatisticsQuery) -> HabitStatisticsDTO:
+        habit = self.habit_repo.get_by_id(query.habit_id, query.owner_id)
+        if not habit:
+            raise HabitNotFoundError(str(query.habit_id))
+
+        # Compute statistics from database (more reliable than denormalized fields)
+        streak_info = self.completion_repo.get_streak_info(habit.id, query.owner_id)
+
+        # Count total completions
+        completions = self.completion_repo.model.objects.filter(
+            habit=habit,
+            status=CompletionStatus.COMPLETED.value,
+        ).count()
+
+        # Calculate scheduled days since start
+        today = date.today()
+        total_days = (today - habit.start_date).days + 1
+        if habit.end_date and habit.end_date < today:
+            total_days = (habit.end_date - habit.start_date).days + 1
+
+        # Adjust for schedule
+        if habit.schedule_type == HabitScheduleType.WEEKLY.value:
+            weekdays = habit.weekdays or []
+            total_scheduled = sum(1 for i in range(total_days)
+                                if (habit.start_date + timedelta(days=i)).weekday() in weekdays)
+        elif habit.schedule_type == HabitScheduleType.MONTHLY.value:
+            month_days = habit.month_days or []
+            total_scheduled = sum(1 for i in range(total_days)
+                                if (habit.start_date + timedelta(days=i)).day in month_days)
+        else:
+            total_scheduled = total_days
+
+        completion_rate = Decimal("0")
+        if total_scheduled > 0:
+            completion_rate = (Decimal(str(completions)) / Decimal(str(total_scheduled)) * Decimal("100")).quantize(Decimal("0.01"))
+
+        # Get first and last completed dates
+        completed_records = self.completion_repo.model.objects.filter(
+            habit=habit,
+            status=CompletionStatus.COMPLETED.value,
+        ).order_by("completion_date")
+        
+        first_completed = completed_records.first().completion_date if completed_records.exists() else None
+        last_completed = completed_records.last().completion_date if completed_records.exists() else None
+
+        return HabitStatisticsDTO(
+            total_completions=completions,
+            total_scheduled=total_scheduled,
+            current_streak=streak_info.get("current_streak", 0),
+            longest_streak=streak_info.get("longest_streak", 0),
+            completion_rate=completion_rate,
+            last_completed=last_completed,
+            first_completed=first_completed,
+        )
+
+    def get_habit_completions(self, query: GetHabitCompletionsQuery) -> HabitCompletionListResponse:
+        items = self.completion_repo.get_for_date_range(
+            query.habit_id,
+            query.start_date or date.today() - timedelta(days=30),
+            query.end_date or date.today(),
+            query.owner_id,
+        )
+        return HabitCompletionListResponse(
+            items=[self._completion_to_dto(c) for c in items],
+            total=len(items),
+            page=1,
+            page_size=len(items),
+            total_pages=1,
+        )
+
+    def get_habit_streaks(self, query: GetHabitStreaksQuery) -> List[HabitStreakDTO]:
+        habits = self.habit_repo.get_habits_with_streaks(query.owner_id)
+        if query.min_streak:
+            habits = [h for h in habits if h.current_streak >= query.min_streak]
+
+        return [
+            HabitStreakDTO(
+                habit_id=h.id,
+                habit_title=h.title,
+                current_streak=h.current_streak,
+                longest_streak=h.longest_streak,
+                last_completed=h.last_completed,
+            )
+            for h in habits
+        ]
+
+    def update_statistics(self, command: UpdateHabitStatisticsCommand) -> HabitStatisticsDTO:
+        habit = self.habit_repo.get_by_id(command.habit_id, command.owner_id)
+        if not habit:
+            raise HabitNotFoundError(str(command.habit_id))
+
+        self._update_habit_statistics(habit)
+        return self.get_habit_statistics(GetHabitStatisticsQuery(habit_id=habit.id, owner_id=habit.owner_id))
+
+    def _validate_schedule(self, command: CreateHabitCommand) -> None:
+        if command.schedule_type == HabitScheduleType.WEEKLY and not command.weekdays:
+            raise HabitScheduleError("Weekly habits must have at least one weekday")
+        if command.schedule_type == HabitScheduleType.MONTHLY and not command.month_days:
+            raise HabitScheduleError("Monthly habits must have at least one month day")
+
+    def _update_habit_statistics(self, habit) -> None:
+        streak_info = self.completion_repo.get_streak_info(habit.id, habit.owner_id)
+
+        # Count total completions
+        completions = self.completion_repo.model.objects.filter(
+            habit=habit,
+            status=CompletionStatus.COMPLETED.value,
+        ).count()
+
+        # Calculate scheduled days since start
+        today = date.today()
+        total_days = (today - habit.start_date).days + 1
+        if habit.end_date and habit.end_date < today:
+            total_days = (habit.end_date - habit.start_date).days + 1
+
+        # Adjust for schedule
+        if habit.schedule_type == HabitScheduleType.WEEKLY.value:
+            weekdays = habit.weekdays or []
+            total_scheduled = sum(1 for i in range(total_days)
+                                if (habit.start_date + timedelta(days=i)).weekday() in weekdays)
+        elif habit.schedule_type == HabitScheduleType.MONTHLY.value:
+            month_days = habit.month_days or []
+            total_scheduled = sum(1 for i in range(total_days)
+                                if (habit.start_date + timedelta(days=i)).day in month_days)
+        else:
+            total_scheduled = total_days
+
+        completion_rate = Decimal("0")
+        if total_scheduled > 0:
+            completion_rate = (Decimal(str(completions)) / Decimal(str(total_scheduled)) * Decimal("100")).quantize(Decimal("0.01"))
+
+        habit.total_completions = completions
+        habit.total_scheduled = total_scheduled
+        habit.current_streak = streak_info.get("current_streak", 0)
+        habit.longest_streak = streak_info.get("longest_streak", 0)
+        habit.completion_rate = completion_rate
+        habit.save(update_fields=[
+            "total_completions", "total_scheduled", "current_streak",
+            "longest_streak", "completion_rate", "updated_at",
+        ])
+
+    def _habit_to_dto(self, habit) -> HabitDTO:
+        schedule = HabitScheduleDTO(
+            schedule_type=HabitScheduleType(habit.schedule_type),
+            frequency=HabitFrequency(habit.frequency),
+            interval=habit.interval,
+            weekdays=habit.weekdays or [],
+            month_days=habit.month_days or [],
+            rrule=habit.rrule,
+            reminder_time=habit.reminder_time,
+        )
+
+        goal = None
+        if habit.goal_type:
+            goal = HabitGoalDTO(
+                goal_type=HabitGoalType(habit.goal_type),
+                target_value=habit.goal_target_value or 0,
+                target_date=habit.goal_target_date,
+                current_streak=habit.current_streak,
+                longest_streak=habit.longest_streak,
+                total_completions=habit.total_completions,
+            )
+
+        statistics = HabitStatisticsDTO(
+            total_completions=habit.total_completions,
+            total_scheduled=habit.total_scheduled,
+            current_streak=habit.current_streak,
+            longest_streak=habit.longest_streak,
+            completion_rate=habit.completion_rate,
+            last_completed=habit.last_completed,
+            first_completed=habit.first_completed,
+        )
+
+        return HabitDTO(
+            id=habit.id,
+            owner_id=habit.owner_id,
+            title=habit.title,
+            description=habit.description,
+            status=HabitStatus(habit.status),
+            schedule=schedule,
+            goal=goal,
+            statistics=statistics,
+            start_date=habit.start_date,
+            end_date=habit.end_date,
+            archived_at=habit.archived_at,
+            created_at=habit.created_at,
+            updated_at=habit.updated_at,
+        )
+
+    def _habit_to_summary_dto(self, habit, check_date: date) -> HabitSummaryDTO:
+        is_due = habit.is_due_today(check_date)
+        today_completion = None
+
+        if is_due:
+            completion = self.completion_repo.get_for_date(habit.id, check_date, habit.owner_id)
+            if completion:
+                today_completion = self._completion_to_dto(completion)
+
+        streak_info = self.completion_repo.get_streak_info(habit.id, habit.owner_id)
+
+        return HabitSummaryDTO(
+            habit=self._habit_to_dto(habit),
+            is_due_today=is_due,
+            today_completion=today_completion,
+            streak_info=streak_info,
+        )
+
+    def _completion_to_dto(self, completion) -> HabitCompletionDTO:
+        return HabitCompletionDTO(
+            id=completion.id,
+            habit_id=completion.habit_id,
+            completion_date=completion.completion_date,
+            status=CompletionStatus(completion.status),
+            completed_at=completion.completed_at,
+            notes=completion.notes,
+            created_at=completion.created_at,
+            updated_at=completion.updated_at,
+        )

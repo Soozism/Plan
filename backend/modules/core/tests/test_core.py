@@ -1,0 +1,102 @@
+"""
+Tests for core module.
+"""
+import pytest
+from modules.core.infrastructure.models import Tag, Category, UserSettings
+from django.contrib.auth import get_user_model
+
+UserModel = get_user_model()
+
+
+@pytest.mark.django_db
+class TestTag:
+    """Test tag model."""
+
+    def test_create_tag(self, user):
+        """Test creating a tag."""
+        tag = Tag.objects.create(
+            owner=user,
+            name="Test Tag",
+            color="#ff0000",
+            description="A test tag",
+        )
+
+        assert tag.name == "Test Tag"
+        assert tag.color == "#ff0000"
+        assert tag.owner == user
+
+    def test_tag_unique_per_owner(self, user):
+        """Test tag name is unique per owner."""
+        Tag.objects.create(owner=user, name="Test Tag")
+        with pytest.raises(Exception):
+            Tag.objects.create(owner=user, name="Test Tag")
+
+
+@pytest.mark.django_db
+class TestCategory:
+    """Test category model."""
+
+    def test_create_category(self, user):
+        """Test creating a category."""
+        category = Category.objects.create(
+            owner=user,
+            name="Test Category",
+            color="#00ff00",
+        )
+
+        assert category.name == "Test Category"
+        assert category.owner == user
+
+    def test_category_hierarchy(self, user):
+        """Test category parent-child relationship."""
+        parent = Category.objects.create(owner=user, name="Parent")
+        child = Category.objects.create(owner=user, name="Child", parent=parent)
+
+        assert child.parent == parent
+        assert child in parent.children.all()
+
+    def test_get_ancestors(self, user):
+        """Test getting category ancestors."""
+        grandparent = Category.objects.create(owner=user, name="Grandparent")
+        parent = Category.objects.create(owner=user, name="Parent", parent=grandparent)
+        child = Category.objects.create(owner=user, name="Child", parent=parent)
+
+        ancestors = child.get_ancestors()
+        assert len(ancestors) == 2
+        assert ancestors[0] == parent
+        assert ancestors[1] == grandparent
+
+    def test_get_descendants(self, user):
+        """Test getting category descendants."""
+        parent = Category.objects.create(owner=user, name="Parent")
+        child1 = Category.objects.create(owner=user, name="Child1", parent=parent)
+        child2 = Category.objects.create(owner=user, name="Child2", parent=parent)
+        grandchild = Category.objects.create(owner=user, name="Grandchild", parent=child1)
+
+        descendants = parent.get_descendants()
+        assert len(descendants) == 3
+        assert child1 in descendants
+        assert child2 in descendants
+        assert grandchild in descendants
+
+
+@pytest.mark.django_db
+class TestUserSettings:
+    """Test user settings model."""
+
+    def test_create_user_settings(self, user):
+        """Test creating user settings."""
+        settings = UserSettings.objects.create(owner=user)
+
+        assert settings.owner == user
+        assert settings.timezone == "UTC"
+        assert settings.default_currency == "USD"
+
+    def test_user_settings_defaults(self, user):
+        """Test user settings default values."""
+        settings, _ = UserSettings.objects.get_or_create(owner=user)
+
+        assert settings.locale == "en-US"
+        assert settings.week_start_day == 0
+        assert settings.email_notifications is True
+        assert settings.ai_enabled is True

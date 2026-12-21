@@ -1,0 +1,2 @@
+"""Planner module signals."""
+# Signal handlers will be imported here

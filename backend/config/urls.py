@@ -1,0 +1,65 @@
+"""
+Main URL configuration for Personal OS.
+"""
+from django.contrib import admin
+from django.urls import path, include
+from django.conf import settings
+from django.conf.urls.static import static
+from drf_spectacular.views import (
+    SpectacularAPIView,
+    SpectacularSwaggerView,
+    SpectacularRedocView,
+)
+from rest_framework_simplejwt.views import (
+    TokenObtainPairView,
+    TokenRefreshView,
+    TokenVerifyView,
+    TokenBlacklistView,
+)
+
+urlpatterns = [
+    # Admin
+    path("admin/", admin.site.urls),
+
+    # Health check
+    path("api/health/", include("shared.health.urls")),
+
+    # Authentication (JWT)
+    path("api/v1/auth/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
+    path("api/v1/auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path("api/v1/auth/token/verify/", TokenVerifyView.as_view(), name="token_verify"),
+    path("api/v1/auth/token/blacklist/", TokenBlacklistView.as_view(), name="token_blacklist"),
+
+    # API Documentation
+    path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
+    path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+    path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
+
+    # Module APIs
+    path("api/v1/core/", include("modules.core.urls")),
+    path("api/v1/identity/", include("modules.identity.urls")),
+    path("api/v1/planner/", include("modules.planner.urls")),
+    path("api/v1/projects/", include("modules.projects.urls")),
+    path("api/v1/people/", include("modules.people.urls")),
+    path("api/v1/finance/", include("modules.finance.urls")),
+    path("api/v1/goals/", include("modules.goals.urls")),
+    path("api/v1/habits/", include("modules.habits.urls")),
+    path("api/v1/notes/", include("modules.notes.urls")),
+    path("api/v1/attachments/", include("modules.attachments.urls")),
+    path("api/v1/ai/", include("modules.ai.urls")),
+    path("api/v1/voice/", include("modules.voice.urls")),
+    path("api/v1/analytics/", include("modules.analytics.urls")),
+    path("api/v1/notifications/", include("modules.notifications.urls")),
+    path("api/v1/search/", include("modules.search.urls")),
+]
+
+# Static and media files in development
+if settings.DEBUG:
+    urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+
+# Custom error handlers
+handler400 = "shared.exceptions.bad_request"
+handler403 = "shared.exceptions.permission_denied"
+handler404 = "shared.exceptions.not_found"
+handler500 = "shared.exceptions.server_error"

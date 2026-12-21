@@ -1,0 +1,548 @@
+"""Finance infrastructure models."""
+from __future__ import annotations
+import uuid
+from decimal import Decimal
+from django.db import models
+from django.conf import settings
+from django.utils import timezone
+from shared.database.models import BaseModel, TaggedModel, CategorizedModel
+from modules.finance.domain.enums import (
+    AccountType,
+    TransactionType,
+    JournalEntryStatus,
+    TransactionCategory,
+    BudgetPeriod,
+    ExchangeRateProvider,
+    RecurringTransactionStatus,
+    ReconciliationStatus,
+)
+
+
+class FinancialAccount(BaseModel):
+    """Financial account model."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="financial_accounts",
+    )
+    name = models.CharField(max_length=200)
+    account_type = models.CharField(
+        max_length=20,
+        choices=AccountType.choices,
+        default=AccountType.CHECKING,
+    )
+    currency_code = models.CharField(max_length=3, default="USD")
+    current_balance = models.DecimalField(
+        max_digits=20, decimal_places=2, default=Decimal("0")
+    )
+    institution = models.CharField(max_length=200, blank=True)
+    account_number = models.CharField(max_length=50, blank=True)
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    is_hidden = models.BooleanField(default=False)
+    sort_order = models.IntegerField(default=0)
+    # Multi-currency: store balance in functional currency too
+    functional_currency_code = models.CharField(max_length=3, default="USD")
+    functional_balance = models.DecimalField(
+        max_digits=20, decimal_places=2, default=Decimal("0")
+    )
+    last_synced = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "finance_accounts"
+        ordering = ["sort_order", "name"]
+        indexes = [
+            models.Index(fields=["owner", "account_type"]),
+            models.Index(fields=["owner", "currency_code"]),
+            models.Index(fields=["owner", "is_active"]),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.currency_code})"
+
+    def get_balance(self) -> Decimal:
+        return self.current_balance
+
+    def update_balance(self, amount: Decimal) -> None:
+        self.current_balance += amount
+        self.save(update_fields=["current_balance", "updated_at"])
+
+
+class Payee(BaseModel):
+    """Payee/Counterparty model."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="payees",
+    )
+    name = models.CharField(max_length=200)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=50, blank=True)
+    address = models.TextField(blank=True)
+    notes = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "finance_payees"
+        ordering = ["name"]
+        indexes = [
+            models.Index(fields=["owner", "name"]),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class Category(BaseModel, TaggedModel):
+    """Financial category model."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="finance_categories",
+    )
+    name = models.CharField(max_length=100)
+    category_type = models.CharField(
+        max_length=20,
+        choices=TransactionCategory.choices(),
+        default=TransactionCategory.EXPENSE.value,
+    )
+    parent = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="children",
+    )
+    color = models.CharField(max_length=7, default="#6366f1")
+    icon = models.CharField(max_length=50, blank=True)
+    is_active = models.BooleanField(default=True)
+    sort_order = models.IntegerField(default=0)
+
+    class Meta:
+        db_table = "finance_categories"
+        unique_together = [["owner", "parent", "name"]]
+        ordering = ["sort_order", "name"]
+        indexes = [
+            models.Index(fields=["owner", "category_type", "is_active"]),
+            models.Index(fields=["owner", "parent"]),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.category_type})"
+
+    def get_ancestors(self):
+        ancestors = []
+        current = self.parent
+        while current:
+            ancestors.append(current)
+            current = current.parent
+        return ancestors
+
+    def get_descendants(self):
+        descendants = []
+        for child in self.children.all():
+            descendants.append(child)
+            descendants.extend(child.get_descendants())
+        return descendants
+
+
+class JournalEntry(BaseModel):
+    """Journal entry model for double-entry accounting."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="journal_entries",
+    )
+    entry_number = models.CharField(max_length=50, unique=True)
+    date = models.DateField(db_index=True)
+    description = models.CharField(max_length=500)
+    status = models.CharField(
+        max_length=20,
+        choices=JournalEntryStatus.choices(),
+        default=JournalEntryStatus.DRAFT.value,
+    )
+    functional_currency_code = models.CharField(max_length=3, default="USD")
+    reference_id = models.UUIDField(null=True, blank=True)
+    reference_type = models.CharField(max_length=50, blank=True)
+    posted_at = models.DateTimeField(null=True, blank=True)
+    reversed_at = models.DateTimeField(null=True, blank=True)
+    reversal_reason = models.TextField(blank=True)
+    reversed_entry = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reversal_of",
+    )
+
+    class Meta:
+        db_table = "finance_journal_entries"
+        ordering = ["-date", "-created_at"]
+        indexes = [
+            models.Index(fields=["owner", "date"]),
+            models.Index(fields=["owner", "status"]),
+            models.Index(fields=["owner", "entry_number"]),
+            models.Index(fields=["reference_id", "reference_type"]),
+        ]
+
+    def __str__(self):
+        return f"JE-{self.entry_number}: {self.description}"
+
+    def is_posted(self) -> bool:
+        return self.status == JournalEntryStatus.POSTED.value
+
+    @property
+    def is_reversed(self) -> bool:
+        return self.status == JournalEntryStatus.REVERSED.value
+
+    def post(self) -> None:
+        if self.status != JournalEntryStatus.DRAFT.value:
+            raise ValueError(f"Cannot post entry with status {self.status}")
+        self.status = JournalEntryStatus.POSTED.value
+        self.posted_at = timezone.now()
+        self.save(update_fields=["status", "posted_at", "updated_at"])
+
+    def reverse(self, reason: str, reversal_date=None) -> "JournalEntry":
+        if self.status != JournalEntryStatus.POSTED.value:
+            raise ValueError(f"Cannot reverse entry with status {self.status}")
+
+        # Create reversal lines
+        reversal_lines = []
+        for line in self.lines.all():
+            reversal_lines.append(
+                JournalEntryLine(
+                    owner=self.owner,
+                    journal_entry=None,  # Will set after creation
+                    account=line.account,
+                    debit=line.credit,
+                    credit=line.debit,
+                    description=f"Reversal: {line.description}",
+                )
+            )
+
+        from django.utils import timezone as dj_timezone
+        reversal = JournalEntry.objects.create(
+            owner=self.owner,
+            entry_number=f"{self.entry_number}-R",
+            date=reversal_date or timezone.now().date(),
+            description=f"Reversal of {self.entry_number}: {reason}",
+            functional_currency_code=self.functional_currency_code,
+            reference_id=self.id,
+            reference_type="reversal",
+            status=JournalEntryStatus.POSTED.value,
+            posted_at=dj_timezone.now(),
+        )
+
+        for rline in reversal_lines:
+            rline.journal_entry = reversal
+            rline.save()
+
+        self.status = JournalEntryStatus.REVERSED.value
+        self.reversed_at = dj_timezone.now()
+        self.reversal_reason = reason
+        self.reversed_entry = reversal
+        self.save(update_fields=["status", "reversed_at", "reversal_reason", "reversed_entry", "updated_at"])
+
+        return reversal
+
+    def void(self, reason: str) -> None:
+        if self.status not in (JournalEntryStatus.DRAFT.value, JournalEntryStatus.POSTED.value):
+            raise ValueError(f"Cannot void entry with status {self.status}")
+        self.status = JournalEntryStatus.VOIDED.value
+        self.save(update_fields=["status", "updated_at"])
+
+
+class JournalEntryLine(BaseModel):
+    """Journal entry line model."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="journal_entry_lines",
+    )
+    journal_entry = models.ForeignKey(
+        JournalEntry,
+        on_delete=models.CASCADE,
+        related_name="lines",
+    )
+    account = models.ForeignKey(
+        FinancialAccount,
+        on_delete=models.PROTECT,
+        related_name="journal_lines",
+    )
+    debit = models.DecimalField(max_digits=20, decimal_places=2, default=Decimal("0"))
+    credit = models.DecimalField(max_digits=20, decimal_places=2, default=Decimal("0"))
+    description = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        db_table = "finance_journal_entry_lines"
+        ordering = ["created_at"]
+        indexes = [
+            models.Index(fields=["owner", "account"]),
+        ]
+
+    def __str__(self):
+        if self.debit > 0:
+            return f"Dr {self.debit} - {self.account}"
+        return f"Cr {self.credit} - {self.account}"
+
+    @property
+    def net_amount(self) -> Decimal:
+        return self.debit - self.credit
+
+
+class Transaction(BaseModel):
+    """Transaction model (income, expense, transfer)."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="transactions",
+    )
+    account = models.ForeignKey(
+        FinancialAccount,
+        on_delete=models.PROTECT,
+        related_name="transactions",
+    )
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="transactions",
+    )
+    payee = models.ForeignKey(
+        Payee,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="transactions",
+    )
+    amount = models.DecimalField(max_digits=20, decimal_places=2)
+    currency_code = models.CharField(max_length=3, default="USD")
+    transaction_type = models.CharField(
+        max_length=20,
+        choices=TransactionCategory.choices(),
+        default=TransactionCategory.EXPENSE.value,
+    )
+    date = models.DateField(db_index=True)
+    description = models.CharField(max_length=500, blank=True)
+    notes = models.TextField(blank=True)
+    reference_id = models.UUIDField(null=True, blank=True)
+    reference_type = models.CharField(max_length=50, blank=True)
+    journal_entry = models.ForeignKey(
+        JournalEntry,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="transactions",
+    )
+    is_reconciled = models.BooleanField(default=False)
+    reconciled_at = models.DateTimeField(null=True, blank=True)
+    # For transfers: the paired transaction
+    paired_transaction = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pair_of",
+    )
+
+    class Meta:
+        db_table = "finance_transactions"
+        ordering = ["-date", "-created_at"]
+        indexes = [
+            models.Index(fields=["owner", "date"]),
+            models.Index(fields=["owner", "account", "date"]),
+            models.Index(fields=["owner", "category"]),
+            models.Index(fields=["owner", "payee"]),
+            models.Index(fields=["owner", "transaction_type"]),
+            models.Index(fields=["owner", "is_reconciled"]),
+            models.Index(fields=["reference_id", "reference_type"]),
+        ]
+
+    def __str__(self):
+        return f"{self.transaction_type}: {self.amount} {self.currency_code}"
+
+    def to_money(self):
+        from shared.domain.value_objects import Money, Currency
+        currency = Currency(code=self.currency_code, name="", symbol="")
+        return Money(amount=self.amount, currency=currency)
+
+
+class ExchangeRate(BaseModel):
+    """Exchange rate model."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="exchange_rates",
+    )
+    from_currency_code = models.CharField(max_length=3)
+    to_currency_code = models.CharField(max_length=3)
+    rate = models.DecimalField(max_digits=20, decimal_places=6)
+    provider = models.CharField(
+        max_length=30,
+        choices=ExchangeRateProvider.choices,
+        default=ExchangeRateProvider.MANUAL,
+    )
+    date = models.DateField(db_index=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "finance_exchange_rates"
+        unique_together = [["owner", "from_currency_code", "to_currency_code", "date"]]
+        ordering = ["-date"]
+        indexes = [
+            models.Index(fields=["owner", "from_currency_code", "to_currency_code", "date"]),
+        ]
+
+    def __str__(self):
+        return f"1 {self.from_currency_code} = {self.rate} {self.to_currency_code}"
+
+
+class Budget(BaseModel):
+    """Budget model."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="budgets",
+    )
+    name = models.CharField(max_length=200)
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="budgets",
+    )
+    amount = models.DecimalField(max_digits=20, decimal_places=2)
+    currency_code = models.CharField(max_length=3, default="USD")
+    period = models.CharField(
+        max_length=20,
+        choices=BudgetPeriod.choices,
+        default=BudgetPeriod.MONTHLY,
+    )
+    period_start = models.DateField()
+    period_end = models.DateField()
+    is_active = models.BooleanField(default=True)
+    rollover = models.BooleanField(default=False)
+    alert_threshold = models.DecimalField(max_digits=3, decimal_places=2, default=Decimal("0.80"))
+    description = models.TextField(blank=True)
+
+    class Meta:
+        db_table = "finance_budgets"
+        ordering = ["-period_start"]
+        indexes = [
+            models.Index(fields=["owner", "period_start", "period_end"]),
+            models.Index(fields=["owner", "category"]),
+            models.Index(fields=["owner", "is_active"]),
+        ]
+
+    def __str__(self):
+        return f"{self.name}: {self.amount} {self.currency_code}"
+
+
+class RecurringTransaction(BaseModel):
+    """Recurring transaction model."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="recurring_transactions",
+    )
+    name = models.CharField(max_length=200)
+    account = models.ForeignKey(
+        FinancialAccount,
+        on_delete=models.PROTECT,
+        related_name="recurring_transactions",
+    )
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="recurring_transactions",
+    )
+    payee = models.ForeignKey(
+        Payee,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="recurring_transactions",
+    )
+    amount = models.DecimalField(max_digits=20, decimal_places=2)
+    currency_code = models.CharField(max_length=3, default="USD")
+    transaction_type = models.CharField(
+        max_length=20,
+        choices=TransactionCategory.choices(),
+        default=TransactionCategory.EXPENSE.value,
+    )
+    frequency = models.CharField(max_length=100)  # RRULE string
+    next_date = models.DateField(db_index=True)
+    end_date = models.DateField(null=True, blank=True)
+    description = models.CharField(max_length=500, blank=True)
+    status = models.CharField(
+        max_length=20,
+        choices=RecurringTransactionStatus.choices(),
+        default=RecurringTransactionStatus.ACTIVE.value,
+    )
+    last_generated = models.DateField(null=True, blank=True)
+    last_error = models.TextField(blank=True)
+
+    class Meta:
+        db_table = "finance_recurring_transactions"
+        ordering = ["next_date"]
+        indexes = [
+            models.Index(fields=["owner", "status", "next_date"]),
+            models.Index(fields=["owner", "account"]),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.frequency})"
+
+
+class Reconciliation(BaseModel):
+    """Account reconciliation model."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="reconciliations",
+    )
+    account = models.ForeignKey(
+        FinancialAccount,
+        on_delete=models.CASCADE,
+        related_name="reconciliations",
+    )
+    statement_date = models.DateField()
+    statement_balance = models.DecimalField(max_digits=20, decimal_places=2)
+    calculated_balance = models.DecimalField(max_digits=20, decimal_places=2, default=Decimal("0"))
+    difference = models.DecimalField(max_digits=20, decimal_places=2, default=Decimal("0"))
+    status = models.CharField(
+        max_length=20,
+        choices=ReconciliationStatus.choices,
+        default=ReconciliationStatus.UNRECONCILED,
+    )
+    reconciled_at = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        db_table = "finance_reconciliations"
+        unique_together = [["owner", "account", "statement_date"]]
+        ordering = ["-statement_date"]
+        indexes = [
+            models.Index(fields=["owner", "account", "statement_date"]),
+        ]
+
+    def __str__(self):
+        return f"Reconciliation {self.account} - {self.statement_date}"
+
+    @property
+    def is_balanced(self) -> bool:
+        return self.difference == 0

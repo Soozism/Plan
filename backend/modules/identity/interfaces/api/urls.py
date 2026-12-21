@@ -1,0 +1,24 @@
+"""
+Identity API URLs.
+"""
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+from modules.identity.interfaces.api.views import (
+    CustomTokenObtainPairView, CustomTokenRefreshView,
+    register, verify_email, request_password_reset, confirm_password_reset,
+    UserViewSet, UserSessionViewSet,
+)
+
+router = DefaultRouter()
+router.register(r"me", UserViewSet, basename="me")
+router.register(r"sessions", UserSessionViewSet, basename="sessions")
+
+urlpatterns = [
+    path("auth/register/", register, name="register"),
+    path("auth/login/", CustomTokenObtainPairView.as_view(), name="login"),
+    path("auth/token/refresh/", CustomTokenRefreshView.as_view(), name="token_refresh"),
+    path("auth/verify-email/", verify_email, name="verify_email"),
+    path("auth/password-reset/", request_password_reset, name="password_reset"),
+    path("auth/password-reset/confirm/", confirm_password_reset, name="password_reset_confirm"),
+    path("", include(router.urls)),
+]

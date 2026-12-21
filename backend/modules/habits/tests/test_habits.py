@@ -1,0 +1,541 @@
+"""Tests for habits module."""
+import pytest
+from datetime import date, timedelta, time
+from django.utils import timezone
+from modules.habits.infrastructure.models import Habit, HabitCompletionRecord
+from modules.habits.domain.enums import (
+    HabitFrequency,
+    HabitScheduleType,
+    HabitGoalType,
+    CompletionStatus,
+)
+from shared.domain.enums import HabitStatus
+from modules.habits.application.services import HabitService
+from modules.habits.application.commands import *
+from modules.habits.application.queries import *
+from modules.habits.domain.exceptions import (
+    HabitNotFoundError,
+    HabitStatusError,
+    HabitScheduleError,
+    HabitCompletionError,
+    DuplicateCompletionError,
+    HabitNotDueError,
+)
+
+
+@pytest.fixture
+def user(db):
+    from django.contrib.auth import get_user_model
+    return get_user_model().objects.create_user(
+        email="test@example.com",
+        password="testpass123",
+    )
+
+
+class TestHabitModel:
+    """Test Habit model."""
+
+    def test_create_habit(self, user):
+        habit = Habit.objects.create(
+            owner=user,
+            title="Exercise Daily",
+            description="30 minutes of exercise",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today(),
+        )
+        assert habit.id is not None
+        assert habit.title == "Exercise Daily"
+        assert habit.status == HabitStatus.ACTIVE.value
+        assert habit.schedule_type == HabitScheduleType.DAILY.value
+
+    def test_create_weekly_habit(self, user):
+        habit = Habit.objects.create(
+            owner=user,
+            title="Weekly Review",
+            schedule_type=HabitScheduleType.WEEKLY.value,
+            weekdays=[0, 2, 4],  # Mon, Wed, Fri
+        )
+        assert habit.weekdays == [0, 2, 4]
+
+    def test_create_monthly_habit(self, user):
+        habit = Habit.objects.create(
+            owner=user,
+            title="Monthly Budget Review",
+            schedule_type=HabitScheduleType.MONTHLY.value,
+            month_days=[1, 15],
+        )
+        assert habit.month_days == [1, 15]
+
+    def test_habit_activate(self, user):
+        habit = Habit.objects.create(owner=user, title="Test", status=HabitStatus.PAUSED.value)
+        habit.activate()
+        habit.refresh_from_db()
+        assert habit.status == HabitStatus.ACTIVE.value
+
+    def test_habit_pause(self, user):
+        habit = Habit.objects.create(owner=user, title="Test")
+        habit.pause()
+        habit.refresh_from_db()
+        assert habit.status == HabitStatus.PAUSED.value
+
+    def test_habit_archive(self, user):
+        habit = Habit.objects.create(owner=user, title="Test")
+        habit.archive()
+        habit.refresh_from_db()
+        assert habit.status == HabitStatus.ARCHIVED.value
+        assert habit.archived_at is not None
+
+    def test_habit_unarchive(self, user):
+        habit = Habit.objects.create(owner=user, title="Test", status=HabitStatus.ARCHIVED.value)
+        habit.unarchive()
+        habit.refresh_from_db()
+        assert habit.status == HabitStatus.ACTIVE.value
+        assert habit.archived_at is None
+
+    def test_habit_is_due_today_daily(self, user):
+        habit = Habit.objects.create(
+            owner=user,
+            title="Daily Habit",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today(),
+        )
+        assert habit.is_due_today() is True
+
+    def test_habit_is_due_today_weekly(self, user):
+        today_weekday = date.today().weekday()
+        habit = Habit.objects.create(
+            owner=user,
+            title="Weekly Habit",
+            schedule_type=HabitScheduleType.WEEKLY.value,
+            weekdays=[today_weekday],
+            start_date=date.today() - timedelta(days=today_weekday),
+        )
+        assert habit.is_due_today() is True
+
+        # Not due on other days
+        habit.weekdays = [(today_weekday + 1) % 7]
+        habit.save()
+        assert habit.is_due_today() is False
+
+    def test_habit_is_due_today_monthly(self, user):
+        today_day = date.today().day
+        habit = Habit.objects.create(
+            owner=user,
+            title="Monthly Habit",
+            schedule_type=HabitScheduleType.MONTHLY.value,
+            month_days=[today_day],
+            start_date=date.today().replace(day=1),
+        )
+        assert habit.is_due_today() is True
+
+    def test_habit_not_due_before_start(self, user):
+        habit = Habit.objects.create(
+            owner=user,
+            title="Future Habit",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today() + timedelta(days=1),
+        )
+        assert habit.is_due_today() is False
+
+    def test_habit_not_due_after_end(self, user):
+        habit = Habit.objects.create(
+            owner=user,
+            title="Ended Habit",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today() - timedelta(days=10),
+            end_date=date.today() - timedelta(days=1),
+        )
+        assert habit.is_due_today() is False
+
+
+class TestHabitCompletionRecordModel:
+    """Test HabitCompletionRecord model."""
+
+    def test_create_completion_record(self, user):
+        habit = Habit.objects.create(owner=user, title="Test Habit")
+        record = HabitCompletionRecord.objects.create(
+            owner=user,
+            habit=habit,
+            completion_date=date.today(),
+            status=CompletionStatus.COMPLETED.value,
+        )
+        assert record.id is not None
+        assert record.status == CompletionStatus.COMPLETED.value
+
+    def test_mark_completed(self, user):
+        habit = Habit.objects.create(owner=user, title="Test Habit")
+        record = HabitCompletionRecord.objects.create(
+            owner=user,
+            habit=habit,
+            completion_date=date.today(),
+            status=CompletionStatus.PENDING.value,
+        )
+        record.mark_completed()
+        record.refresh_from_db()
+        assert record.status == CompletionStatus.COMPLETED.value
+        assert record.completed_at is not None
+
+
+class TestHabitService:
+    """Test HabitService."""
+
+    def test_create_daily_habit(self, user):
+        service = HabitService()
+        command = CreateHabitCommand(
+            owner_id=user.id,
+            title="Daily Exercise",
+            schedule_type=HabitScheduleType.DAILY,
+            start_date=date.today(),
+        )
+        habit = service.create_habit(command)
+        assert habit.title == "Daily Exercise"
+        assert habit.schedule.schedule_type == HabitScheduleType.DAILY.value
+        assert habit.status == HabitStatus.ACTIVE.value
+
+    def test_create_weekly_habit(self, user):
+        service = HabitService()
+        command = CreateHabitCommand(
+            owner_id=user.id,
+            title="Weekly Review",
+            schedule_type=HabitScheduleType.WEEKLY,
+            weekdays=[0, 2, 4],  # Mon, Wed, Fri
+            start_date=date.today(),
+        )
+        habit = service.create_habit(command)
+        assert habit.schedule.weekdays == [0, 2, 4]
+
+    def test_create_monthly_habit(self, user):
+        service = HabitService()
+        command = CreateHabitCommand(
+            owner_id=user.id,
+            title="Monthly Review",
+            schedule_type=HabitScheduleType.MONTHLY,
+            month_days=[1, 15],
+            start_date=date.today().replace(day=1),
+        )
+        habit = service.create_habit(command)
+        assert habit.schedule.month_days == [1, 15]
+
+    def test_create_habit_with_goal(self, user):
+        service = HabitService()
+        command = CreateHabitCommand(
+            owner_id=user.id,
+            title="Exercise Goal",
+            schedule_type=HabitScheduleType.DAILY,
+            goal_type=HabitGoalType.STREAK,
+            goal_target_value=30,
+            start_date=date.today(),
+        )
+        habit = service.create_habit(command)
+        assert habit.goal is not None
+        assert habit.goal.goal_type == HabitGoalType.STREAK.value
+        assert habit.goal.target_value == 30
+
+    def test_create_habit_invalid_weekly(self, user):
+        service = HabitService()
+        command = CreateHabitCommand(
+            owner_id=user.id,
+            title="Invalid Weekly",
+            schedule_type=HabitScheduleType.WEEKLY,
+            weekdays=[],  # No weekdays
+            start_date=date.today(),
+        )
+        with pytest.raises(HabitScheduleError):
+            service.create_habit(command)
+
+    def test_complete_habit(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(
+            owner=user,
+            title="Test Habit",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today(),
+        )
+
+        command = CompleteHabitCommand(
+            habit_id=habit.id,
+            owner_id=user.id,
+            completion_date=date.today(),
+        )
+        completion = service.complete_habit(command)
+        assert completion.status == CompletionStatus.COMPLETED.value
+        assert completion.completion_date == date.today()
+
+    def test_complete_habit_duplicate(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(
+            owner=user,
+            title="Test Habit",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today(),
+        )
+
+        command = CompleteHabitCommand(
+            habit_id=habit.id,
+            owner_id=user.id,
+            completion_date=date.today(),
+        )
+        service.complete_habit(command)
+
+        # Try to complete again
+        with pytest.raises(DuplicateCompletionError):
+            service.complete_habit(command)
+
+    def test_skip_habit(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(
+            owner=user,
+            title="Test Habit",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today(),
+        )
+
+        command = SkipHabitCommand(
+            habit_id=habit.id,
+            owner_id=user.id,
+            completion_date=date.today(),
+        )
+        completion = service.skip_habit(command)
+        assert completion.status == CompletionStatus.SKIPPED.value
+
+    def test_activate_habit(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(owner=user, title="Test", status=HabitStatus.PAUSED.value)
+        command = ActivateHabitCommand(habit_id=habit.id, owner_id=user.id)
+        activated = service.activate_habit(command)
+        assert activated.status == HabitStatus.ACTIVE
+
+    def test_pause_habit(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(owner=user, title="Test")
+        command = PauseHabitCommand(habit_id=habit.id, owner_id=user.id)
+        paused = service.pause_habit(command)
+        assert paused.status == HabitStatus.PAUSED
+
+    def test_archive_habit(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(owner=user, title="Test")
+        command = ArchiveHabitCommand(habit_id=habit.id, owner_id=user.id)
+        archived = service.archive_habit(command)
+        assert archived.status == HabitStatus.ARCHIVED
+        assert archived.archived_at is not None
+
+    def test_unarchive_habit(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(owner=user, title="Test", status=HabitStatus.ARCHIVED.value)
+        command = UnarchiveHabitCommand(habit_id=habit.id, owner_id=user.id)
+        unarchived = service.unarchive_habit(command)
+        assert unarchived.status == HabitStatus.ACTIVE
+        assert unarchived.archived_at is None
+
+    def test_delete_habit(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(owner=user, title="Test")
+        command = DeleteHabitCommand(habit_id=habit.id, owner_id=user.id)
+        service.delete_habit(command)
+        from modules.habits.infrastructure.models import Habit as HabitModel
+        # Soft delete - check is_deleted flag
+        habit.refresh_from_db()
+        assert habit.is_deleted is True
+        # Should not appear in default queryset when using repository
+        repo = service.habit_repo
+        assert not repo.for_owner(user).filter(id=habit.id).exists()
+
+    def test_complete_habit_not_due(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(
+            owner=user,
+            title="Weekly Habit",
+            schedule_type=HabitScheduleType.WEEKLY.value,
+            weekdays=[(date.today().weekday() + 1) % 7],  # Not today
+            start_date=date.today() - timedelta(days=7),
+        )
+
+        command = CompleteHabitCommand(
+            habit_id=habit.id,
+            owner_id=user.id,
+            completion_date=date.today(),
+        )
+        with pytest.raises(HabitNotDueError):
+            service.complete_habit(command)
+
+    def test_complete_habit_not_active(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(
+            owner=user,
+            title="Test",
+            status=HabitStatus.PAUSED.value,
+        )
+
+        command = CompleteHabitCommand(
+            habit_id=habit.id,
+            owner_id=user.id,
+        )
+        with pytest.raises(HabitStatusError):
+            service.complete_habit(command)
+
+    def test_list_habits(self, user):
+        service = HabitService()
+        Habit.objects.create(owner=user, title="Habit 1", schedule_type=HabitScheduleType.DAILY.value)
+        Habit.objects.create(owner=user, title="Habit 2", schedule_type=HabitScheduleType.DAILY.value)
+
+        query = ListHabitsQuery(owner_id=user.id)
+        response = service.list_habits(query)
+        assert response.total == 2
+
+    def test_get_due_habits(self, user):
+        service = HabitService()
+        # Create a daily habit due today
+        Habit.objects.create(
+            owner=user,
+            title="Due Today",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today(),
+        )
+        # Create a weekly habit not due today
+        Habit.objects.create(
+            owner=user,
+            title="Not Due",
+            schedule_type=HabitScheduleType.WEEKLY.value,
+            weekdays=[(date.today().weekday() + 1) % 7],
+            start_date=date.today(),
+        )
+
+        query = GetDueHabitsQuery(owner_id=user.id, date=date.today())
+        summary = service.get_due_habits(query)
+        assert summary.total_due == 1
+        assert len(summary.due_habits) == 1
+        assert summary.due_habits[0].habit.title == "Due Today"
+
+    def test_complete_habit_updates_streak(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(
+            owner=user,
+            title="Streak Habit",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today() - timedelta(days=5),
+        )
+
+        # Complete for past 3 days
+        for i in range(3):
+            completion_date = date.today() - timedelta(days=2-i)
+            command = CompleteHabitCommand(
+                habit_id=habit.id,
+                owner_id=user.id,
+                completion_date=completion_date,
+            )
+            service.complete_habit(command)
+
+        # Check streak updated
+        habit.refresh_from_db()
+        assert habit.current_streak >= 3
+
+    def test_get_habit_statistics(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(
+            owner=user,
+            title="Stats Habit",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today() - timedelta(days=10),
+        )
+
+        # Add some completions
+        for i in range(5):
+            HabitCompletionRecord.objects.create(
+                owner=user,
+                habit=habit,
+                completion_date=date.today() - timedelta(days=i),
+                status=CompletionStatus.COMPLETED.value,
+            )
+
+        query = GetHabitStatisticsQuery(habit_id=habit.id, owner_id=user.id)
+        stats = service.get_habit_statistics(query)
+        assert stats.total_completions >= 5
+        assert stats.current_streak >= 0
+
+
+class TestHabitSummaryService:
+    """Test habit summary queries."""
+
+    def test_get_habit_summary(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(
+            owner=user,
+            title="Summary Test",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today(),
+        )
+
+        query = GetHabitSummaryQuery(habit_id=habit.id, owner_id=user.id)
+        summary = service.get_habit_summary(query)
+        assert summary.habit.title == "Summary Test"
+        assert summary.is_due_today is True
+
+    def test_get_habit_completions(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(
+            owner=user,
+            title="Completions Test",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today() - timedelta(days=10),
+        )
+
+        for i in range(5):
+            HabitCompletionRecord.objects.create(
+                owner=user,
+                habit=habit,
+                completion_date=date.today() - timedelta(days=i),
+                status=CompletionStatus.COMPLETED.value,
+            )
+
+        query = GetHabitCompletionsQuery(
+            habit_id=habit.id,
+            owner_id=user.id,
+            start_date=date.today() - timedelta(days=7),
+            end_date=date.today(),
+        )
+        response = service.get_habit_completions(query)
+        assert response.total >= 5
+
+    def test_get_habit_streaks(self, user):
+        service = HabitService()
+        Habit.objects.create(
+            owner=user,
+            title="Streak 1",
+            schedule_type=HabitScheduleType.DAILY.value,
+            current_streak=10,
+            longest_streak=15,
+        )
+        Habit.objects.create(
+            owner=user,
+            title="Streak 2",
+            schedule_type=HabitScheduleType.DAILY.value,
+            current_streak=5,
+            longest_streak=20,
+        )
+
+        query = GetHabitStreaksQuery(owner_id=user.id, min_streak=8)
+        streaks = service.get_habit_streaks(query)
+        assert len(streaks) == 1
+        assert streaks[0].current_streak == 10
+
+    def test_update_habit_statistics(self, user):
+        service = HabitService()
+        habit = Habit.objects.create(
+            owner=user,
+            title="Stats Update",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today() - timedelta(days=10),
+        )
+
+        for i in range(5):
+            HabitCompletionRecord.objects.create(
+                owner=user,
+                habit=habit,
+                completion_date=date.today() - timedelta(days=i),
+                status=CompletionStatus.COMPLETED.value,
+            )
+
+        command = UpdateHabitStatisticsCommand(habit_id=habit.id, owner_id=user.id)
+        stats = service.update_statistics(command)
+        assert stats.total_completions >= 5
