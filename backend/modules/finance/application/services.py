@@ -47,6 +47,22 @@ from modules.finance.application.queries import *
 from modules.finance.application.dtos import *
 
 
+def _to_enum(enum_cls, value):
+    """Convert a stored value to ``enum_cls``.
+
+    Tolerates legacy rows where ``str(enum_member)`` (e.g.
+    ``"ReconciliationStatus.UNRECONCILED"``) was stored instead of the
+    enum value, because some model defaults used the member itself.
+    """
+    if isinstance(value, enum_cls):
+        return value
+    if isinstance(value, str) and "." in value:
+        member = value.rsplit(".", 1)[-1]
+        if member in enum_cls.__members__:
+            return enum_cls[member]
+    return enum_cls(value)
+
+
 class AccountService(ApplicationService):
     """Financial account service."""
 
@@ -170,7 +186,7 @@ class AccountService(ApplicationService):
             id=account.id,
             owner_id=account.owner_id,
             name=account.name,
-            account_type=AccountType(account.account_type),
+            account_type=_to_enum(AccountType, account.account_type),
             currency_code=account.currency_code,
             current_balance=account.current_balance,
             functional_currency_code=account.functional_currency_code,
@@ -348,7 +364,7 @@ class CategoryService(ApplicationService):
             id=category.id,
             owner_id=category.owner_id,
             name=category.name,
-            category_type=TransactionCategory(category.category_type),
+            category_type=_to_enum(TransactionCategory, category.category_type),
             parent_id=category.parent_id,
             color=category.color,
             icon=category.icon,
@@ -437,7 +453,7 @@ class JournalEntryService(ApplicationService):
         if not entry:
             raise NotFoundError("Journal entry not found")
 
-        if entry.status != JournalEntryStatus.POSTED:
+        if entry.status != JournalEntryStatus.POSTED.value:
             raise ValidationError(f"Cannot reverse entry with status {entry.status}")
 
         reversal = entry.reverse(command.reason, command.reversal_date)
@@ -492,7 +508,7 @@ class JournalEntryService(ApplicationService):
             entry_number=entry.entry_number,
             date=entry.date,
             description=entry.description,
-            status=JournalEntryStatus(entry.status),
+            status=_to_enum(JournalEntryStatus, entry.status),
             functional_currency_code=entry.functional_currency_code,
             reference_id=entry.reference_id,
             reference_type=entry.reference_type,
@@ -831,7 +847,7 @@ class TransactionService(ApplicationService):
             payee_name=payee_name,
             amount=txn.amount,
             currency_code=txn.currency_code,
-            transaction_type=TransactionCategory(txn.transaction_type),
+            transaction_type=_to_enum(TransactionCategory, txn.transaction_type),
             date=txn.date,
             description=txn.description,
             notes=txn.notes,
@@ -936,7 +952,7 @@ class ExchangeRateService(ApplicationService):
             from_currency_code=rate.from_currency_code,
             to_currency_code=rate.to_currency_code,
             rate=rate.rate,
-            provider=ExchangeRateProvider(rate.provider),
+            provider=_to_enum(ExchangeRateProvider, rate.provider),
             date=rate.date,
             is_active=rate.is_active,
             created_at=rate.created_at,
@@ -1064,7 +1080,7 @@ class BudgetService(ApplicationService):
             category_name=category_name,
             amount=budget.amount,
             currency_code=budget.currency_code,
-            period=BudgetPeriod(budget.period),
+            period=_to_enum(BudgetPeriod, budget.period),
             period_start=budget.period_start,
             period_end=budget.period_end,
             is_active=budget.is_active,
@@ -1242,12 +1258,12 @@ class RecurringTransactionService(ApplicationService):
             payee_id=recurring.payee_id,
             amount=recurring.amount,
             currency_code=recurring.currency_code,
-            transaction_type=TransactionCategory(recurring.transaction_type),
+            transaction_type=_to_enum(TransactionCategory, recurring.transaction_type),
             frequency=recurring.frequency,
             next_date=recurring.next_date,
             end_date=recurring.end_date,
             description=recurring.description,
-            status=RecurringTransactionStatus(recurring.status),
+            status=_to_enum(RecurringTransactionStatus, recurring.status),
             last_generated=recurring.last_generated,
             last_error=recurring.last_error,
             created_at=recurring.created_at,
@@ -1290,7 +1306,7 @@ class ReconciliationService(ApplicationService):
         if not reconciliation:
             raise NotFoundError("Reconciliation not found")
 
-        reconciliation.status = ReconciliationStatus.RECONCILED
+        reconciliation.status = ReconciliationStatus.RECONCILED.value
         reconciliation.reconciled_at = timezone.now()
         reconciliation.save(update_fields=["status", "reconciled_at", "updated_at"])
 
@@ -1356,7 +1372,7 @@ class ReconciliationService(ApplicationService):
             statement_balance=reconciliation.statement_balance,
             calculated_balance=reconciliation.calculated_balance,
             difference=reconciliation.difference,
-            status=ReconciliationStatus(reconciliation.status),
+            status=_to_enum(ReconciliationStatus, reconciliation.status),
             reconciled_at=reconciliation.reconciled_at,
             notes=reconciliation.notes,
             created_at=reconciliation.created_at,
@@ -1497,7 +1513,7 @@ class ReportingService(ReadOnlyService):
             items.append(CategorySpendingDTO(
                 category_id=ct["category_id"] or uuid.uuid4(),
                 category_name=ct["category__name"] or "Uncategorized",
-                category_type=TransactionCategory(ct["category__category_type"] or "expense"),
+                category_type=_to_enum(TransactionCategory, ct["category__category_type"] or "expense"),
                 amount=amount,
                 currency_code="USD",
                 transaction_count=ct["count"],

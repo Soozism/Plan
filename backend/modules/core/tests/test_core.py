@@ -100,3 +100,44 @@ class TestUserSettings:
         assert settings.week_start_day == 0
         assert settings.email_notifications is True
         assert settings.ai_enabled is True
+
+
+@pytest.mark.django_db
+class TestCategoryReorderApi:
+    """Regression: reorder used models.F without importing models."""
+
+    def test_reorder_with_sort_order_change_shifts_siblings(self, user):
+        from rest_framework.test import APIClient
+
+        first = Category.objects.create(owner=user, name="First", sort_order=0)
+        second = Category.objects.create(owner=user, name="Second", sort_order=1)
+        third = Category.objects.create(owner=user, name="Third", sort_order=2)
+        client = APIClient()
+        client.force_authenticate(user=user)
+
+        # Move third to the front; siblings shift down by one.
+        response = client.post(
+            f"/api/v1/core/categories/{third.id}/reorder/",
+            {"sort_order": 0},
+            format="json",
+        )
+
+        assert response.status_code == 200, response.content
+        assert response.data["sort_order"] == 0
+        first.refresh_from_db()
+        second.refresh_from_db()
+        third.refresh_from_db()
+        assert (third.sort_order, first.sort_order, second.sort_order) == (0, 1, 2)
+
+        # Move it back to the end; siblings shift up by one.
+        response = client.post(
+            f"/api/v1/core/categories/{third.id}/reorder/",
+            {"sort_order": 2},
+            format="json",
+        )
+
+        assert response.status_code == 200, response.content
+        first.refresh_from_db()
+        second.refresh_from_db()
+        third.refresh_from_db()
+        assert (first.sort_order, second.sort_order, third.sort_order) == (0, 1, 2)

@@ -383,3 +383,94 @@ class TestMilestoneService:
         response = service.list_milestones(query)
         assert response.total == 1
         assert response.items[0].title == "Upcoming"
+
+
+@pytest.mark.django_db
+class TestGoalsApiRegression:
+    """Regressions: canonical URLs and goal_id on KR/milestone creation."""
+
+    def test_canonical_paths_resolve(self):
+        from django.urls import Resolver404, resolve
+
+        assert resolve("/api/v1/goals/goals/").url_name == "goal-list"
+        assert resolve("/api/v1/goals/key-results/").url_name == "key-result-list"
+        with pytest.raises(Resolver404):
+            resolve("/api/v1/goals/api/v1/goals/goals/")
+
+    def test_create_key_result_and_milestone_with_goal_id(self, user):
+        from rest_framework.test import APIClient
+
+        goal = Goal.objects.create(owner=user, title="API Goal")
+        client = APIClient()
+        client.force_authenticate(user=user)
+
+        kr_response = client.post(
+            "/api/v1/goals/key-results/",
+            {
+                "goal_id": str(goal.id),
+                "title": "Ship it",
+                "key_result_type": "number",
+                "target_value": "10",
+            },
+            format="json",
+        )
+        assert kr_response.status_code == 201, kr_response.content
+        assert KeyResult.objects.filter(goal=goal, title="Ship it").exists()
+
+        ms_response = client.post(
+            "/api/v1/goals/milestones/",
+            {"goal_id": str(goal.id), "title": "First milestone"},
+            format="json",
+        )
+        assert ms_response.status_code == 201, ms_response.content
+        assert Milestone.objects.filter(goal=goal, title="First milestone").exists()
+
+    def test_create_key_result_without_goal_id_is_400(self, user):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=user)
+        response = client.post(
+            "/api/v1/goals/key-results/",
+            {"title": "Orphan", "key_result_type": "number", "target_value": "1"},
+            format="json",
+        )
+        assert response.status_code == 400
+
+    def test_goal_summary_returns_progress_key_results_milestones(self, user):
+        # Regression: summary crashed because progress is a GoalProgressDTO
+        # but the serializer declared it as DictField (and GoalService had
+        # no _kr_to_dto/_milestone_to_dto for the aggregated rows).
+        from rest_framework.test import APIClient
+
+        goal = Goal.objects.create(owner=user, title="Summary Goal")
+        KeyResult.objects.create(
+            owner=user, goal=goal, title="KR done",
+            key_result_type=KeyResultType.NUMBER.value,
+            initial_value=Decimal("0"), current_value=Decimal("100"),
+            target_value=Decimal("100"),
+        )
+        KeyResult.objects.create(
+            owner=user, goal=goal, title="KR open",
+            key_result_type=KeyResultType.NUMBER.value,
+            initial_value=Decimal("0"), current_value=Decimal("50"),
+            target_value=Decimal("100"),
+        )
+        Milestone.objects.create(owner=user, goal=goal, title="First milestone")
+        client = APIClient()
+        client.force_authenticate(user=user)
+
+        response = client.get(f"/api/v1/goals/goals/{goal.id}/summary/")
+
+        assert response.status_code == 200, response.content
+        assert response.data["goal"]["id"] == str(goal.id)
+        assert response.data["goal"]["goal_type"] == GoalType.LONG_TERM.value
+        assert len(response.data["key_results"]) == 2
+        assert {kr["key_result_type"] for kr in response.data["key_results"]} == {"number"}
+        assert len(response.data["milestones"]) == 1
+        assert response.data["milestones"][0]["status"] == "pending"
+        progress = response.data["progress"]
+        assert progress["completed"] == 1
+        assert progress["total"] == 2
+        assert Decimal(str(progress["percentage"])) == Decimal("50.00")
+        assert progress["is_complete"] is False

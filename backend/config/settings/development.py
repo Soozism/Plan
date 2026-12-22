@@ -20,14 +20,20 @@ SECURE_SSL_REDIRECT = False
 SESSION_COOKIE_SECURE = False
 CSRF_COOKIE_SECURE = False
 
-# Debug toolbar
-INSTALLED_APPS += ["debug_toolbar"]
-MIDDLEWARE = ["debug_toolbar.middleware.DebugToolbarMiddleware"] + MIDDLEWARE
+# Debug toolbar (optional: only when the dev extra is installed, so a
+# plain install without [dev] still boots with development settings)
+import importlib.util
+
+if importlib.util.find_spec("debug_toolbar") is not None:
+    INSTALLED_APPS += ["debug_toolbar"]
+    MIDDLEWARE = ["debug_toolbar.middleware.DebugToolbarMiddleware"] + MIDDLEWARE
 
 INTERNAL_IPS = ["127.0.0.1", "localhost"]
 
+# Only render the toolbar for HTML pages; forcing it on JSON API
+# responses makes the middleware try to inject HTML into them.
 DEBUG_TOOLBAR_CONFIG = {
-    "SHOW_TOOLBAR_CALLBACK": lambda request: True,
+    "SHOW_TOOLBAR_CALLBACK": lambda request: "text/html" in request.headers.get("Accept", ""),
 }
 
 # Celery eager mode for testing

@@ -72,7 +72,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         )
 
         project_dto = self.service.create_project(command)
-        serializer = self.get_serializer(project_dto)
+        serializer = ProjectSerializer(project_dto)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -94,7 +94,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         )
 
         project_dto = self.service.update_project(command)
-        serializer = self.get_serializer(project_dto)
+        serializer = ProjectSerializer(project_dto)
         return Response(serializer.data)
 
     @action(detail=True, methods=["post"])
@@ -199,7 +199,7 @@ class ProjectNodeViewSet(viewsets.ModelViewSet):
         )
 
         node_dto = self.service.create_node(command)
-        serializer = self.get_serializer(node_dto)
+        serializer = ProjectNodeSerializer(node_dto)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -218,7 +218,7 @@ class ProjectNodeViewSet(viewsets.ModelViewSet):
         )
 
         node_dto = self.service.update_node(command)
-        serializer = self.get_serializer(node_dto)
+        serializer = ProjectNodeSerializer(node_dto)
         return Response(serializer.data)
 
     @action(detail=True, methods=["post"])
@@ -296,7 +296,7 @@ class MilestoneViewSet(viewsets.ModelViewSet):
         )
 
         milestone_dto = self.service.create_milestone(command)
-        serializer = self.get_serializer(milestone_dto)
+        serializer = MilestoneSerializer(milestone_dto)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -312,7 +312,7 @@ class MilestoneViewSet(viewsets.ModelViewSet):
         )
 
         milestone_dto = self.service.update_milestone(command)
-        serializer = self.get_serializer(milestone_dto)
+        serializer = MilestoneSerializer(milestone_dto)
         return Response(serializer.data)
 
     @action(detail=True, methods=["post"])

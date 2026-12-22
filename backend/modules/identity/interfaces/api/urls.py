@@ -20,5 +20,14 @@ urlpatterns = [
     path("auth/verify-email/", verify_email, name="verify_email"),
     path("auth/password-reset/", request_password_reset, name="password_reset"),
     path("auth/password-reset/confirm/", confirm_password_reset, name="password_reset_confirm"),
+    # Current-user profile: the router only generates me/<pk>/ for the
+    # retrieve/update mixins, but clients call GET/PATCH /identity/me/.
+    path(
+        "me/",
+        UserViewSet.as_view(
+            {"get": "retrieve", "put": "update", "patch": "partial_update"}
+        ),
+        name="me",
+    ),
     path("", include(router.urls)),
 ]

@@ -202,3 +202,261 @@ class TestProjectService:
 
         assert completed.status == MilestoneStatus.COMPLETED
         assert completed.completed_at is not None
+
+
+@pytest.mark.django_db
+class TestProjectTitleNameContract:
+    """Regression: API contract uses ``title``; the model field is ``name``."""
+
+    def test_serializer_reads_title_from_model(self, user):
+        from modules.projects.interfaces.api.serializers import ProjectSerializer
+
+        project = Project.objects.create(owner=user, name="Named Project")
+        data = ProjectSerializer(project).data
+        assert data["title"] == "Named Project"
+
+    def test_title_alias_setter_writes_name(self, user):
+        project = Project(owner=user, title="Via Title")
+        assert project.name == "Via Title"
+        project.title = "Renamed"
+        assert project.name == "Renamed"
+
+    def test_create_serializer_accepts_title(self):
+        from modules.projects.interfaces.api.serializers import (
+            ProjectCreateSerializer,
+        )
+
+        serializer = ProjectCreateSerializer(data={"title": "New Project"})
+        assert serializer.is_valid(), serializer.errors
+        assert serializer.validated_data["title"] == "New Project"
+
+
+@pytest.mark.django_db
+class TestProjectsApiRegression:
+    """Regression: DTO/model serializer shapes and read representations.
+
+    Read serializers must map owner/project/parent/project_node from the
+    ``*_id`` attributes present on both DTOs and model instances, counts
+    must be present on retrieve, and create/update/action responses must
+    be the full read representation (id/owner/created_at included).
+    """
+
+    def _client(self, user):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client
+
+    def test_create_project_response_includes_read_fields(self, user):
+        response = self._client(user).post(
+            "/api/v1/projects/projects/",
+            {"title": "Alpha"},
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        assert response.data["id"]
+        assert response.data["owner"] == str(user.id)
+        assert response.data["title"] == "Alpha"
+        assert response.data["created_at"]
+        assert response.data["node_count"] == 0
+        assert response.data["milestone_count"] == 0
+
+    def test_update_project_response_includes_read_fields(self, user):
+        project = Project.objects.create(owner=user, name="Before")
+        response = self._client(user).patch(
+            f"/api/v1/projects/projects/{project.id}/",
+            {"title": "After"},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["id"] == str(project.id)
+        assert response.data["owner"] == str(user.id)
+        assert response.data["title"] == "After"
+        assert response.data["created_at"]
+        project.refresh_from_db()
+        assert project.name == "After"
+
+    def test_retrieve_project_includes_counts_and_owner(self, user):
+        project = Project.objects.create(owner=user, name="Counted")
+        ProjectNode.objects.create(owner=user, project=project, name="Node")
+        Milestone.objects.create(owner=user, project=project, title="Mile")
+        response = self._client(user).get(
+            f"/api/v1/projects/projects/{project.id}/"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["owner"] == str(user.id)
+        assert response.data["title"] == "Counted"
+        assert response.data["node_count"] == 1
+        assert response.data["milestone_count"] == 1
+
+    def test_complete_project_via_api(self, user):
+        project = Project.objects.create(
+            owner=user, name="To Complete", status=ProjectStatus.IN_PROGRESS
+        )
+        ProjectNode.objects.create(owner=user, project=project, name="Node")
+        response = self._client(user).post(
+            f"/api/v1/projects/projects/{project.id}/complete/",
+            {},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["status"] == ProjectStatus.COMPLETED.value
+        assert response.data["owner"] == str(user.id)
+        assert response.data["completed_at"]
+        assert response.data["node_count"] == 1
+
+    def test_cancel_project_via_api(self, user):
+        project = Project.objects.create(
+            owner=user, name="To Cancel", status=ProjectStatus.IN_PROGRESS
+        )
+        response = self._client(user).post(
+            f"/api/v1/projects/projects/{project.id}/cancel/",
+            {},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["status"] == ProjectStatus.CANCELLED.value
+        assert response.data["owner"] == str(user.id)
+
+    def test_project_tree_via_api_nests_children(self, user):
+        project = Project.objects.create(owner=user, name="Tree")
+        parent = ProjectNode.objects.create(
+            owner=user, project=project, name="Parent"
+        )
+        child = ProjectNode.objects.create(
+            owner=user, project=project, name="Child", parent=parent
+        )
+        response = self._client(user).get(
+            f"/api/v1/projects/projects/{project.id}/tree/"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["project"]["id"] == str(project.id)
+        assert response.data["project"]["owner"] == str(user.id)
+        assert response.data["project"]["node_count"] == 2
+        roots = response.data["root_nodes"]
+        assert len(roots) == 1
+        assert roots[0]["id"] == str(parent.id)
+        assert roots[0]["owner"] == str(user.id)
+        assert roots[0]["project"] == str(project.id)
+        assert roots[0]["parent"] is None
+        assert len(roots[0]["children"]) == 1
+        assert roots[0]["children"][0]["id"] == str(child.id)
+        assert roots[0]["children"][0]["parent"] == str(parent.id)
+
+    def test_create_node_via_api_returns_read_fields(self, user):
+        project = Project.objects.create(owner=user, name="Nodes")
+        parent = ProjectNode.objects.create(
+            owner=user, project=project, name="Parent"
+        )
+        response = self._client(user).post(
+            "/api/v1/projects/project-nodes/",
+            {
+                "project": str(project.id),
+                "parent": str(parent.id),
+                "name": "Child",
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        assert response.data["id"]
+        assert response.data["owner"] == str(user.id)
+        assert response.data["project"] == str(project.id)
+        assert response.data["parent"] == str(parent.id)
+        assert response.data["created_at"]
+
+    def test_move_node_via_api(self, user):
+        project = Project.objects.create(owner=user, name="Move")
+        parent = ProjectNode.objects.create(
+            owner=user, project=project, name="Parent"
+        )
+        node = ProjectNode.objects.create(
+            owner=user, project=project, name="Node"
+        )
+        response = self._client(user).post(
+            f"/api/v1/projects/project-nodes/{node.id}/move/",
+            {"new_parent_id": str(parent.id)},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["id"] == str(node.id)
+        assert response.data["owner"] == str(user.id)
+        assert response.data["project"] == str(project.id)
+        assert response.data["parent"] == str(parent.id)
+        node.refresh_from_db()
+        assert node.parent_id == parent.id
+
+    def test_reorder_nodes_via_api(self, user):
+        project = Project.objects.create(owner=user, name="Reorder")
+        node = ProjectNode.objects.create(
+            owner=user, project=project, name="Node", sort_order=0
+        )
+        response = self._client(user).post(
+            "/api/v1/projects/project-nodes/reorder/",
+            {
+                "project_id": str(project.id),
+                "node_orders": [{"node_id": str(node.id), "sort_order": 5}],
+            },
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["updated_count"] == 1
+        node.refresh_from_db()
+        assert node.sort_order == 5
+
+    def test_create_milestone_via_api_returns_read_fields(self, user):
+        project = Project.objects.create(owner=user, name="Miles")
+        node = ProjectNode.objects.create(
+            owner=user, project=project, name="Node"
+        )
+        response = self._client(user).post(
+            "/api/v1/projects/milestones/",
+            {
+                "project": str(project.id),
+                "project_node": str(node.id),
+                "title": "First",
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        assert response.data["id"]
+        assert response.data["owner"] == str(user.id)
+        assert response.data["project"] == str(project.id)
+        assert response.data["project_node"] == str(node.id)
+        assert response.data["created_at"]
+
+    def test_complete_milestone_via_api(self, user):
+        project = Project.objects.create(owner=user, name="Miles")
+        node = ProjectNode.objects.create(
+            owner=user, project=project, name="Node"
+        )
+        milestone = Milestone.objects.create(
+            owner=user, project=project, project_node=node, title="Mile"
+        )
+        response = self._client(user).post(
+            f"/api/v1/projects/milestones/{milestone.id}/complete/",
+            {},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["status"] == MilestoneStatus.COMPLETED.value
+        assert response.data["owner"] == str(user.id)
+        assert response.data["project"] == str(project.id)
+        assert response.data["project_node"] == str(node.id)
+        assert response.data["completed_at"]
+
+    def test_cancel_milestone_via_api(self, user):
+        project = Project.objects.create(owner=user, name="Miles")
+        milestone = Milestone.objects.create(
+            owner=user, project=project, title="Mile"
+        )
+        response = self._client(user).post(
+            f"/api/v1/projects/milestones/{milestone.id}/cancel/",
+            {},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["status"] == MilestoneStatus.CANCELLED.value
+        assert response.data["owner"] == str(user.id)
+        assert response.data["project"] == str(project.id)
+        assert response.data["project_node"] is None

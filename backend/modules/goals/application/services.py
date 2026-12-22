@@ -231,6 +231,14 @@ class GoalService(ApplicationService):
             updated_at=goal.updated_at,
         )
 
+    # get_goal_summary aggregates key results/milestones; reuse the owning
+    # services' converters instead of duplicating them here.
+    def _kr_to_dto(self, kr) -> KeyResultDTO:
+        return KeyResultService()._kr_to_dto(kr)
+
+    def _milestone_to_dto(self, milestone) -> MilestoneDTO:
+        return MilestoneService()._milestone_to_dto(milestone)
+
 
 class KeyResultService(ApplicationService):
     """Key Result service."""

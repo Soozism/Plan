@@ -58,6 +58,15 @@ class Project(BaseModel):
     def __str__(self):
         return self.name
 
+    @property
+    def title(self) -> str:
+        """API/DTO alias for ``name`` (the frontend contract uses ``title``)."""
+        return self.name
+
+    @title.setter
+    def title(self, value: str) -> None:
+        self.name = value
+
     def complete(self) -> None:
         """Mark project as completed."""
         if self.status == "completed":

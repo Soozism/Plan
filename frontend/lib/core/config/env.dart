@@ -18,9 +18,9 @@ abstract final class Env {
 }
 
 /// Single source of truth for every backend path. Mirrors
-/// docs/frontend/API_INTEGRATION.md. `financeRoot`, `goalsRoot`, `habitsRoot`
-/// currently include the backend's double prefix (KI-020 / BR-01); fixing the
-/// backend is a one-line change here per module.
+/// docs/frontend/API_INTEGRATION.md. All module roots are canonical
+/// `/api/v1/<module>/...` paths (the former finance/goals/habits double
+/// prefix, KI-020 / BR-01, was fixed in the backend).
 abstract final class ApiPaths {
   // Auth & identity
   static const String login = '/identity/auth/login/';
@@ -68,8 +68,8 @@ abstract final class ApiPaths {
   static const String mutualAvailability = '/people/availability/mutual/';
   static const String contactSummary = '/people/summary/summary/';
 
-  // Finance (double-prefixed on the backend today — see BR-01)
-  static const String financeRoot = '/finance/api/v1/finance';
+  // Finance
+  static const String financeRoot = '/finance';
   static const String financeAccounts = '$financeRoot/accounts/';
   static const String financePayees = '$financeRoot/payees/';
   static const String financeCategories = '$financeRoot/categories/';
@@ -81,14 +81,14 @@ abstract final class ApiPaths {
   static const String financeReconciliations = '$financeRoot/reconciliations/';
   static const String financeReports = '$financeRoot/reports/';
 
-  // Goals (double-prefixed today)
-  static const String goalsRoot = '/goals/api/v1/goals';
+  // Goals
+  static const String goalsRoot = '/goals';
   static const String goals = '$goalsRoot/goals/';
   static const String keyResults = '$goalsRoot/key-results/';
   static const String goalMilestones = '$goalsRoot/milestones/';
 
-  // Habits (double-prefixed today)
-  static const String habitsRoot = '/habits/api/v1/habits';
+  // Habits
+  static const String habitsRoot = '/habits';
   static const String habits = '$habitsRoot/habits/';
 
   // Modules with no backend implementation yet (stubs return 404).

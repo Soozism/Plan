@@ -5,7 +5,7 @@ from rest_framework import viewsets, status, mixins
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from django.db.models import Prefetch
+from django.db.models import F, Prefetch
 from modules.core.infrastructure.models import UserSettings, Tag, Category
 from modules.core.interfaces.api.serializers import (
     UserSettingsSerializer,
@@ -133,12 +133,12 @@ class CategoryViewSet(viewsets.ModelViewSet):
         if new_order < category.sort_order:
             # Moving up - shift others down
             siblings.filter(sort_order__gte=new_order, sort_order__lt=category.sort_order).update(
-                sort_order=models.F("sort_order") + 1
+                sort_order=F("sort_order") + 1
             )
         elif new_order > category.sort_order:
             # Moving down - shift others up
             siblings.filter(sort_order__gt=category.sort_order, sort_order__lte=new_order).update(
-                sort_order=models.F("sort_order") - 1
+                sort_order=F("sort_order") - 1
             )
 
         category.sort_order = new_order

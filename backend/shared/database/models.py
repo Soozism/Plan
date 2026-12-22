@@ -65,8 +65,18 @@ class OwnedModel(models.Model):
         abstract = True
 
 
+class OwnerQuerySet(models.QuerySet):
+    """QuerySet for owned, soft-deletable models."""
+
+    def for_owner(self, owner):
+        """Rows belonging to ``owner`` that have not been soft-deleted."""
+        return self.filter(owner=owner, is_deleted=False)
+
+
 class BaseModel(UUIDModel, TimestampedModel, SoftDeleteModel, OwnedModel):
     """Base model combining all common fields."""
+
+    objects = OwnerQuerySet.as_manager()
 
     class Meta:
         abstract = True

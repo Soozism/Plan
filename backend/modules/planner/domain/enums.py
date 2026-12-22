@@ -38,9 +38,14 @@ class DependencyType(str, Enum):
 
 class EventType(str, Enum):
     PERSONAL = "personal"
+    # Values the Flutter CalendarEventType sends; kept as first-class
+    # values so they round-trip instead of collapsing to OTHER.
+    WORK = "work"
     MEETING = "meeting"
+    DEADLINE = "deadline"
     APPOINTMENT = "appointment"
     REMINDER = "reminder"
+    BLOCKED = "blocked"
     TASK_BLOCK = "task_block"
     HABIT = "habit"
     OTHER = "other"

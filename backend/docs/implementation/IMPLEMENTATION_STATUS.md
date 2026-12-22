@@ -1,5 +1,14 @@
 # Implementation Status
 
+> **Update 2026-12-21 (phase 1–2 fixes):** missing dependencies declared
+> (django-celery-beat/results, django-redis), Docker/compose paths fixed,
+> duplicated finance/goals/habits API prefixes removed (frontend updated to
+> canonical paths), projects title/name reconciled, goals KR/milestone
+> creation accepts goal_id, people write endpoints parse/validate input,
+> and JWT session revocation now blacklists refresh tokens. Test results
+> below are **pending re-run** — they predate these fixes. This document
+> supersedes `docs/IMPLEMENTATION_PROGRESS.md`.
+
 ## Overall Completion: ~60%
 
 ## Completed Phases

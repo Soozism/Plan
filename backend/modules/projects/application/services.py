@@ -57,15 +57,20 @@ class ProjectService(ApplicationService):
         if not project:
             raise ProjectNotFoundError("Project not found")
 
+        # The command/API name is ``title``; the model field is ``name``.
+        # ``project`` is a model instance, so apply updates directly.
         updates = {}
-        for field in ["name", "description", "status", "priority", "start_date",
+        if command.title is not None:
+            updates["name"] = command.title
+        for field in ["description", "status", "priority", "start_date",
                       "target_date", "budget", "budget_currency", "color", "icon",
                       "workflow_stages"]:
             value = getattr(command, field)
             if value is not None:
                 updates[field] = value
 
-        project.update(**updates)
+        for key, value in updates.items():
+            setattr(project, key, value)
         self.project_repo.update(project)
         self.publish_domain_events(project)
 
@@ -143,7 +148,9 @@ class ProjectService(ApplicationService):
             parent = self.node_repo.get_by_id(command.parent_id, command.owner_id)
             if not parent:
                 raise ProjectNodeNotFoundError("Parent node not found")
-            if parent.project_id != command.project_id:
+            # command.project_id may be a str (from JSON) while
+            # parent.project_id is a UUID; compare as strings.
+            if str(parent.project_id) != str(command.project_id):
                 raise ValidationError("Parent node belongs to different project")
 
         node = ProjectNode(
@@ -177,21 +184,16 @@ class ProjectService(ApplicationService):
             if value is not None:
                 updates[field] = value
 
-        if "parent_id" in updates:
-            new_parent_id = updates.pop("parent_id")
-            if new_parent_id:
-                parent = self.node_repo.get_by_id(new_parent_id, command.owner_id)
-                if not parent:
-                    raise ProjectNodeNotFoundError("Parent node not found")
-                if parent.project_id != node.project_id:
-                    raise ValidationError("Parent node belongs to different project")
-                node.move(new_parent_id)
-            else:
-                node.move(None)
+        if command.parent_id is not None:
+            parent = self.node_repo.get_by_id(command.parent_id, command.owner_id)
+            if not parent:
+                raise ProjectNodeNotFoundError("Parent node not found")
+            if parent.project_id != node.project_id:
+                raise ValidationError("Parent node belongs to different project")
+            node.parent_id = command.parent_id
 
         for key, value in updates.items():
             setattr(node, key, value)
-            node.increment_version()
 
         self.node_repo.update(node)
         self.publish_domain_events(node)
@@ -203,7 +205,27 @@ class ProjectService(ApplicationService):
         if not node:
             raise ProjectNodeNotFoundError("Node not found")
 
-        node.move(command.new_parent_id)
+        # ``node`` is a model instance; validate and move it directly.
+        if command.new_parent_id:
+            if str(command.new_parent_id) == str(node.id):
+                raise CircularProjectNodeError("Node cannot be its own parent")
+            parent = self.node_repo.get_by_id(
+                command.new_parent_id, command.owner_id
+            )
+            if not parent:
+                raise ProjectNodeNotFoundError("Parent node not found")
+            if parent.project_id != node.project_id:
+                raise ValidationError("Parent node belongs to different project")
+            ancestor = parent
+            while ancestor is not None and ancestor.parent_id:
+                if str(ancestor.parent_id) == str(node.id):
+                    raise CircularProjectNodeError(
+                        "Node cannot be moved under its own descendant"
+                    )
+                ancestor = self.node_repo.get_by_id(
+                    ancestor.parent_id, command.owner_id
+                )
+        node.parent_id = command.new_parent_id
         self.node_repo.update(node)
         self.publish_domain_events(node)
 
@@ -302,8 +324,8 @@ class ProjectService(ApplicationService):
         updated = 0
         for item in command.node_orders:
             node = self.node_repo.get_by_id(item["node_id"], command.owner_id)
-            if node and node.project_id == command.project_id:
-                node.reorder(item["sort_order"])
+            if node and str(node.project_id) == str(command.project_id):
+                node.sort_order = item["sort_order"]
                 self.node_repo.update(node)
                 updated += 1
 
@@ -316,7 +338,9 @@ class ProjectService(ApplicationService):
 
         if command.project_node_id:
             node = self.node_repo.get_by_id(command.project_node_id, command.owner_id)
-            if not node or node.project_id != command.project_id:
+            # command.project_id may be a str (from JSON) while
+            # node.project_id is a UUID; compare as strings.
+            if not node or str(node.project_id) != str(command.project_id):
                 raise ProjectNodeNotFoundError("Project node not found")
 
         milestone = Milestone(
@@ -354,7 +378,6 @@ class ProjectService(ApplicationService):
         for key, value in updates.items():
             setattr(milestone, key, value)
 
-        milestone.increment_version()
         self.milestone_repo.update(milestone)
 
         return self._milestone_to_dto(milestone)
@@ -456,8 +479,10 @@ class ProjectService(ApplicationService):
             workflow_stages=project.workflow_stages,
             created_at=project.created_at,
             updated_at=project.updated_at,
-            node_count=0,
-            milestone_count=0,
+            node_count=project.nodes.count() if hasattr(project, "nodes") else 0,
+            milestone_count=(
+                project.milestones.count() if hasattr(project, "milestones") else 0
+            ),
         )
 
     def _node_to_dto(self, node) -> ProjectNodeDTO:

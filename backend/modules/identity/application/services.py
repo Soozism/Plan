@@ -124,14 +124,18 @@ class IdentityService:
         user.save(update_fields=["password", "updated_at"])
         reset_token.mark_used()
 
-        # Revoke all sessions for security
-        UserSession.objects.filter(user=user, revoked_at__isnull=True).update(
-            revoked_at=timezone.now(), updated_at=timezone.now()
-        )
+        # Revoke all sessions (and blacklist their refresh tokens)
+        self.revoke_all_sessions(user)
 
         return user
 
-    def change_password(self, user: User, current_password: str, new_password: str) -> User:
+    def change_password(
+        self,
+        user: User,
+        current_password: str,
+        new_password: str,
+        except_session: str | None = None,
+    ) -> User:
         """Change password for authenticated user."""
         if not user.check_password(current_password):
             raise ValidationError("Current password is incorrect")
@@ -139,10 +143,8 @@ class IdentityService:
         user.set_password(new_password)
         user.save(update_fields=["password", "updated_at"])
 
-        # Revoke other sessions
-        UserSession.objects.filter(user=user, revoked_at__isnull=True).exclude(
-            session_key=user.session_key if hasattr(user, "session_key") else ""
-        ).update(revoked_at=timezone.now(), updated_at=timezone.now())
+        # Revoke other sessions (and blacklist their refresh tokens)
+        self.revoke_all_sessions(user, except_session=except_session)
 
         return user
 
@@ -151,11 +153,13 @@ class IdentityService:
         user: User,
         ip_address: str | None = None,
         user_agent: str = "",
+        refresh_jti: str = "",
     ) -> UserSession:
-        """Create a new user session."""
+        """Create a new user session, bound to the issued refresh token."""
         session = UserSession.objects.create(
             user=user,
             session_key=uuid.uuid4().hex,
+            refresh_jti=refresh_jti,
             ip_address=ip_address,
             user_agent=user_agent,
             expires_at=timezone.now() + timedelta(days=30),
@@ -164,22 +168,46 @@ class IdentityService:
         user.save(update_fields=["last_login", "updated_at"])
         return session
 
+    @staticmethod
+    def _blacklist_refresh_tokens(refresh_jtis) -> None:
+        """Blacklist SimpleJWT refresh tokens by ``jti``.
+
+        ``rest_framework_simplejwt.token_blacklist`` is in INSTALLED_APPS and
+        ROTATE_REFRESH_TOKENS/BLACKLIST_AFTER_ROTATION are on, so a
+        blacklisted refresh token can no longer mint access tokens. Access
+        tokens carrying the ``session_key`` claim are rejected immediately by
+        SessionAwareJWTAuthentication; legacy access tokens without the claim
+        simply expire (<= JWT_ACCESS_TOKEN_LIFETIME_MINUTES).
+        """
+        jtis = [jti for jti in refresh_jtis if jti]
+        if not jtis:
+            return
+        from rest_framework_simplejwt.token_blacklist.models import (
+            BlacklistedToken,
+            OutstandingToken,
+        )
+
+        for outstanding in OutstandingToken.objects.filter(jti__in=jtis):
+            BlacklistedToken.objects.get_or_create(token=outstanding)
+
     def revoke_session(self, user: User, session_key: str) -> bool:
-        """Revoke a specific session."""
+        """Revoke a specific session and blacklist its refresh token."""
         try:
             session = UserSession.objects.get(user=user, session_key=session_key)
-            session.revoke()
-            return True
         except UserSession.DoesNotExist:
             return False
+        self._blacklist_refresh_tokens([session.refresh_jti])
+        session.revoke()
+        return True
 
     def revoke_all_sessions(self, user: User, except_session: str | None = None) -> int:
-        """Revoke all user sessions except optionally one."""
+        """Revoke all user sessions except optionally one, blacklisting tokens."""
         qs = UserSession.objects.filter(user=user, revoked_at__isnull=True)
         if except_session:
             qs = qs.exclude(session_key=except_session)
-        count = qs.count()
-        qs.update(revoked_at=timezone.now(), updated_at=timezone.now())
+        refresh_jtis = list(qs.values_list("refresh_jti", flat=True))
+        count = qs.update(revoked_at=timezone.now(), updated_at=timezone.now())
+        self._blacklist_refresh_tokens(refresh_jtis)
         return count
 
     def deactivate_user(self, user: User) -> User:

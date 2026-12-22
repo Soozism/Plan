@@ -11,10 +11,12 @@ from drf_spectacular.views import (
     SpectacularRedocView,
 )
 from rest_framework_simplejwt.views import (
-    TokenObtainPairView,
-    TokenRefreshView,
     TokenVerifyView,
     TokenBlacklistView,
+)
+from modules.identity.interfaces.api.views import (
+    CustomTokenObtainPairView,
+    CustomTokenRefreshView,
 )
 
 urlpatterns = [
@@ -25,8 +27,8 @@ urlpatterns = [
     path("api/health/", include("shared.health.urls")),
 
     # Authentication (JWT)
-    path("api/v1/auth/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
-    path("api/v1/auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path("api/v1/auth/token/", CustomTokenObtainPairView.as_view(), name="token_obtain_pair"),
+    path("api/v1/auth/token/refresh/", CustomTokenRefreshView.as_view(), name="token_refresh"),
     path("api/v1/auth/token/verify/", TokenVerifyView.as_view(), name="token_verify"),
     path("api/v1/auth/token/blacklist/", TokenBlacklistView.as_view(), name="token_blacklist"),
 
@@ -57,6 +59,8 @@ urlpatterns = [
 if settings.DEBUG:
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+    if "debug_toolbar" in settings.INSTALLED_APPS:
+        urlpatterns += [path("__debug__/", include("debug_toolbar.urls"))]
 
 # Custom error handlers
 handler400 = "shared.exceptions.bad_request"

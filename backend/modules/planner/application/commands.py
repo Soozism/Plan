@@ -48,6 +48,9 @@ class UpdateTaskCommand(Command):
     parent_task_id: Optional[uuid.UUID] = None
     tag_ids: Optional[List[uuid.UUID]] = None
     category_id: Optional[uuid.UUID] = None
+    # Keys the client actually sent; a sent null clears the field,
+    # an absent key leaves it untouched.
+    fields_set: set = field(default_factory=set)
 
 
 @dataclass
@@ -108,6 +111,7 @@ class CreateCalendarEventCommand(Command):
     all_day: bool = False
     location: str = ""
     contact_ids: List[uuid.UUID] = field(default_factory=list)
+    status: str = "confirmed"
     recurrence_rule: Optional[str] = None
     recurrence_exceptions: List[datetime] = field(default_factory=list)
     reminder_minutes: List[int] = field(default_factory=list)
@@ -133,6 +137,8 @@ class UpdateCalendarEventCommand(Command):
     recurrence_rule: Optional[str] = None
     recurrence_exceptions: Optional[List[datetime]] = None
     reminder_minutes: Optional[List[int]] = None
+    task_id: Optional[uuid.UUID] = None
+    fields_set: set = field(default_factory=set)
 
 
 @dataclass
@@ -153,6 +159,8 @@ class UpdateTimeBlockCommand(Command):
     start: Optional[datetime] = None
     end: Optional[datetime] = None
     task_id: Optional[uuid.UUID] = None
+    is_completed: Optional[bool] = None
+    is_cancelled: Optional[bool] = None
 
 
 @dataclass

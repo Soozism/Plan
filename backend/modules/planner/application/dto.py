@@ -30,6 +30,9 @@ class TaskDTO(BaseDTO):
     parent_task_id: Optional[uuid.UUID] = None
     tag_ids: List[uuid.UUID] = field(default_factory=list)
     category_id: Optional[uuid.UUID] = None
+    project_name: Optional[str] = None
+    category_name: Optional[str] = None
+    parent_task_title: Optional[str] = None
     completed_at: Optional[datetime] = None
     cancelled_at: Optional[datetime] = None
     archived_at: Optional[datetime] = None
@@ -38,8 +41,14 @@ class TaskDTO(BaseDTO):
 
     @property
     def is_overdue(self) -> bool:
-        if self.due_date and self.status not in (TaskStatus.DONE, TaskStatus.CANCELLED):
-            return datetime.now() > self.due_date
+        # status is stored as its value (use_enum_values=True) and
+        # due_date is timezone-aware; compare like with like.
+        if self.due_date and self.status not in (
+            TaskStatus.DONE.value, TaskStatus.CANCELLED.value,
+            TaskStatus.DONE, TaskStatus.CANCELLED,
+        ):
+            now = datetime.now(self.due_date.tzinfo)
+            return now > self.due_date
         return False
 
     @property
@@ -55,6 +64,8 @@ class TaskDependencyDTO(BaseDTO):
     dependency_type: DependencyType
     lag: timedelta
     created_at: datetime
+    predecessor_title: Optional[str] = None
+    successor_title: Optional[str] = None
 
 
 class CalendarEventDTO(BaseDTO):
@@ -78,6 +89,7 @@ class CalendarEventDTO(BaseDTO):
     habit_id: Optional[uuid.UUID] = None
     created_at: datetime
     updated_at: datetime
+    task_title: Optional[str] = None
 
     @property
     def duration(self) -> timedelta:
@@ -96,6 +108,7 @@ class TimeEntryDTO(BaseDTO):
     is_running: bool
     created_at: datetime
     updated_at: datetime
+    task_title: Optional[str] = None
 
 
 class TimeBlockDTO(BaseDTO):
@@ -110,6 +123,7 @@ class TimeBlockDTO(BaseDTO):
     is_cancelled: bool
     created_at: datetime
     updated_at: datetime
+    task_title: Optional[str] = None
 
     @property
     def duration(self) -> timedelta:

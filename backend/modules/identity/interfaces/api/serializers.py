@@ -100,7 +100,13 @@ class UserSessionSerializer(serializers.ModelSerializer):
 
     def get_is_current(self, obj):
         request = self.context.get("request")
-        if request and hasattr(request, "auth"):
-            # Compare with current session key if available
-            return obj.session_key == getattr(request.auth, "session_key", None)
-        return False
+        auth = getattr(request, "auth", None) if request else None
+        if auth is None:
+            return False
+        # request.auth is the validated SimpleJWT token; the session key is
+        # a claim inside it, not an attribute (getattr always missed).
+        if hasattr(auth, "get"):
+            session_key = auth.get("session_key")
+        else:
+            session_key = getattr(auth, "session_key", None)
+        return session_key is not None and obj.session_key == session_key

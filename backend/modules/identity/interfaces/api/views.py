@@ -6,7 +6,8 @@ from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
-from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from django.contrib.auth import get_user_model
 from modules.identity.infrastructure.models import User, UserSession
 from modules.identity.application.services import IdentityService
@@ -21,30 +22,79 @@ UserModel = get_user_model()
 
 
 class CustomTokenObtainPairView(TokenObtainPairView):
-    """Custom token obtain with session creation."""
+    """Token obtain that binds the issued tokens to a UserSession.
+
+    The refresh token's ``jti`` is stored on the session (so revocation can
+    blacklist it) and both tokens carry a ``session_key`` claim (so a revoked
+    session's access token is rejected immediately; see
+    SessionAwareJWTAuthentication).
+    """
+
     def post(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.user
 
-        # Create session
+        refresh = RefreshToken(serializer.validated_data["refresh"])
+        access = AccessToken(serializer.validated_data["access"])
+
         service = IdentityService()
         session = service.create_session(
             user,
             ip_address=request.META.get("REMOTE_ADDR"),
             user_agent=request.META.get("HTTP_USER_AGENT", ""),
+            refresh_jti=refresh["jti"],
         )
 
-        # Add session key to response
-        response = super().post(request, *args, **kwargs)
-        response.data["session_key"] = session.session_key
-        response.data["user"] = UserSerializer(user).data
-        return response
+        refresh["session_key"] = session.session_key
+        access["session_key"] = session.session_key
+
+        return Response({
+            "access": str(access),
+            "refresh": str(refresh),
+            "session_key": session.session_key,
+            "user": UserSerializer(user).data,
+        })
 
 
 class CustomTokenRefreshView(TokenRefreshView):
-    """Custom token refresh."""
-    pass
+    """Token refresh that keeps the session binding across rotation."""
+
+    def post(self, request, *args, **kwargs):
+        raw_refresh = request.data.get("refresh")
+        session = None
+        if raw_refresh:
+            try:
+                old_refresh = RefreshToken(raw_refresh)
+            except (InvalidToken, TokenError):
+                # e.g. blacklisted after session revocation; let the
+                # serializer produce the proper 401 instead of a 500.
+                old_refresh = None
+            if old_refresh is not None:
+                session_key = old_refresh.get("session_key")
+                if session_key:
+                    session = UserSession.objects.filter(
+                        session_key=session_key
+                    ).first()
+                    if session is None or not session.is_active():
+                        raise InvalidToken("Session has been revoked")
+
+        response = super().post(request, *args, **kwargs)
+
+        if session is not None and response.status_code == status.HTTP_200_OK:
+            # Rotation issued a new refresh token: rebind the session to it
+            # and stamp the session claim onto both new tokens.
+            if response.data.get("refresh"):
+                new_refresh = RefreshToken(response.data["refresh"])
+                new_refresh["session_key"] = session.session_key
+                response.data["refresh"] = str(new_refresh)
+                session.refresh_jti = new_refresh["jti"]
+                session.save(update_fields=["refresh_jti", "updated_at"])
+            if response.data.get("access"):
+                new_access = AccessToken(response.data["access"])
+                new_access["session_key"] = session.session_key
+                response.data["access"] = str(new_access)
+        return response
 
 
 @api_view(["POST"])
@@ -115,6 +165,7 @@ class UserViewSet(viewsets.GenericViewSet, mixins.RetrieveModelMixin, mixins.Upd
             request.user,
             serializer.validated_data["current_password"],
             serializer.validated_data["new_password"],
+            except_session=request.auth.get("session_key") if request.auth else None,
         )
         return Response({"message": "Password changed successfully"})
 
@@ -136,7 +187,7 @@ class UserViewSet(viewsets.GenericViewSet, mixins.RetrieveModelMixin, mixins.Upd
     def revoke_all_sessions(self, request):
         """Revoke all sessions except current."""
         service = IdentityService()
-        current_session = getattr(request.auth, "session_key", None)
+        current_session = request.auth.get("session_key") if request.auth else None
         count = service.revoke_all_sessions(request.user, except_session=current_session)
         return Response({"message": f"Revoked {count} sessions"})
 

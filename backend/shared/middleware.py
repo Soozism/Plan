@@ -1,6 +1,7 @@
 """
 Custom middleware for Personal OS.
 """
+import time
 import uuid
 import logging
 import structlog
@@ -29,11 +30,11 @@ class StructuredLoggingMiddleware(MiddlewareMixin):
     """Structured logging for requests."""
 
     def process_request(self, request: HttpRequest) -> None:
-        request._start_time = structlog._config._time()
+        request._start_time = time.monotonic()
 
     def process_response(self, request: HttpRequest, response: HttpResponse) -> HttpResponse:
         if hasattr(request, "_start_time"):
-            duration = structlog._config._time() - request._start_time
+            duration = time.monotonic() - request._start_time
             logger.info(
                 "http_request",
                 method=request.method,

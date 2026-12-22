@@ -5,8 +5,26 @@ from modules.projects.domain.enums import ProjectStatus, ProjectPriority, Milest
 
 
 class ProjectSerializer(serializers.ModelSerializer):
-    node_count = serializers.IntegerField(read_only=True)
-    milestone_count = serializers.IntegerField(read_only=True)
+    # ``title`` is the API contract name; the model field is ``name``
+    # (exposed on the model/DTO as a ``title`` alias).
+    # Read views serialize application DTOs (owner_id) as well as model
+    # instances (owner_id attname); support both shapes.
+    title = serializers.CharField(max_length=500)
+    owner = serializers.UUIDField(source="owner_id", read_only=True)
+    node_count = serializers.SerializerMethodField()
+    milestone_count = serializers.SerializerMethodField()
+
+    def get_node_count(self, obj):
+        nodes = getattr(obj, "nodes", None)
+        if nodes is not None and hasattr(nodes, "count"):
+            return nodes.count()
+        return getattr(obj, "node_count", 0) or 0
+
+    def get_milestone_count(self, obj):
+        milestones = getattr(obj, "milestones", None)
+        if milestones is not None and hasattr(milestones, "count"):
+            return milestones.count()
+        return getattr(obj, "milestone_count", 0) or 0
 
     class Meta:
         model = Project
@@ -21,6 +39,8 @@ class ProjectSerializer(serializers.ModelSerializer):
 
 
 class ProjectCreateSerializer(serializers.ModelSerializer):
+    title = serializers.CharField(max_length=500)
+
     class Meta:
         model = Project
         fields = [
@@ -31,6 +51,8 @@ class ProjectCreateSerializer(serializers.ModelSerializer):
 
 
 class ProjectUpdateSerializer(serializers.ModelSerializer):
+    title = serializers.CharField(max_length=500, required=False)
+
     class Meta:
         model = Project
         fields = [
@@ -41,6 +63,13 @@ class ProjectUpdateSerializer(serializers.ModelSerializer):
 
 
 class ProjectNodeSerializer(serializers.ModelSerializer):
+    # DTOs expose owner_id/project_id/parent_id; model instances have
+    # those attnames too.
+    owner = serializers.UUIDField(source="owner_id", read_only=True)
+    project = serializers.UUIDField(source="project_id", read_only=True)
+    parent = serializers.UUIDField(
+        source="parent_id", read_only=True, allow_null=True
+    )
     children = serializers.SerializerMethodField()
 
     class Meta:
@@ -50,12 +79,21 @@ class ProjectNodeSerializer(serializers.ModelSerializer):
             "color", "icon", "is_active", "sort_order", "workflow_stage",
             "children", "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "owner", "project", "created_at", "updated_at"]
+        read_only_fields = [
+            "id", "owner", "project", "parent", "created_at", "updated_at",
+        ]
 
     def get_children(self, obj):
-        if hasattr(obj, '_prefetched_children'):
-            return ProjectNodeSerializer(obj._prefetched_children, many=True).data
-        return []
+        # Tree DTOs carry nested ``children`` lists; model instances have
+        # a ``children`` related manager.
+        children = getattr(obj, "_prefetched_children", None)
+        if children is None:
+            children = getattr(obj, "children", None)
+            if children is not None and hasattr(children, "all"):
+                children = children.all()
+        if not children:
+            return []
+        return ProjectNodeSerializer(children, many=True).data
 
 
 class ProjectNodeCreateSerializer(serializers.ModelSerializer):
@@ -77,13 +115,24 @@ class ProjectNodeUpdateSerializer(serializers.ModelSerializer):
 
 
 class MilestoneSerializer(serializers.ModelSerializer):
+    # DTOs expose owner_id/project_id/project_node_id; model instances
+    # have those attnames too.
+    owner = serializers.UUIDField(source="owner_id", read_only=True)
+    project = serializers.UUIDField(source="project_id", read_only=True)
+    project_node = serializers.UUIDField(
+        source="project_node_id", read_only=True, allow_null=True
+    )
+
     class Meta:
         model = Milestone
         fields = [
             "id", "owner", "project", "project_node", "title", "description",
             "status", "due_date", "completed_at", "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "owner", "created_at", "updated_at", "completed_at"]
+        read_only_fields = [
+            "id", "owner", "project", "project_node",
+            "created_at", "updated_at", "completed_at",
+        ]
 
 
 class MilestoneCreateSerializer(serializers.ModelSerializer):

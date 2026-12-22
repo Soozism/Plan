@@ -139,7 +139,7 @@ class Task(AggregateRoot):
     def update(self, **kwargs) -> None:
         """Update task fields."""
         allowed_fields = {
-            "title", "description", "priority", "start_date", "due_date",
+            "title", "description", "status", "priority", "start_date", "due_date",
             "estimated_duration", "project_id", "project_node_id", "goal_id",
             "parent_task_id", "tags", "category_id",
         }
@@ -191,7 +191,7 @@ class Task(AggregateRoot):
 
     def is_overdue(self) -> bool:
         if self.due_date and self.status not in (TaskStatus.DONE, TaskStatus.CANCELLED):
-            return datetime.now() > self.due_date
+            return datetime.now(self.due_date.tzinfo) > self.due_date
         return False
 
     def can_start(self) -> bool:
@@ -204,12 +204,14 @@ class TaskDependency(Entity):
     def __init__(
         self,
         id: uuid.UUID | None = None,
+        owner_id: uuid.UUID | None = None,
         predecessor_id: uuid.UUID | None = None,
         successor_id: uuid.UUID | None = None,
         dependency_type: DependencyType = DependencyType.FINISH_TO_START,
         lag: timedelta = timedelta(0),
     ):
         super().__init__(id)
+        self.owner_id = owner_id
         self.predecessor_id = predecessor_id
         self.successor_id = successor_id
         self.dependency_type = dependency_type

@@ -1,5 +1,13 @@
 # Personal OS - Implementation Progress
 
+> **⚠️ SUPERSEDED (2026-12-21):** This document is out of date and its test
+> counts/completion claims contradict the newer status document. Do not rely
+> on the numbers below. Current source of truth:
+> `backend/docs/implementation/IMPLEMENTATION_STATUS.md`.
+> Backend test results are **pending re-run** after the phase 1–2 fixes
+> (missing dependencies, duplicated API prefixes, projects title/name,
+> goals goal_id, people input parsing, JWT session revocation).
+
 ## Phase 0: Repository Inspection and Foundation ✅ COMPLETED
 
 ### Completed Tasks:

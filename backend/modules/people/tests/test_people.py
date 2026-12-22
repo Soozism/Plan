@@ -432,3 +432,70 @@ class TestContactSummaryService:
         assert len(summary.upcoming_events) >= 1
         assert len(summary.recent_interactions) >= 1
         assert summary.total_interactions >= 1
+
+
+@pytest.mark.django_db
+class TestPeopleInputParsing:
+    """Regression: raw JSON strings must be parsed before the typed service.
+
+    Previously the views passed ``request.data`` strings straight into the
+    commands and the service crashed on ``command.start_time.hour`` (500).
+    """
+
+    def test_availability_input_serializer_parses_times(self):
+        import uuid as uuid_module
+
+        from modules.people.interfaces.api.serializers import (
+            AvailabilityRuleInputSerializer,
+        )
+
+        serializer = AvailabilityRuleInputSerializer(data={
+            "contact": str(uuid_module.uuid4()),
+            "weekday": 1,
+            "start_time": "09:00:00",
+            "end_time": "17:00:00",
+            "valid_from": "2026-01-01",
+        })
+        assert serializer.is_valid(), serializer.errors
+        assert serializer.validated_data["start_time"] == time(9, 0)
+        assert serializer.validated_data["end_time"] == time(17, 0)
+        assert serializer.validated_data["valid_from"] == date(2026, 1, 1)
+
+    def test_create_availability_rule_via_api_with_string_times(self, user):
+        from rest_framework.test import APIClient
+
+        contact = Contact.objects.create(owner=user, first_name="Ada")
+        client = APIClient()
+        client.force_authenticate(user=user)
+        response = client.post(
+            "/api/v1/people/availability-rules/",
+            {
+                "contact": str(contact.id),
+                "weekday": 1,
+                "start_time": "09:00:00",
+                "end_time": "17:00:00",
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        rule = AvailabilityRule.objects.get(contact=contact)
+        assert rule.start_time == time(9, 0)
+        assert rule.end_time == time(17, 0)
+
+    def test_invalid_time_is_400_not_500(self, user):
+        from rest_framework.test import APIClient
+
+        contact = Contact.objects.create(owner=user, first_name="Ada")
+        client = APIClient()
+        client.force_authenticate(user=user)
+        response = client.post(
+            "/api/v1/people/availability-rules/",
+            {
+                "contact": str(contact.id),
+                "weekday": 1,
+                "start_time": "not-a-time",
+                "end_time": "17:00:00",
+            },
+            format="json",
+        )
+        assert response.status_code == 400

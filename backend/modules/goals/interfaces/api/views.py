@@ -14,6 +14,7 @@ from modules.goals.domain.exceptions import (
     MilestoneNotFoundError,
     GoalStatusTransitionError,
     CircularGoalReferenceError,
+    ValidationError,
 )
 
 

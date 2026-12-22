@@ -11,8 +11,21 @@ from modules.people.domain.enums import (
 
 
 class ContactSerializer(serializers.ModelSerializer):
-    tags = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
-    category = serializers.PrimaryKeyRelatedField(read_only=True)
+    # Read views serialize application DTOs (owner_id, no tags/category
+    # relations) as well as model instances; support both shapes.
+    owner = serializers.UUIDField(source="owner_id", read_only=True)
+    tags = serializers.SerializerMethodField()
+    category = serializers.SerializerMethodField()
+
+    def get_tags(self, obj):
+        tags = getattr(obj, "tags", None)
+        if tags is None:
+            return []
+        return [str(tag.id) for tag in tags.all()]
+
+    def get_category(self, obj):
+        category_id = getattr(obj, "category_id", None)
+        return str(category_id) if category_id else None
 
     class Meta:
         model = Contact
@@ -47,6 +60,7 @@ class ContactUpdateSerializer(serializers.ModelSerializer):
 
 
 class ContactGroupSerializer(serializers.ModelSerializer):
+    owner = serializers.UUIDField(source="owner_id", read_only=True)
     member_count = serializers.SerializerMethodField()
 
     class Meta:
@@ -58,7 +72,11 @@ class ContactGroupSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "owner", "created_at", "updated_at"]
 
     def get_member_count(self, obj):
-        return obj.members.count()
+        # DTOs carry contact_count; model instances have a members relation.
+        contact_count = getattr(obj, "contact_count", None)
+        if contact_count is not None:
+            return contact_count
+        return obj.members.count() if hasattr(obj, "members") else 0
 
 
 class ContactGroupCreateSerializer(serializers.ModelSerializer):
@@ -90,6 +108,10 @@ class ContactGroupMemberSerializer(serializers.ModelSerializer):
 
 
 class AvailabilityRuleSerializer(serializers.ModelSerializer):
+    # DTOs expose owner_id/contact_id; model instances have those attrs too.
+    owner = serializers.UUIDField(source="owner_id", read_only=True)
+    contact = serializers.UUIDField(source="contact_id", read_only=True)
+
     class Meta:
         model = AvailabilityRule
         fields = [
@@ -101,6 +123,9 @@ class AvailabilityRuleSerializer(serializers.ModelSerializer):
 
 
 class ContactEventSerializer(serializers.ModelSerializer):
+    owner = serializers.UUIDField(source="owner_id", read_only=True)
+    contact = serializers.UUIDField(source="contact_id", read_only=True)
+
     class Meta:
         model = ContactEvent
         fields = [
@@ -130,7 +155,16 @@ class ContactEventUpdateSerializer(serializers.ModelSerializer):
 
 
 class InteractionSerializer(serializers.ModelSerializer):
-    is_follow_up_due = serializers.BooleanField(read_only=True)
+    owner = serializers.UUIDField(source="owner_id", read_only=True)
+    contact = serializers.UUIDField(source="contact_id", read_only=True)
+    is_follow_up_due = serializers.SerializerMethodField()
+
+    def get_is_follow_up_due(self, obj):
+        # DTOs name it follow_up_due; the model exposes is_follow_up_due.
+        value = getattr(obj, "is_follow_up_due", None)
+        if value is None:
+            value = getattr(obj, "follow_up_due", False)
+        return bool(value)
 
     class Meta:
         model = Interaction
@@ -158,6 +192,102 @@ class InteractionUpdateSerializer(serializers.ModelSerializer):
             "interaction_type", "title", "description",
             "occurred_at", "follow_up_date", "follow_up_notes",
         ]
+
+
+# --- Input serializers ---------------------------------------------------
+# The write views build typed application commands, so request payloads must
+# be parsed/validated here first. Passing raw JSON strings through (the old
+# behaviour) crashed the service layer, e.g. ``command.start_time.hour`` on a
+# ``str`` raised AttributeError -> HTTP 500.
+
+
+class AvailabilityRuleInputSerializer(serializers.Serializer):
+    contact = serializers.UUIDField()
+    weekday = serializers.IntegerField(min_value=0, max_value=6)
+    start_time = serializers.TimeField()
+    end_time = serializers.TimeField()
+    availability_type = serializers.ChoiceField(
+        choices=[e.value for e in AvailabilityType], default=AvailabilityType.FREE.value
+    )
+    valid_from = serializers.DateField(required=False, allow_null=True)
+    valid_until = serializers.DateField(required=False, allow_null=True)
+    source = serializers.ChoiceField(
+        choices=[e.value for e in ContactEventSource],
+        default=ContactEventSource.ASSUMED.value,
+    )
+
+    def validate(self, attrs):
+        if attrs["end_time"] <= attrs["start_time"]:
+            raise serializers.ValidationError("end_time must be after start_time")
+        return attrs
+
+
+class AvailabilityRuleUpdateInputSerializer(serializers.Serializer):
+    weekday = serializers.IntegerField(min_value=0, max_value=6, required=False)
+    start_time = serializers.TimeField(required=False)
+    end_time = serializers.TimeField(required=False)
+    availability_type = serializers.ChoiceField(
+        choices=[e.value for e in AvailabilityType], required=False
+    )
+    valid_from = serializers.DateField(required=False, allow_null=True)
+    valid_until = serializers.DateField(required=False, allow_null=True)
+    source = serializers.ChoiceField(
+        choices=[e.value for e in ContactEventSource], required=False
+    )
+
+
+class ContactEventInputSerializer(serializers.Serializer):
+    contact = serializers.UUIDField()
+    title = serializers.CharField(required=False, allow_blank=True, default="")
+    description = serializers.CharField(required=False, allow_blank=True, default="")
+    event_type = serializers.ChoiceField(
+        choices=[e.value for e in ContactEventType],
+        default=ContactEventType.OTHER.value,
+    )
+    start = serializers.DateTimeField()
+    end = serializers.DateTimeField()
+    timezone = serializers.CharField(required=False, default="UTC")
+    all_day = serializers.BooleanField(required=False, default=False)
+    location = serializers.CharField(required=False, allow_blank=True, default="")
+    source = serializers.ChoiceField(
+        choices=[e.value for e in ContactEventSource],
+        default=ContactEventSource.ASSUMED.value,
+    )
+
+    def validate(self, attrs):
+        if attrs["end"] <= attrs["start"]:
+            raise serializers.ValidationError("end must be after start")
+        return attrs
+
+
+class ContactEventUpdateInputSerializer(serializers.Serializer):
+    title = serializers.CharField(required=False, allow_blank=True)
+    description = serializers.CharField(required=False, allow_blank=True)
+    event_type = serializers.ChoiceField(
+        choices=[e.value for e in ContactEventType], required=False
+    )
+    start = serializers.DateTimeField(required=False)
+    end = serializers.DateTimeField(required=False)
+    timezone = serializers.CharField(required=False)
+    all_day = serializers.BooleanField(required=False)
+    location = serializers.CharField(required=False, allow_blank=True)
+    source = serializers.ChoiceField(
+        choices=[e.value for e in ContactEventSource], required=False
+    )
+    last_confirmed = serializers.DateTimeField(required=False, allow_null=True)
+
+
+class InteractionInputSerializer(serializers.Serializer):
+    contact = serializers.UUIDField()
+    interaction_type = serializers.ChoiceField(
+        choices=[e.value for e in InteractionType],
+        default=InteractionType.NOTE.value,
+    )
+    title = serializers.CharField(required=False, allow_blank=True, default="")
+    description = serializers.CharField(required=False, allow_blank=True, default="")
+    occurred_at = serializers.DateTimeField(required=False, allow_null=True)
+    follow_up_date = serializers.DateField(required=False, allow_null=True)
+    follow_up_notes = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class MutualAvailabilitySerializer(serializers.Serializer):

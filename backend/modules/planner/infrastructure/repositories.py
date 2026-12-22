@@ -7,7 +7,10 @@ from typing import Optional, List
 import uuid
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 from shared.database.repositories import BaseRepository
+from shared.domain.value_objects import Timezone
+from shared.pagination import PaginationParams, paginate_queryset, build_paginated_response
 from modules.planner.infrastructure.models import Task, TaskDependency, CalendarEvent, TimeEntry, TimeBlock
 
 
@@ -47,7 +50,7 @@ class TaskDependencyRepository:
 
     def create(self, dep: TaskDependency) -> TaskDependency:
         return TaskDependency.objects.create(
-            owner=dep.owner_id,
+            owner_id=dep.owner_id,
             predecessor_id=dep.predecessor_id,
             successor_id=dep.successor_id,
             dependency_type=dep.dependency_type,

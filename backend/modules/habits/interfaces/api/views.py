@@ -4,6 +4,7 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.utils import timezone
+from shared.domain.exceptions import ValidationError
 from modules.habits.interfaces.api.serializers import *
 from modules.habits.application.services import HabitService
 from modules.habits.application.commands import *
@@ -53,7 +54,13 @@ class HabitViewSet(viewsets.ModelViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         habit = self.get_object()
-        serializer = self.get_serializer(habit)
+        # Serialize the application DTO (nested schedule/goal/statistics),
+        # same shape as list/create; the flat model instance has no such
+        # attributes and crashes HabitSerializer.
+        dto = self.service.get_habit(
+            GetHabitQuery(habit_id=habit.id, owner_id=request.user.id)
+        )
+        serializer = self.get_serializer(dto)
         return Response(serializer.data)
 
     def create(self, request, *args, **kwargs):

@@ -18,6 +18,9 @@ from modules.people.interfaces.api.serializers import (
     AvailabilityRuleSerializer, ContactEventSerializer, ContactEventCreateSerializer,
     ContactEventUpdateSerializer, InteractionSerializer, InteractionCreateSerializer,
     InteractionUpdateSerializer, MutualAvailabilitySerializer,
+    AvailabilityRuleInputSerializer, AvailabilityRuleUpdateInputSerializer,
+    ContactEventInputSerializer, ContactEventUpdateInputSerializer,
+    InteractionInputSerializer,
 )
 from modules.people.application.services import (
     ContactService, AvailabilityService, ContactEventService,
@@ -93,7 +96,7 @@ class ContactViewSet(viewsets.ModelViewSet):
         )
 
         contact_dto = self.service.create_contact(command)
-        serializer = self.get_serializer(contact_dto)
+        serializer = ContactSerializer(contact_dto)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -116,7 +119,7 @@ class ContactViewSet(viewsets.ModelViewSet):
         )
 
         contact_dto = self.service.update_contact(command)
-        serializer = self.get_serializer(contact_dto)
+        serializer = ContactSerializer(contact_dto)
         return Response(serializer.data)
 
     @action(detail=True, methods=["post"])
@@ -124,7 +127,7 @@ class ContactViewSet(viewsets.ModelViewSet):
         """Archive a contact."""
         command = ArchiveContactCommand(contact_id=pk, owner_id=request.user.id)
         contact_dto = self.service.archive_contact(command)
-        serializer = self.get_serializer(contact_dto)
+        serializer = ContactSerializer(contact_dto)
         return Response(serializer.data)
 
     @action(detail=True, methods=["post"])
@@ -132,7 +135,7 @@ class ContactViewSet(viewsets.ModelViewSet):
         """Unarchive a contact."""
         command = UnarchiveContactCommand(contact_id=pk, owner_id=request.user.id)
         contact_dto = self.service.unarchive_contact(command)
-        serializer = self.get_serializer(contact_dto)
+        serializer = ContactSerializer(contact_dto)
         return Response(serializer.data)
 
     @action(detail=False, methods=["get"])
@@ -196,7 +199,7 @@ class ContactGroupViewSet(viewsets.ModelViewSet):
         )
 
         group_dto = self.service.create_group(command)
-        serializer = self.get_serializer(group_dto)
+        serializer = ContactGroupSerializer(group_dto)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -210,7 +213,7 @@ class ContactGroupViewSet(viewsets.ModelViewSet):
         )
 
         group_dto = self.service.update_group(command)
-        serializer = self.get_serializer(group_dto)
+        serializer = ContactGroupSerializer(group_dto)
         return Response(serializer.data)
 
     @action(detail=True, methods=["post"])
@@ -223,7 +226,7 @@ class ContactGroupViewSet(viewsets.ModelViewSet):
         )
 
         group_dto = self.service.add_contact_to_group(command)
-        serializer = self.get_serializer(group_dto)
+        serializer = ContactGroupSerializer(group_dto)
         return Response(serializer.data)
 
     @action(detail=True, methods=["post"])
@@ -236,7 +239,7 @@ class ContactGroupViewSet(viewsets.ModelViewSet):
         )
 
         group_dto = self.service.remove_contact_from_group(command)
-        serializer = self.get_serializer(group_dto)
+        serializer = ContactGroupSerializer(group_dto)
         return Response(serializer.data)
 
 
@@ -275,16 +278,19 @@ class AvailabilityRuleViewSet(viewsets.ModelViewSet):
         return Response(response.to_dict())
 
     def create(self, request, *args, **kwargs):
+        serializer = AvailabilityRuleInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         command = CreateAvailabilityRuleCommand(
             owner_id=request.user.id,
-            contact_id=request.data.get("contact"),
-            weekday=request.data.get("weekday"),
-            start_time=request.data.get("start_time"),
-            end_time=request.data.get("end_time"),
-            availability_type=AvailabilityType(request.data.get("availability_type", "free")),
-            valid_from=request.data.get("valid_from"),
-            valid_until=request.data.get("valid_until"),
-            source=ContactEventSource(request.data.get("source", "assumed")),
+            contact_id=data["contact"],
+            weekday=data["weekday"],
+            start_time=data["start_time"],
+            end_time=data["end_time"],
+            availability_type=AvailabilityType(data["availability_type"]),
+            valid_from=data.get("valid_from"),
+            valid_until=data.get("valid_until"),
+            source=ContactEventSource(data["source"]),
         )
 
         rule_dto = self.service.create_availability_rule(command)
@@ -293,18 +299,21 @@ class AvailabilityRuleViewSet(viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         rule_id = kwargs.get("pk")
+        serializer = AvailabilityRuleUpdateInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         command = UpdateAvailabilityRuleCommand(
             rule_id=rule_id,
             owner_id=request.user.id,
-            weekday=request.data.get("weekday"),
-            start_time=request.data.get("start_time"),
-            end_time=request.data.get("end_time"),
-            availability_type=AvailabilityType(request.data["availability_type"])
-                if request.data.get("availability_type") else None,
-            valid_from=request.data.get("valid_from"),
-            valid_until=request.data.get("valid_until"),
-            source=ContactEventSource(request.data["source"])
-                if request.data.get("source") else None,
+            weekday=data.get("weekday"),
+            start_time=data.get("start_time"),
+            end_time=data.get("end_time"),
+            availability_type=AvailabilityType(data["availability_type"])
+                if data.get("availability_type") else None,
+            valid_from=data.get("valid_from"),
+            valid_until=data.get("valid_until"),
+            source=ContactEventSource(data["source"])
+                if data.get("source") else None,
         )
 
         rule_dto = self.service.update_availability_rule(command)
@@ -346,45 +355,51 @@ class ContactEventViewSet(viewsets.ModelViewSet):
         return Response(response.to_dict())
 
     def create(self, request, *args, **kwargs):
+        serializer = ContactEventInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         command = CreateContactEventCommand(
             owner_id=request.user.id,
-            contact_id=request.data.get("contact"),
-            title=request.data.get("title", ""),
-            description=request.data.get("description", ""),
-            event_type=ContactEventType(request.data.get("event_type", "other")),
-            start=request.data.get("start"),
-            end=request.data.get("end"),
-            timezone=request.data.get("timezone", "UTC"),
-            all_day=request.data.get("all_day", False),
-            location=request.data.get("location", ""),
-            source=ContactEventSource(request.data.get("source", "assumed")),
+            contact_id=data["contact"],
+            title=data["title"],
+            description=data["description"],
+            event_type=ContactEventType(data["event_type"]),
+            start=data["start"],
+            end=data["end"],
+            timezone=data["timezone"],
+            all_day=data["all_day"],
+            location=data["location"],
+            source=ContactEventSource(data["source"]),
         )
 
         event_dto = self.service.create_event(command)
-        serializer = self.get_serializer(event_dto)
+        serializer = ContactEventSerializer(event_dto)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
         event_id = kwargs.get("pk")
+        serializer = ContactEventUpdateInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         command = UpdateContactEventCommand(
             event_id=event_id,
             owner_id=request.user.id,
-            title=request.data.get("title"),
-            description=request.data.get("description"),
-            event_type=ContactEventType(request.data["event_type"])
-                if request.data.get("event_type") else None,
-            start=request.data.get("start"),
-            end=request.data.get("end"),
-            timezone=request.data.get("timezone"),
-            all_day=request.data.get("all_day"),
-            location=request.data.get("location"),
-            source=ContactEventSource(request.data["source"])
-                if request.data.get("source") else None,
-            last_confirmed=request.data.get("last_confirmed"),
+            title=data.get("title"),
+            description=data.get("description"),
+            event_type=ContactEventType(data["event_type"])
+                if data.get("event_type") else None,
+            start=data.get("start"),
+            end=data.get("end"),
+            timezone=data.get("timezone"),
+            all_day=data.get("all_day"),
+            location=data.get("location"),
+            source=ContactEventSource(data["source"])
+                if data.get("source") else None,
+            last_confirmed=data.get("last_confirmed"),
         )
 
         event_dto = self.service.update_event(command)
-        serializer = self.get_serializer(event_dto)
+        serializer = ContactEventSerializer(event_dto)
         return Response(serializer.data)
 
     @action(detail=True, methods=["post"])
@@ -392,7 +407,7 @@ class ContactEventViewSet(viewsets.ModelViewSet):
         """Confirm a contact event."""
         command = ConfirmContactEventCommand(event_id=pk, owner_id=request.user.id)
         event_dto = self.service.confirm_event(command)
-        serializer = self.get_serializer(event_dto)
+        serializer = ContactEventSerializer(event_dto)
         return Response(serializer.data)
 
 
@@ -437,19 +452,22 @@ class InteractionViewSet(viewsets.ModelViewSet):
         return Response(response.to_dict())
 
     def create(self, request, *args, **kwargs):
+        serializer = InteractionInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         command = CreateInteractionCommand(
             owner_id=request.user.id,
-            contact_id=request.data.get("contact"),
-            interaction_type=InteractionType(request.data.get("interaction_type", "note")),
-            title=request.data.get("title", ""),
-            description=request.data.get("description", ""),
-            occurred_at=request.data.get("occurred_at"),
-            follow_up_date=request.data.get("follow_up_date"),
-            follow_up_notes=request.data.get("follow_up_notes", ""),
+            contact_id=data["contact"],
+            interaction_type=InteractionType(data["interaction_type"]),
+            title=data["title"],
+            description=data["description"],
+            occurred_at=data.get("occurred_at"),
+            follow_up_date=data.get("follow_up_date"),
+            follow_up_notes=data["follow_up_notes"],
         )
 
         interaction_dto = self.service.create_interaction(command)
-        serializer = self.get_serializer(interaction_dto)
+        serializer = InteractionSerializer(interaction_dto)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 

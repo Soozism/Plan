@@ -1,8 +1,26 @@
 """
 Shared test configuration for Personal OS.
 """
+import os
+import sys
+from pathlib import Path
+
 import pytest
-from django.contrib.auth import get_user_model
+
+# This conftest can be imported before pytest-django applies the
+# django_settings_module ini option, so make sure Django is configured
+# before anything touches settings or the app registry.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings.testing')
+
+import django  # noqa: E402
+from django.apps import apps  # noqa: E402
+from django.conf import settings  # noqa: E402
+
+if not settings.configured or not apps.ready:
+    django.setup()
+
+from django.contrib.auth import get_user_model  # noqa: E402
 
 UserModel = get_user_model()
 

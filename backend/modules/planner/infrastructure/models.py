@@ -188,9 +188,12 @@ class CalendarEvent(BaseModel):
     """Calendar event model."""
     EVENT_TYPES = [
         ("personal", "Personal"),
+        ("work", "Work"),
         ("meeting", "Meeting"),
+        ("deadline", "Deadline"),
         ("appointment", "Appointment"),
         ("reminder", "Reminder"),
+        ("blocked", "Blocked"),
         ("task_block", "Task Block"),
         ("habit", "Habit"),
         ("other", "Other"),

@@ -779,3 +779,169 @@ class TestReportingService:
         spending = service.get_spending_by_category(query)
         assert len(spending.items) >= 1
         assert spending.total == Decimal("50.00")
+
+
+class TestFinanceUrls:
+    """Regression: finance must live at /api/v1/finance/... (no double prefix)."""
+
+    def test_canonical_path_resolves(self):
+        from django.urls import resolve
+
+        match = resolve("/api/v1/finance/accounts/")
+        assert match.url_name == "finance-account-list"
+
+    def test_doubled_prefix_no_longer_resolves(self):
+        from django.urls import Resolver404, resolve
+
+        with pytest.raises(Resolver404):
+            resolve("/api/v1/finance/api/v1/finance/accounts/")
+
+
+@pytest.mark.django_db
+class TestFinanceRetrieveApiRegression:
+    """Regression: retrieve must serialize the DTO, not the model.
+
+    The read serializers are DTO-shaped (account/category/payee names,
+    journal totals, is_balanced); passing a model instance silently
+    omitted those fields from retrieve responses.
+    """
+
+    def _client(self, user):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client
+
+    def _account(self, user, name="Checking"):
+        return FinancialAccount.objects.create(
+            owner=user,
+            name=name,
+            account_type=AccountType.CHECKING.value,
+            currency_code="USD",
+        )
+
+    def test_retrieve_journal_entry_includes_totals(self, user):
+        entry = JournalEntry.objects.create(
+            owner=user,
+            entry_number="JE-REG-1",
+            date=date.today(),
+            description="Balanced entry",
+            functional_currency_code="USD",
+            status=JournalEntryStatus.DRAFT.value,
+        )
+        JournalEntryLine.objects.create(
+            owner=user,
+            journal_entry=entry,
+            account=self._account(user, "Cash"),
+            debit=Decimal("100.00"),
+            credit=Decimal("0.00"),
+        )
+        JournalEntryLine.objects.create(
+            owner=user,
+            journal_entry=entry,
+            account=self._account(user, "Revenue"),
+            debit=Decimal("0.00"),
+            credit=Decimal("100.00"),
+        )
+        response = self._client(user).get(
+            f"/api/v1/finance/journal-entries/{entry.id}/"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["id"] == str(entry.id)
+        assert response.data["owner_id"] == str(user.id)
+        assert response.data["total_debits"] == "100.00"
+        assert response.data["total_credits"] == "100.00"
+        assert response.data["is_balanced"] is True
+
+    def test_retrieve_transaction_includes_names(self, user):
+        account = self._account(user)
+        category = Category.objects.create(
+            owner=user,
+            name="Groceries",
+            category_type=TransactionCategory.EXPENSE.value,
+        )
+        payee = Payee.objects.create(owner=user, name="Market")
+        txn = Transaction.objects.create(
+            owner=user,
+            account=account,
+            category=category,
+            payee=payee,
+            amount=Decimal("50.00"),
+            currency_code="USD",
+            transaction_type=TransactionCategory.EXPENSE.value,
+            date=date.today(),
+            description="Groceries",
+        )
+        response = self._client(user).get(
+            f"/api/v1/finance/transactions/{txn.id}/"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["id"] == str(txn.id)
+        assert response.data["account_id"] == str(account.id)
+        assert response.data["account_name"] == "Checking"
+        assert response.data["category_name"] == "Groceries"
+        assert response.data["payee_name"] == "Market"
+
+    def test_retrieve_budget_includes_category_name(self, user):
+        category = Category.objects.create(
+            owner=user,
+            name="Food",
+            category_type=TransactionCategory.EXPENSE.value,
+        )
+        budget = Budget.objects.create(
+            owner=user,
+            name="Monthly Food Budget",
+            category=category,
+            amount=Decimal("500.00"),
+            currency_code="USD",
+            period=BudgetPeriod.MONTHLY.value,
+            period_start=date.today().replace(day=1),
+            period_end=date.today().replace(day=28),
+        )
+        response = self._client(user).get(
+            f"/api/v1/finance/budgets/{budget.id}/"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["id"] == str(budget.id)
+        assert response.data["category_id"] == str(category.id)
+        assert response.data["category_name"] == "Food"
+
+    def test_retrieve_recurring_transaction_includes_account_name(self, user):
+        account = self._account(user)
+        recurring = RecurringTransaction.objects.create(
+            owner=user,
+            name="Monthly Rent",
+            account=account,
+            amount=Decimal("1200.00"),
+            currency_code="USD",
+            transaction_type=TransactionCategory.EXPENSE.value,
+            frequency="FREQ=MONTHLY",
+            next_date=date.today() + timedelta(days=30),
+        )
+        response = self._client(user).get(
+            f"/api/v1/finance/recurring-transactions/{recurring.id}/"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["id"] == str(recurring.id)
+        assert response.data["account_id"] == str(account.id)
+        assert response.data["account_name"] == "Checking"
+
+    def test_retrieve_reconciliation_includes_account_name(self, user):
+        account = self._account(user)
+        recon = Reconciliation.objects.create(
+            owner=user,
+            account=account,
+            statement_date=date.today(),
+            statement_balance=Decimal("1000.00"),
+            calculated_balance=Decimal("1000.00"),
+            difference=Decimal("0.00"),
+        )
+        response = self._client(user).get(
+            f"/api/v1/finance/reconciliations/{recon.id}/"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["id"] == str(recon.id)
+        assert response.data["account_id"] == str(account.id)
+        assert response.data["account_name"] == "Checking"
+        assert response.data["is_balanced"] is True

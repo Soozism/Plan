@@ -310,7 +310,12 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         entry = self.get_object()
-        serializer = self.get_serializer(entry)
+        # The read serializer is DTO-shaped (total_debits/is_balanced);
+        # serialize the service DTO, not the model instance.
+        dto = self.service.get_journal_entry(
+            GetJournalEntryQuery(entry_id=entry.id, owner_id=request.user.id)
+        )
+        serializer = self.get_serializer(dto)
         return Response(serializer.data)
 
     @action(detail=True, methods=["post"])
@@ -416,7 +421,12 @@ class TransactionViewSet(viewsets.ModelViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         txn = self.get_object()
-        serializer = self.get_serializer(txn)
+        # The read serializer is DTO-shaped (account/category/payee names);
+        # serialize the service DTO, not the model instance.
+        dto = self.service.get_transaction(
+            GetTransactionQuery(transaction_id=txn.id, owner_id=request.user.id)
+        )
+        serializer = self.get_serializer(dto)
         return Response(serializer.data)
 
     def update(self, request, *args, **kwargs):
@@ -654,7 +664,12 @@ class BudgetViewSet(viewsets.ModelViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         budget = self.get_object()
-        serializer = self.get_serializer(budget)
+        # The read serializer is DTO-shaped (category_name); serialize
+        # the service DTO, not the model instance.
+        dto = self.service.get_budget(
+            GetBudgetQuery(budget_id=budget.id, owner_id=request.user.id)
+        )
+        serializer = self.get_serializer(dto)
         return Response(serializer.data)
 
     def update(self, request, *args, **kwargs):
@@ -729,7 +744,14 @@ class RecurringTransactionViewSet(viewsets.ModelViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         recurring = self.get_object()
-        serializer = self.get_serializer(recurring)
+        # The read serializer is DTO-shaped (account_name); serialize
+        # the service DTO, not the model instance.
+        dto = self.service.get_recurring(
+            GetRecurringTransactionQuery(
+                recurring_id=recurring.id, owner_id=request.user.id
+            )
+        )
+        serializer = self.get_serializer(dto)
         return Response(serializer.data)
 
     def update(self, request, *args, **kwargs):
@@ -804,7 +826,14 @@ class ReconciliationViewSet(viewsets.ModelViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         reconciliation = self.get_object()
-        serializer = self.get_serializer(reconciliation)
+        # The read serializer is DTO-shaped (account_name/is_balanced);
+        # serialize the service DTO, not the model instance.
+        dto = self.service.get_reconciliation(
+            GetReconciliationQuery(
+                reconciliation_id=reconciliation.id, owner_id=request.user.id
+            )
+        )
+        serializer = self.get_serializer(dto)
         return Response(serializer.data)
 
     def update(self, request, *args, **kwargs):

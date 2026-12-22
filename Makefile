@@ -21,13 +21,12 @@ help:
 install:
 	pip install -e ".[dev]"
 
-# Run tests
+# Run the full backend test suite
 test:
-	cd backend && python -m pytest modules/identity/tests/ modules/core/tests/ -v --tb=short --ds=config.settings.testing
-
-# Run all tests
-test-all:
 	cd backend && python -m pytest -v --tb=short --ds=config.settings.testing
+
+# Alias kept for compatibility
+test-all: test
 
 # Run Django system checks
 check:

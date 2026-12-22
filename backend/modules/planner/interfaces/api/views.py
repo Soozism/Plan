@@ -1,34 +1,97 @@
 """
 Planner API views.
+
+Write payloads go through the ``*InputSerializer`` classes (both bare
+and ``*_id`` relation keys, enum validation -> 400 instead of an
+unhandled ``ValueError`` -> 500, ``estimated_duration`` in minutes) and
+responses are rendered with the read serializers, which accept the
+DTOs the services return as well as model instances.
 """
-from rest_framework import viewsets, status, mixins
-from rest_framework.decorators import action
-from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from datetime import timedelta, date
+
 from django.db.models import Q
 from django.utils import timezone
-from datetime import timedelta, date
-import uuid
-from modules.planner.infrastructure.models import Task, TaskDependency, CalendarEvent, TimeEntry, TimeBlock
+from django.utils.dateparse import parse_datetime
+from rest_framework import viewsets, status
+from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from modules.planner.domain.enums import (
+    TaskStatus, TaskPriority, EventType, DependencyType,
+)
+from modules.planner.infrastructure.models import (
+    Task, TaskDependency, CalendarEvent, TimeEntry, TimeBlock,
+)
 from modules.planner.interfaces.api.serializers import (
-    TaskSerializer, TaskCreateSerializer, TaskUpdateSerializer,
-    TaskDependencySerializer, TaskDependencyCreateSerializer,
-    CalendarEventSerializer, CalendarEventCreateSerializer,
-    TimeEntrySerializer, TimeEntryCreateSerializer,
-    TimeBlockSerializer, TimeBlockCreateSerializer, TimeBlockUpdateSerializer,
+    TaskSerializer, TaskInputSerializer,
+    TaskDependencySerializer, TaskDependencyInputSerializer,
+    CalendarEventSerializer, CalendarEventInputSerializer,
+    TimeEntrySerializer, TimeEntryInputSerializer, TimerStartInputSerializer,
+    TimeBlockSerializer, TimeBlockInputSerializer,
     TodayScheduleSerializer, WeeklyScheduleSerializer,
     AvailableTimeSerializer,
 )
 from modules.planner.application.services import (
     TaskService, CalendarService, TimeTrackingService, SchedulingService,
 )
-from modules.planner.application.commands import *
-from modules.planner.application.queries import *
+from modules.planner.application.commands import (
+    CreateTaskCommand, UpdateTaskCommand, CompleteTaskCommand,
+    CancelTaskCommand, ArchiveTaskCommand, ReopenTaskCommand,
+    CreateTaskDependencyCommand, CreateCalendarEventCommand,
+    UpdateCalendarEventCommand, CreateTimeBlockCommand,
+    UpdateTimeBlockCommand, CompleteTimeBlockCommand,
+    StartTimerCommand, StopTimerCommand, CreateTimeEntryCommand,
+)
+from modules.planner.application.queries import (
+    ListTasksQuery, GetTaskDependenciesQuery, GetCalendarEventsQuery,
+    GetTimeEntriesQuery, GetTodayScheduleQuery, GetWeeklyScheduleQuery,
+    FindAvailableTimeQuery, GetOverdueTasksQuery,
+)
 from shared.pagination import PaginationParams
+
+
+def _validated(serializer_class, data):
+    serializer = serializer_class(data=data)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data
+
+
+def _paginated(response, serializer_class):
+    """Paginated envelope with read-serializer items (frontend shape)."""
+    data = response.to_dict()
+    data["items"] = serializer_class(response.items, many=True).data
+    return Response(data)
+
+
+def _query_datetime(request, name, required=False):
+    raw = request.query_params.get(name)
+    if not raw:
+        if required:
+            raise ValidationError({name: "This query parameter is required."})
+        return None
+    parsed = parse_datetime(raw)
+    if parsed is None:
+        raise ValidationError({name: "Enter a valid ISO 8601 datetime."})
+    if timezone.is_naive(parsed):
+        parsed = timezone.make_aware(parsed, timezone.get_current_timezone())
+    return parsed
+
+
+def _query_date(request, name):
+    raw = request.query_params.get(name)
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        raise ValidationError({name: "Enter a valid ISO 8601 date."})
 
 
 class TaskViewSet(viewsets.ModelViewSet):
     """Task management API."""
+
     permission_classes = [IsAuthenticated]
     serializer_class = TaskSerializer
 
@@ -37,120 +100,120 @@ class TaskViewSet(viewsets.ModelViewSet):
         self.service = TaskService()
 
     def get_queryset(self):
-        return Task.objects.for_owner(self.request.user).select_related(
-            "project", "project_node", "goal", "parent_task", "category"
+        # No "goal" relation on the model; select_related it raised
+        # FieldError on retrieve/today.
+        return Task.objects.filter(owner=self.request.user, is_deleted=False).select_related(
+            "project", "project_node", "parent_task", "category"
         ).prefetch_related("tags")
-
-    def get_serializer_class(self):
-        if self.action == "create":
-            return TaskCreateSerializer
-        elif self.action in ["update", "partial_update"]:
-            return TaskUpdateSerializer
-        return TaskSerializer
 
     def list(self, request, *args, **kwargs):
         params = PaginationParams(
             page=int(request.query_params.get("page", 1)),
             page_size=int(request.query_params.get("page_size", 20)),
         )
-
         query = ListTasksQuery(
             owner_id=request.user.id,
             params=params,
             status=request.query_params.getlist("status"),
             priority=request.query_params.getlist("priority"),
-            project_id=request.query_params.get("project_id"),
+            project_id=request.query_params.get("project_id")
+            or request.query_params.get("project"),
             project_node_id=request.query_params.get("project_node_id"),
             goal_id=request.query_params.get("goal_id"),
-            tag_ids=request.query_params.getlist("tag_ids"),
-            category_id=request.query_params.get("category_id"),
+            tag_ids=request.query_params.getlist("tag_ids")
+            or request.query_params.getlist("tags"),
+            category_id=request.query_params.get("category_id")
+            or request.query_params.get("category"),
             overdue_only=request.query_params.get("overdue_only") == "true",
-            due_before=request.query_params.get("due_before"),
-            due_after=request.query_params.get("due_after"),
+            due_before=_query_datetime(request, "due_before"),
+            due_after=_query_datetime(request, "due_after"),
             search=request.query_params.get("search"),
-            ordering=request.query_params.getlist("ordering") or ["-priority", "due_date", "-created_at"],
+            ordering=request.query_params.getlist("ordering")
+            or ["-priority", "due_date", "-created_at"],
         )
-
-        response = self.service.list_tasks(query)
-        return Response(response.to_dict())
+        return _paginated(self.service.list_tasks(query), TaskSerializer)
 
     def create(self, request, *args, **kwargs):
+        data = _validated(TaskInputSerializer, request.data)
         command = CreateTaskCommand(
             owner_id=request.user.id,
-            title=request.data.get("title", ""),
-            description=request.data.get("description", ""),
-            status=TaskStatus(request.data.get("status", "inbox")),
-            priority=TaskPriority(request.data.get("priority", "medium")),
-            start_date=request.data.get("start_date"),
-            due_date=request.data.get("due_date"),
-            estimated_duration=request.data.get("estimated_duration"),
-            project_id=request.data.get("project_id"),
-            project_node_id=request.data.get("project_node_id"),
-            goal_id=request.data.get("goal_id"),
-            parent_task_id=request.data.get("parent_task_id"),
-            tag_ids=request.data.get("tag_ids", []),
-            category_id=request.data.get("category_id"),
+            title=data.get("title", ""),
+            description=data.get("description", ""),
+            status=TaskStatus(data.get("status", TaskStatus.INBOX.value)),
+            priority=TaskPriority(data.get("priority", TaskPriority.MEDIUM.value)),
+            start_date=data.get("start_date"),
+            due_date=data.get("due_date"),
+            estimated_duration=data.get("estimated_duration"),
+            project_id=data.get("project_id"),
+            project_node_id=data.get("project_node_id"),
+            goal_id=data.get("goal_id"),
+            parent_task_id=data.get("parent_task_id"),
+            tag_ids=data.get("tag_ids") or [],
+            category_id=data.get("category_id"),
         )
-
         task_dto = self.service.create_task(command)
-        serializer = self.get_serializer(task_dto)
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(
+            TaskSerializer(task_dto).data, status=status.HTTP_201_CREATED
+        )
 
     def update(self, request, *args, **kwargs):
-        task_id = kwargs.get("pk")
+        data = _validated(TaskInputSerializer, request.data)
         command = UpdateTaskCommand(
-            task_id=task_id,
+            task_id=kwargs.get("pk"),
             owner_id=request.user.id,
-            title=request.data.get("title"),
-            description=request.data.get("description"),
-            status=TaskStatus(request.data["status"]) if request.data.get("status") else None,
-            priority=TaskPriority(request.data["priority"]) if request.data.get("priority") else None,
-            start_date=request.data.get("start_date"),
-            due_date=request.data.get("due_date"),
-            estimated_duration=request.data.get("estimated_duration"),
-            project_id=request.data.get("project_id"),
-            project_node_id=request.data.get("project_node_id"),
-            goal_id=request.data.get("goal_id"),
-            parent_task_id=request.data.get("parent_task_id"),
-            tag_ids=request.data.get("tag_ids"),
-            category_id=request.data.get("category_id"),
+            title=data.get("title"),
+            description=data.get("description"),
+            status=TaskStatus(data["status"]) if data.get("status") else None,
+            priority=(
+                TaskPriority(data["priority"]) if data.get("priority") else None
+            ),
+            start_date=data.get("start_date"),
+            due_date=data.get("due_date"),
+            estimated_duration=data.get("estimated_duration"),
+            project_id=data.get("project_id"),
+            project_node_id=data.get("project_node_id"),
+            goal_id=data.get("goal_id"),
+            parent_task_id=data.get("parent_task_id"),
+            tag_ids=data.get("tag_ids"),
+            category_id=data.get("category_id"),
+            # Keys present with an explicit null clear the field;
+            # absent keys leave it untouched (partial update).
+            fields_set=set(data.keys()),
         )
-
         task_dto = self.service.update_task(command)
-        serializer = self.get_serializer(task_dto)
-        return Response(serializer.data)
+        return Response(TaskSerializer(task_dto).data)
 
     @action(detail=True, methods=["post"])
     def complete(self, request, pk=None):
         """Complete a task."""
-        command = CompleteTaskCommand(task_id=pk, owner_id=request.user.id)
-        task_dto = self.service.complete_task(command)
-        serializer = self.get_serializer(task_dto)
-        return Response(serializer.data)
+        task_dto = self.service.complete_task(
+            CompleteTaskCommand(task_id=pk, owner_id=request.user.id)
+        )
+        return Response(TaskSerializer(task_dto).data)
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         """Cancel a task."""
-        command = CancelTaskCommand(task_id=pk, owner_id=request.user.id)
-        task_dto = self.service.cancel_task(command)
-        serializer = self.get_serializer(task_dto)
-        return Response(serializer.data)
+        task_dto = self.service.cancel_task(
+            CancelTaskCommand(task_id=pk, owner_id=request.user.id)
+        )
+        return Response(TaskSerializer(task_dto).data)
 
     @action(detail=True, methods=["post"])
     def archive(self, request, pk=None):
         """Archive a task."""
-        command = ArchiveTaskCommand(task_id=pk, owner_id=request.user.id)
-        task_dto = self.service.archive_task(command)
-        serializer = self.get_serializer(task_dto)
-        return Response(serializer.data)
+        task_dto = self.service.archive_task(
+            ArchiveTaskCommand(task_id=pk, owner_id=request.user.id)
+        )
+        return Response(TaskSerializer(task_dto).data)
 
     @action(detail=True, methods=["post"])
     def reopen(self, request, pk=None):
         """Reopen a completed task."""
-        command = ReopenTaskCommand(task_id=pk, owner_id=request.user.id)
-        task_dto = self.service.reopen_task(command)
-        serializer = self.get_serializer(task_dto)
-        return Response(serializer.data)
+        task_dto = self.service.reopen_task(
+            ReopenTaskCommand(task_id=pk, owner_id=request.user.id)
+        )
+        return Response(TaskSerializer(task_dto).data)
 
     @action(detail=True, methods=["get"])
     def dependencies(self, request, pk=None):
@@ -161,8 +224,7 @@ class TaskViewSet(viewsets.ModelViewSet):
             direction=request.query_params.get("direction", "both"),
         )
         deps = self.service.get_dependencies(query)
-        serializer = TaskDependencySerializer(deps, many=True)
-        return Response(serializer.data)
+        return Response(TaskDependencySerializer(deps, many=True).data)
 
     @action(detail=False, methods=["get"])
     def overdue(self, request):
@@ -172,27 +234,26 @@ class TaskViewSet(viewsets.ModelViewSet):
             page_size=int(request.query_params.get("page_size", 20)),
         )
         query = GetOverdueTasksQuery(owner_id=request.user.id, params=params)
-        response = self.service.get_overdue_tasks(query)
-        return Response(response.to_dict())
+        return _paginated(self.service.get_overdue_tasks(query), TaskSerializer)
 
     @action(detail=False, methods=["get"])
     def today(self, request):
         """Get today's tasks."""
         today = date.today()
-        start = timezone.make_aware(timezone.datetime.combine(today, timezone.datetime.min.time()))
+        start = timezone.make_aware(
+            timezone.datetime.combine(today, timezone.datetime.min.time())
+        )
         end = start + timedelta(days=1)
-
         tasks = self.get_queryset().filter(
-            Q(due_date__gte=start, due_date__lt=end) |
-            Q(start_date__gte=start, start_date__lt=end)
+            Q(due_date__gte=start, due_date__lt=end)
+            | Q(start_date__gte=start, start_date__lt=end)
         ).exclude(status__in=["done", "cancelled"])
-
-        serializer = self.get_serializer(tasks, many=True)
-        return Response(serializer.data)
+        return Response(TaskSerializer(tasks, many=True).data)
 
 
 class TaskDependencyViewSet(viewsets.ModelViewSet):
     """Task dependency API."""
+
     permission_classes = [IsAuthenticated]
     serializer_class = TaskDependencySerializer
 
@@ -201,29 +262,31 @@ class TaskDependencyViewSet(viewsets.ModelViewSet):
         self.service = TaskService()
 
     def get_queryset(self):
-        return TaskDependency.objects.filter(owner=self.request.user).select_related("predecessor", "successor")
-
-    def get_serializer_class(self):
-        if self.action == "create":
-            return TaskDependencyCreateSerializer
-        return TaskDependencySerializer
+        return TaskDependency.objects.filter(
+            owner=self.request.user
+        ).select_related("predecessor", "successor")
 
     def create(self, request, *args, **kwargs):
+        data = _validated(TaskDependencyInputSerializer, request.data)
         command = CreateTaskDependencyCommand(
             owner_id=request.user.id,
-            predecessor_id=request.data.get("predecessor"),
-            successor_id=request.data.get("successor"),
-            dependency_type=DependencyType(request.data.get("dependency_type", "finish_to_start")),
-            lag=request.data.get("lag", timedelta(0)),
+            predecessor_id=data["predecessor_id"],
+            successor_id=data["successor_id"],
+            dependency_type=DependencyType(
+                data.get("dependency_type", DependencyType.FINISH_TO_START.value)
+            ),
+            lag=data.get("lag") or timedelta(0),
         )
-
         dep_dto = self.service.create_dependency(command)
-        serializer = self.get_serializer(dep_dto)
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(
+            TaskDependencySerializer(dep_dto).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class CalendarEventViewSet(viewsets.ModelViewSet):
     """Calendar event API."""
+
     permission_classes = [IsAuthenticated]
     serializer_class = CalendarEventSerializer
 
@@ -232,62 +295,83 @@ class CalendarEventViewSet(viewsets.ModelViewSet):
         self.service = CalendarService()
 
     def get_queryset(self):
-        return CalendarEvent.objects.for_owner(self.request.user).select_related(
-            "task", "habit"
-        ).prefetch_related("contacts", "tags")
-
-    def get_serializer_class(self):
-        if self.action in ["create", "update", "partial_update"]:
-            return CalendarEventCreateSerializer
-        return CalendarEventSerializer
+        # No "habit" relation / "tags" M2M on the model; referencing
+        # them raised FieldError on retrieve.
+        return CalendarEvent.objects.filter(owner=self.request.user, is_deleted=False).select_related(
+            "task"
+        ).prefetch_related("contacts")
 
     def list(self, request, *args, **kwargs):
-        start = request.query_params.get("start")
-        end = request.query_params.get("end")
-
-        if not start or not end:
-            return Response(
-                {"error": "start and end query parameters are required"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
+        start = _query_datetime(request, "start", required=True)
+        end = _query_datetime(request, "end", required=True)
         query = GetCalendarEventsQuery(
             owner_id=request.user.id,
             start_date=start,
             end_date=end,
             event_types=request.query_params.getlist("event_types"),
-            include_recurring=request.query_params.get("include_recurring", "true") == "true",
+            include_recurring=request.query_params.get("include_recurring", "true")
+            == "true",
         )
-
-        response = self.service.get_events(query)
-        return Response(response.to_dict())
+        return _paginated(self.service.get_events(query), CalendarEventSerializer)
 
     def create(self, request, *args, **kwargs):
+        data = _validated(CalendarEventInputSerializer, request.data)
+        if not data.get("start") or not data.get("end"):
+            raise ValidationError("start and end are required.")
         command = CreateCalendarEventCommand(
             owner_id=request.user.id,
-            title=request.data.get("title", ""),
-            description=request.data.get("description", ""),
-            event_type=EventType(request.data.get("event_type", "personal")),
-            start=request.data.get("start"),
-            end=request.data.get("end"),
-            timezone=request.data.get("timezone", "UTC"),
-            all_day=request.data.get("all_day", False),
-            location=request.data.get("location", ""),
-            contact_ids=request.data.get("contact_ids", []),
-            recurrence_rule=request.data.get("recurrence_rule"),
-            recurrence_exceptions=request.data.get("recurrence_exceptions", []),
-            reminder_minutes=request.data.get("reminder_minutes", []),
-            task_id=request.data.get("task_id"),
-            habit_id=request.data.get("habit_id"),
+            title=data.get("title", ""),
+            description=data.get("description", ""),
+            event_type=EventType(data.get("event_type", EventType.PERSONAL.value)),
+            start=data["start"],
+            end=data["end"],
+            timezone=data.get("timezone", "UTC"),
+            all_day=data.get("all_day", False),
+            location=data.get("location", ""),
+            contact_ids=data.get("contact_ids") or [],
+            status=data.get("status", "confirmed"),
+            recurrence_rule=data.get("recurrence_rule"),
+            recurrence_exceptions=data.get("recurrence_exceptions", []),
+            reminder_minutes=data.get("reminder_minutes", []),
+            task_id=data.get("task_id"),
+            habit_id=data.get("habit_id"),
+        )
+        event_dto = self.service.create_event(command)
+        return Response(
+            CalendarEventSerializer(event_dto).data,
+            status=status.HTTP_201_CREATED,
         )
 
-        event_dto = self.service.create_event(command)
-        serializer = self.get_serializer(event_dto)
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+    def update(self, request, *args, **kwargs):
+        data = _validated(CalendarEventInputSerializer, request.data)
+        command = UpdateCalendarEventCommand(
+            event_id=kwargs.get("pk"),
+            owner_id=request.user.id,
+            title=data.get("title"),
+            description=data.get("description"),
+            event_type=(
+                EventType(data["event_type"]) if data.get("event_type") else None
+            ),
+            start=data.get("start"),
+            end=data.get("end"),
+            timezone=data.get("timezone"),
+            all_day=data.get("all_day"),
+            location=data.get("location"),
+            contact_ids=data.get("contact_ids"),
+            status=data.get("status"),
+            recurrence_rule=data.get("recurrence_rule"),
+            recurrence_exceptions=data.get("recurrence_exceptions"),
+            reminder_minutes=data.get("reminder_minutes"),
+            task_id=data.get("task_id"),
+            fields_set=set(data.keys()),
+        )
+        event_dto = self.service.update_event(command)
+        return Response(CalendarEventSerializer(event_dto).data)
 
 
 class TimeEntryViewSet(viewsets.ModelViewSet):
     """Time tracking API."""
+
     permission_classes = [IsAuthenticated]
     serializer_class = TimeEntrySerializer
 
@@ -296,63 +380,76 @@ class TimeEntryViewSet(viewsets.ModelViewSet):
         self.service = TimeTrackingService()
 
     def get_queryset(self):
-        return TimeEntry.objects.for_owner(self.request.user).select_related("task")
-
-    def get_serializer_class(self):
-        if self.action in ["create", "update", "partial_update"]:
-            return TimeEntryCreateSerializer
-        return TimeEntrySerializer
+        return TimeEntry.objects.filter(owner=self.request.user, is_deleted=False).select_related("task")
 
     def list(self, request, *args, **kwargs):
         params = PaginationParams(
             page=int(request.query_params.get("page", 1)),
             page_size=int(request.query_params.get("page_size", 20)),
         )
-
         query = GetTimeEntriesQuery(
             owner_id=request.user.id,
             params=params,
-            task_id=request.query_params.get("task_id"),
-            start_date=request.query_params.get("start_date"),
-            end_date=request.query_params.get("end_date"),
+            task_id=request.query_params.get("task_id")
+            or request.query_params.get("task"),
+            start_date=_query_date(request, "start_date"),
+            end_date=_query_date(request, "end_date"),
         )
+        return _paginated(self.service.get_entries(query), TimeEntrySerializer)
 
-        response = self.service.get_entries(query)
-        return Response(response.to_dict())
+    def create(self, request, *args, **kwargs):
+        data = _validated(TimeEntryInputSerializer, request.data)
+        command = CreateTimeEntryCommand(
+            owner_id=request.user.id,
+            task_id=data.get("task_id"),
+            description=data.get("description", ""),
+            start_time=data.get("start_time") or timezone.now(),
+            end_time=data.get("end_time"),
+            duration=data.get("duration"),
+        )
+        entry_dto = self.service.create_time_entry(command)
+        return Response(
+            TimeEntrySerializer(entry_dto).data, status=status.HTTP_201_CREATED
+        )
 
     @action(detail=False, methods=["post"])
     def start_timer(self, request):
         """Start a timer."""
+        data = _validated(TimerStartInputSerializer, request.data or {})
         command = StartTimerCommand(
             owner_id=request.user.id,
-            task_id=request.data.get("task_id"),
-            description=request.data.get("description", ""),
+            task_id=data.get("task_id"),
+            description=data.get("description", ""),
         )
-
         entry_dto = self.service.start_timer(command)
-        serializer = self.get_serializer(entry_dto)
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(
+            TimeEntrySerializer(entry_dto).data, status=status.HTTP_201_CREATED
+        )
 
     @action(detail=False, methods=["post"])
     def stop_timer(self, request):
         """Stop the running timer."""
-        command = StopTimerCommand(owner_id=request.user.id)
-        entry_dto = self.service.stop_timer(command)
-        serializer = self.get_serializer(entry_dto)
-        return Response(serializer.data)
+        entry_dto = self.service.stop_timer(
+            StopTimerCommand(owner_id=request.user.id)
+        )
+        return Response(TimeEntrySerializer(entry_dto).data)
 
     @action(detail=False, methods=["get"])
     def running_timer(self, request):
         """Get currently running timer."""
-        entry = TimeEntry.objects.filter(owner=request.user, is_running=True).first()
+        entry = TimeEntry.objects.filter(
+            owner=request.user, is_running=True
+        ).select_related("task").first()
         if entry:
-            serializer = self.get_serializer(entry)
-            return Response(serializer.data)
-        return Response({"detail": "No running timer"}, status=status.HTTP_404_NOT_FOUND)
+            return Response(TimeEntrySerializer(entry).data)
+        return Response(
+            {"detail": "No running timer"}, status=status.HTTP_404_NOT_FOUND
+        )
 
 
 class TimeBlockViewSet(viewsets.ModelViewSet):
     """Time blocking API."""
+
     permission_classes = [IsAuthenticated]
     serializer_class = TimeBlockSerializer
 
@@ -361,39 +458,63 @@ class TimeBlockViewSet(viewsets.ModelViewSet):
         self.service = SchedulingService()
 
     def get_queryset(self):
-        return TimeBlock.objects.for_owner(self.request.user).select_related("task")
+        return TimeBlock.objects.filter(owner=self.request.user, is_deleted=False).select_related("task")
 
-    def get_serializer_class(self):
-        if self.action == "create":
-            return TimeBlockCreateSerializer
-        elif self.action in ["update", "partial_update"]:
-            return TimeBlockUpdateSerializer
-        return TimeBlockSerializer
+    def list(self, request, *args, **kwargs):
+        blocks = self.get_queryset().order_by("start")
+        items = TimeBlockSerializer(blocks, many=True).data
+        return Response({
+            "items": items,
+            "total": len(items),
+            "page": 1,
+            "page_size": len(items),
+            "total_pages": 1,
+            "has_next": False,
+            "has_previous": False,
+        })
 
     def create(self, request, *args, **kwargs):
+        data = _validated(TimeBlockInputSerializer, request.data)
+        if not data.get("task_id") or not data.get("start") or not data.get("end"):
+            raise ValidationError("task, start and end are required.")
         command = CreateTimeBlockCommand(
             owner_id=request.user.id,
-            task_id=request.data.get("task_id"),
-            start=request.data.get("start"),
-            end=request.data.get("end"),
-            timezone=request.data.get("timezone", "UTC"),
+            task_id=data["task_id"],
+            start=data["start"],
+            end=data["end"],
+            timezone=data.get("timezone", "UTC"),
+        )
+        block_dto = self.service.create_time_block(command)
+        return Response(
+            TimeBlockSerializer(block_dto).data, status=status.HTTP_201_CREATED
         )
 
-        block_dto = self.service.create_time_block(command)
-        serializer = self.get_serializer(block_dto)
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+    def update(self, request, *args, **kwargs):
+        data = _validated(TimeBlockInputSerializer, request.data)
+        command = UpdateTimeBlockCommand(
+            block_id=kwargs.get("pk"),
+            owner_id=request.user.id,
+            start=data.get("start"),
+            end=data.get("end"),
+            task_id=data.get("task_id"),
+            is_completed=data.get("is_completed"),
+            is_cancelled=data.get("is_cancelled"),
+        )
+        block_dto = self.service.update_time_block(command)
+        return Response(TimeBlockSerializer(block_dto).data)
 
     @action(detail=True, methods=["post"])
     def complete(self, request, pk=None):
         """Complete a time block."""
-        command = CompleteTimeBlockCommand(block_id=pk, owner_id=request.user.id)
-        block_dto = self.service.complete_time_block(command)
-        serializer = self.get_serializer(block_dto)
-        return Response(serializer.data)
+        block_dto = self.service.complete_time_block(
+            CompleteTimeBlockCommand(block_id=pk, owner_id=request.user.id)
+        )
+        return Response(TimeBlockSerializer(block_dto).data)
 
 
 class ScheduleViewSet(viewsets.GenericViewSet):
     """Schedule and availability API."""
+
     permission_classes = [IsAuthenticated]
 
     def __init__(self, **kwargs):
@@ -403,59 +524,39 @@ class ScheduleViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=["get"])
     def today(self, request):
         """Get today's schedule."""
-        target_date = request.query_params.get("date")
-        if target_date:
-            target_date = date.fromisoformat(target_date)
-
         query = GetTodayScheduleQuery(
             owner_id=request.user.id,
-            date=target_date,
+            date=_query_date(request, "date"),
             timezone=request.query_params.get("timezone", "UTC"),
         )
-
         schedule = self.service.get_today_schedule(query)
-        serializer = TodayScheduleSerializer(schedule)
-        return Response(serializer.data)
+        return Response(TodayScheduleSerializer(schedule).data)
 
     @action(detail=False, methods=["get"])
     def weekly(self, request):
         """Get weekly schedule."""
-        week_start = request.query_params.get("week_start")
-        if week_start:
-            week_start = date.fromisoformat(week_start)
-
         query = GetWeeklyScheduleQuery(
             owner_id=request.user.id,
-            week_start=week_start,
+            week_start=_query_date(request, "week_start"),
             timezone=request.query_params.get("timezone", "UTC"),
         )
-
         schedule = self.service.get_weekly_schedule(query)
-        serializer = WeeklyScheduleSerializer(schedule)
-        return Response(serializer.data)
+        return Response(WeeklyScheduleSerializer(schedule).data)
 
     @action(detail=False, methods=["get"])
     def available(self, request):
         """Find available time slots."""
-        duration = int(request.query_params.get("duration", 60))
-        start = request.query_params.get("start")
-        end = request.query_params.get("end")
-
-        if not start or not end:
-            return Response(
-                {"error": "start and end query parameters are required"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
+        try:
+            duration = int(request.query_params.get("duration", 60))
+        except ValueError:
+            raise ValidationError({"duration": "Enter a valid integer."})
         query = FindAvailableTimeQuery(
             owner_id=request.user.id,
             duration=duration,
-            start_date=start,
-            end_date=end,
+            start_date=_query_datetime(request, "start", required=True),
+            end_date=_query_datetime(request, "end", required=True),
             timezone=request.query_params.get("timezone", "UTC"),
             exclude_task_id=request.query_params.get("exclude_task_id"),
         )
-
         slots = self.service.find_available_time(query)
-        serializer = AvailableTimeSerializer(slots, many=True)
-        return Response(serializer.data)
+        return Response(AvailableTimeSerializer(slots, many=True).data)

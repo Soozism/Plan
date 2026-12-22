@@ -11,7 +11,13 @@ mirrors it in `ApiPaths`.
 
 ---
 
-## 1. ⚠ Blocking backend defect: triple-module path double-prefix
+> **Update 2026-12-21:** the double-prefix defect below (BR-01/KI-020) is
+> **fixed** in the backend; finance/goals/habits now live at canonical
+> `/api/v1/<module>/...` and `ApiPaths` in `env.dart` was updated to match.
+> Goals KR/milestone creation now accepts `goal_id` (the create UI is still
+> hidden pending a create form). Live integration is still **pending re-run**.
+
+## 1. ⚠ Blocking backend defect: triple-module path double-prefix (FIXED 2026-12-21)
 
 `config/urls.py` mounts each module at `api/v1/<module>/` **and** three modules
 re-mount themselves at `api/v1/<module>/` inside their own `urls.py`:

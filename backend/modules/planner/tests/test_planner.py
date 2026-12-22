@@ -365,3 +365,495 @@ class TestSchedulingService:
 
         assert len(schedule.tasks) >= 1
         assert len(schedule.events) >= 1
+
+
+# --- API regression tests -------------------------------------------------
+# The write endpoints used to serialize service DTOs with model-based
+# serializers (project/goal/tags/task.title ...), which crashed on
+# every create/update/action; frontend draft keys (project, tags,
+# task) were silently dropped, frontend event types (work/deadline/
+# blocked) raised ValueError -> 500, and estimated_duration did not
+# round-trip as the numeric minutes the frontend sends/reads.
+
+PLANNER_API = "/api/v1/planner"
+
+
+def _api_client(user):
+    from rest_framework.test import APIClient
+
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client
+
+
+def _iso(dt):
+    return dt.isoformat().replace("+00:00", "Z")
+
+
+@pytest.mark.django_db
+class TestPlannerTaskAPI:
+    def test_create_task_with_frontend_draft_keys_and_minutes(self, user):
+        from modules.core.infrastructure.models import Category, Tag
+        from modules.projects.infrastructure.models import Project
+
+        project = Project.objects.create(owner=user, name="Proj")
+        category = Category.objects.create(owner=user, name="Cat")
+        tag = Tag.objects.create(owner=user, name="Tag")
+        parent = Task.objects.create(owner=user, title="Parent")
+        client = _api_client(user)
+
+        response = client.post(
+            f"{PLANNER_API}/tasks/",
+            {
+                "title": "Draft task",
+                "description": "from draft",
+                "status": "todo",
+                "priority": "high",
+                "due_date": _iso(timezone.now() + timedelta(days=1)),
+                "estimated_duration": 90,
+                "parent_task": str(parent.id),
+                "project": str(project.id),
+                "goal": None,
+                "category": str(category.id),
+                "tags": [str(tag.id)],
+            },
+            format="json",
+        )
+
+        assert response.status_code == 201, response.content
+        assert response.data["estimated_duration"] == 90
+        assert response.data["project"] == str(project.id)
+        assert response.data["parent_task"] == str(parent.id)
+        assert response.data["category"] == str(category.id)
+        assert response.data["tags"] == [str(tag.id)]
+        assert response.data["goal"] is None
+        assert response.data["project_name"] == "Proj"
+        assert response.data["category_name"] == "Cat"
+        assert response.data["parent_task_title"] == "Parent"
+
+        task = Task.objects.get(id=response.data["id"])
+        assert task.project_id == project.id
+        assert task.parent_task_id == parent.id
+        assert task.category_id == category.id
+        assert task.estimated_duration == timedelta(minutes=90)
+        assert [t.id for t in task.tags.all()] == [tag.id]
+
+    def test_create_task_with_id_keys(self, user):
+        from modules.core.infrastructure.models import Tag
+        from modules.projects.infrastructure.models import Project
+
+        project = Project.objects.create(owner=user, name="Proj")
+        tag = Tag.objects.create(owner=user, name="Tag")
+        parent = Task.objects.create(owner=user, title="Parent")
+        client = _api_client(user)
+
+        response = client.post(
+            f"{PLANNER_API}/tasks/",
+            {
+                "title": "Id-key task",
+                "estimated_duration": 45,
+                "project_id": str(project.id),
+                "parent_task_id": str(parent.id),
+                "tag_ids": [str(tag.id)],
+            },
+            format="json",
+        )
+
+        assert response.status_code == 201, response.content
+        assert response.data["estimated_duration"] == 45
+        assert response.data["project"] == str(project.id)
+        assert response.data["tags"] == [str(tag.id)]
+
+    def test_update_task_minutes_and_clear_relation(self, user):
+        from modules.projects.infrastructure.models import Project
+
+        project = Project.objects.create(owner=user, name="Proj")
+        task = Task.objects.create(
+            owner=user, title="Old", project=project,
+            estimated_duration=timedelta(minutes=90),
+        )
+        client = _api_client(user)
+
+        response = client.patch(
+            f"{PLANNER_API}/tasks/{task.id}/",
+            {"title": "New", "estimated_duration": 30, "project": None},
+            format="json",
+        )
+
+        assert response.status_code == 200, response.content
+        assert response.data["title"] == "New"
+        assert response.data["estimated_duration"] == 30
+        assert response.data["project"] is None
+        task.refresh_from_db()
+        assert task.project_id is None
+        assert task.estimated_duration == timedelta(minutes=30)
+
+    def test_task_actions_complete_reopen_cancel_archive(self, user):
+        client = _api_client(user)
+        task = Task.objects.create(owner=user, title="Act", status="todo")
+
+        response = client.post(f"{PLANNER_API}/tasks/{task.id}/complete/")
+        assert response.status_code == 200, response.content
+        assert response.data["status"] == "done"
+        assert response.data["completed_at"] is not None
+
+        # Completing again is a 400, not a 500.
+        response = client.post(f"{PLANNER_API}/tasks/{task.id}/complete/")
+        assert response.status_code == 400, response.content
+
+        response = client.post(f"{PLANNER_API}/tasks/{task.id}/reopen/")
+        assert response.status_code == 200, response.content
+        assert response.data["status"] == "todo"
+
+        response = client.post(f"{PLANNER_API}/tasks/{task.id}/cancel/")
+        assert response.status_code == 200, response.content
+        assert response.data["status"] == "cancelled"
+
+        other = Task.objects.create(owner=user, title="Archive me")
+        response = client.post(f"{PLANNER_API}/tasks/{other.id}/archive/")
+        assert response.status_code == 200, response.content
+        assert response.data["archived_at"] is not None
+
+    def test_create_task_invalid_enum_is_400(self, user):
+        client = _api_client(user)
+        for payload in ({"title": "x", "status": "bogus"},
+                        {"title": "x", "priority": "bogus"}):
+            response = client.post(
+                f"{PLANNER_API}/tasks/", payload, format="json"
+            )
+            assert response.status_code == 400, response.content
+
+    def test_task_list_retrieve_overdue_today(self, user):
+        now = timezone.now()
+        overdue = Task.objects.create(
+            owner=user, title="Overdue", status="todo",
+            due_date=now - timedelta(days=1),
+            estimated_duration=timedelta(minutes=15),
+        )
+        today_noon = now.replace(hour=12, minute=0, second=0, microsecond=0)
+        today_task = Task.objects.create(
+            owner=user, title="Today", status="todo", due_date=today_noon,
+        )
+        client = _api_client(user)
+
+        response = client.get(f"{PLANNER_API}/tasks/", {"status": "todo"})
+        assert response.status_code == 200, response.content
+        items = {item["id"]: item for item in response.data["items"]}
+        assert str(overdue.id) in items
+        assert items[str(overdue.id)]["estimated_duration"] == 15
+        assert items[str(overdue.id)]["is_overdue"] is True
+
+        response = client.get(f"{PLANNER_API}/tasks/{today_task.id}/")
+        assert response.status_code == 200, response.content
+        assert response.data["title"] == "Today"
+
+        response = client.get(f"{PLANNER_API}/tasks/overdue/")
+        assert response.status_code == 200, response.content
+        assert str(overdue.id) in [i["id"] for i in response.data["items"]]
+
+        response = client.get(f"{PLANNER_API}/tasks/today/")
+        assert response.status_code == 200, response.content
+        assert str(today_task.id) in [i["id"] for i in response.data]
+
+
+@pytest.mark.django_db
+class TestPlannerCalendarAPI:
+    @pytest.mark.parametrize("event_type", [
+        "personal", "work", "meeting", "deadline", "reminder",
+        "blocked", "other", "appointment", "task_block", "habit",
+    ])
+    def test_create_event_event_types_round_trip(self, user, event_type):
+        client = _api_client(user)
+        start = timezone.now() + timedelta(days=1)
+        response = client.post(
+            f"{PLANNER_API}/calendar/",
+            {
+                "title": f"{event_type} event",
+                "event_type": event_type,
+                "start": _iso(start),
+                "end": _iso(start + timedelta(hours=1)),
+                "timezone": "UTC",
+                "status": "tentative",
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        assert response.data["event_type"] == event_type
+        assert response.data["status"] == "tentative"
+        assert response.data["habit"] is None
+
+    def test_create_event_with_draft_task_and_contacts_keys(self, user):
+        from modules.people.infrastructure.models import Contact
+
+        task = Task.objects.create(owner=user, title="Linked")
+        contact = Contact.objects.create(owner=user, first_name="Ada")
+        client = _api_client(user)
+        start = timezone.now() + timedelta(days=1)
+
+        response = client.post(
+            f"{PLANNER_API}/calendar/",
+            {
+                "title": "Linked event",
+                "event_type": "work",
+                "start": _iso(start),
+                "end": _iso(start + timedelta(hours=2)),
+                "task": str(task.id),
+                "contacts": [str(contact.id)],
+            },
+            format="json",
+        )
+
+        assert response.status_code == 201, response.content
+        assert response.data["task"] == str(task.id)
+        assert response.data["task_title"] == "Linked"
+        assert response.data["contacts"] == [str(contact.id)]
+        event = CalendarEvent.objects.get(id=response.data["id"])
+        assert event.task_id == task.id
+        assert [c.id for c in event.contacts.all()] == [contact.id]
+
+    def test_create_event_invalid_type_is_400_not_500(self, user):
+        client = _api_client(user)
+        start = timezone.now() + timedelta(days=1)
+        response = client.post(
+            f"{PLANNER_API}/calendar/",
+            {
+                "title": "Bogus",
+                "event_type": "bogus",
+                "start": _iso(start),
+                "end": _iso(start + timedelta(hours=1)),
+            },
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+
+    def test_update_list_and_retrieve_event(self, user):
+        client = _api_client(user)
+        start = timezone.now() + timedelta(days=1)
+        created = client.post(
+            f"{PLANNER_API}/calendar/",
+            {
+                "title": "Before",
+                "event_type": "personal",
+                "start": _iso(start),
+                "end": _iso(start + timedelta(hours=1)),
+            },
+            format="json",
+        )
+        assert created.status_code == 201, created.content
+        event_id = created.data["id"]
+
+        response = client.patch(
+            f"{PLANNER_API}/calendar/{event_id}/",
+            {"title": "After", "event_type": "deadline"},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["title"] == "After"
+        assert response.data["event_type"] == "deadline"
+
+        response = client.get(f"{PLANNER_API}/calendar/{event_id}/")
+        assert response.status_code == 200, response.content
+        assert response.data["event_type"] == "deadline"
+
+        response = client.get(
+            f"{PLANNER_API}/calendar/",
+            {
+                "start": _iso(start - timedelta(hours=1)),
+                "end": _iso(start + timedelta(days=1)),
+            },
+        )
+        assert response.status_code == 200, response.content
+        assert event_id in [i["id"] for i in response.data["items"]]
+
+
+@pytest.mark.django_db
+class TestPlannerTimerBlockDependencyAPI:
+    def test_start_and_stop_timer(self, user):
+        task = Task.objects.create(owner=user, title="Timed")
+        client = _api_client(user)
+
+        response = client.post(
+            f"{PLANNER_API}/time-entries/start_timer/",
+            {"task": str(task.id), "description": "working"},
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        assert response.data["task"] == str(task.id)
+        assert response.data["is_running"] is True
+
+        response = client.get(f"{PLANNER_API}/time-entries/running_timer/")
+        assert response.status_code == 200, response.content
+        assert response.data["task"] == str(task.id)
+
+        response = client.post(f"{PLANNER_API}/time-entries/stop_timer/")
+        assert response.status_code == 200, response.content
+        assert response.data["is_running"] is False
+        assert response.data["duration"] is not None
+
+    def test_create_manual_time_entry(self, user):
+        task = Task.objects.create(owner=user, title="Manual")
+        client = _api_client(user)
+        start = timezone.now() - timedelta(hours=2)
+        response = client.post(
+            f"{PLANNER_API}/time-entries/",
+            {
+                "task_id": str(task.id),
+                "start_time": _iso(start),
+                "duration": 60,
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        assert response.data["task"] == str(task.id)
+
+    def test_time_block_create_complete_update_list(self, user):
+        task = Task.objects.create(owner=user, title="Blocked")
+        client = _api_client(user)
+        start = timezone.now() + timedelta(days=2)
+
+        response = client.post(
+            f"{PLANNER_API}/time-blocks/",
+            {
+                "task_id": str(task.id),
+                "start": _iso(start),
+                "end": _iso(start + timedelta(hours=1)),
+                "timezone": "UTC",
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        assert response.data["task"] == str(task.id)
+        block_id = response.data["id"]
+
+        response = client.post(f"{PLANNER_API}/time-blocks/{block_id}/complete/")
+        assert response.status_code == 200, response.content
+        assert response.data["is_completed"] is True
+
+        response = client.patch(
+            f"{PLANNER_API}/time-blocks/{block_id}/",
+            {"task": str(task.id), "is_completed": False},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["is_completed"] is False
+
+        response = client.get(f"{PLANNER_API}/time-blocks/")
+        assert response.status_code == 200, response.content
+        assert block_id in [i["id"] for i in response.data["items"]]
+
+    def test_task_dependency_create_and_list(self, user):
+        first = Task.objects.create(owner=user, title="First")
+        second = Task.objects.create(owner=user, title="Second")
+        client = _api_client(user)
+
+        response = client.post(
+            f"{PLANNER_API}/task-dependencies/",
+            {
+                "predecessor": str(first.id),
+                "successor": str(second.id),
+                "dependency_type": "finish_to_start",
+                "lag": 30,
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        assert response.data["predecessor"] == str(first.id)
+        assert response.data["successor"] == str(second.id)
+        assert response.data["predecessor_title"] == "First"
+        assert response.data["successor_title"] == "Second"
+        dep = TaskDependency.objects.get(id=response.data["id"])
+        assert dep.owner_id == user.id
+        assert dep.lag == timedelta(minutes=30)
+
+        response = client.get(f"{PLANNER_API}/tasks/{second.id}/dependencies/")
+        assert response.status_code == 200, response.content
+        assert str(dep.id) in [d["id"] for d in response.data]
+
+    def test_task_dependency_invalid_type_is_400(self, user):
+        first = Task.objects.create(owner=user, title="First")
+        second = Task.objects.create(owner=user, title="Second")
+        client = _api_client(user)
+        response = client.post(
+            f"{PLANNER_API}/task-dependencies/",
+            {
+                "predecessor_id": str(first.id),
+                "successor_id": str(second.id),
+                "dependency_type": "bogus",
+            },
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+
+
+@pytest.mark.django_db
+class TestPlannerScheduleAPI:
+    def _seed_day(self, user):
+        from datetime import timezone as dt_timezone
+
+        day = timezone.now().date()
+        base = timezone.datetime.combine(
+            day, timezone.datetime.min.time(), tzinfo=dt_timezone.utc
+        )
+        task = Task.objects.create(
+            owner=user, title="Scheduled", status="todo",
+            due_date=base + timedelta(hours=9),
+            estimated_duration=timedelta(minutes=25),
+        )
+        event = CalendarEvent.objects.create(
+            owner=user, title="Event", event_type="work",
+            start=base + timedelta(hours=10),
+            end=base + timedelta(hours=11),
+        )
+        block = TimeBlock.objects.create(
+            owner=user, task=task,
+            start=base + timedelta(hours=13),
+            end=base + timedelta(hours=14),
+        )
+        return day, task, event, block
+
+    def test_today_schedule_with_items(self, user):
+        day, task, event, block = self._seed_day(user)
+        client = _api_client(user)
+        response = client.get(
+            f"{PLANNER_API}/schedule/today/", {"date": day.isoformat()}
+        )
+        assert response.status_code == 200, response.content
+        assert str(task.id) in [t["id"] for t in response.data["tasks"]]
+        assert str(event.id) in [e["id"] for e in response.data["events"]]
+        assert str(block.id) in [b["id"] for b in response.data["time_blocks"]]
+        seeded = [t for t in response.data["tasks"] if t["id"] == str(task.id)][0]
+        assert seeded["estimated_duration"] == 25
+
+    def test_weekly_schedule_with_items(self, user):
+        day, task, event, block = self._seed_day(user)
+        monday = day - timedelta(days=day.weekday())
+        client = _api_client(user)
+        response = client.get(
+            f"{PLANNER_API}/schedule/weekly/",
+            {"week_start": monday.isoformat()},
+        )
+        assert response.status_code == 200, response.content
+        assert len(response.data["days"]) == 7
+        task_ids = [t["id"] for d in response.data["days"] for t in d["tasks"]]
+        event_ids = [e["id"] for d in response.data["days"] for e in d["events"]]
+        block_ids = [
+            b["id"] for d in response.data["days"] for b in d["time_blocks"]
+        ]
+        assert str(task.id) in task_ids
+        assert str(event.id) in event_ids
+        assert str(block.id) in block_ids
+
+    def test_available_time_slots(self, user):
+        client = _api_client(user)
+        start = timezone.now() + timedelta(days=3)
+        response = client.get(
+            f"{PLANNER_API}/schedule/available/",
+            {
+                "start": _iso(start),
+                "end": _iso(start + timedelta(hours=4)),
+                "duration": 60,
+            },
+        )
+        assert response.status_code == 200, response.content
+        assert len(response.data) >= 1
+        assert response.data[0]["duration_minutes"] == 60

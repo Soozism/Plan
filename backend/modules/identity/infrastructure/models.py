@@ -122,6 +122,11 @@ class UserSession(UUIDModel, TimestampedModel):
         related_name="sessions",
     )
     session_key = models.CharField(max_length=255, unique=True, db_index=True)
+    # ``jti`` of the SimpleJWT refresh token issued for this session, so
+    # revoking the session can blacklist the actual token (see
+    # IdentityService._blacklist_refresh_tokens). Blank for sessions created
+    # before this field existed / without a token.
+    refresh_jti = models.CharField(max_length=255, blank=True, default="", db_index=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     user_agent = models.TextField(blank=True)
     expires_at = models.DateTimeField(db_index=True)

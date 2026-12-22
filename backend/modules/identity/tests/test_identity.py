@@ -229,3 +229,92 @@ class TestUserActivation:
         activated_user = service.activate_user(user)
 
         assert activated_user.is_active is True
+
+
+@pytest.mark.django_db
+class TestSessionRevocationBlacklistsTokens:
+    """Regression: revoking a session must invalidate its JWTs.
+
+    Previously sessions were decorative: revoking one left the refresh
+    token usable and the access token valid until expiry.
+    """
+
+    def _login(self, client):
+        get_user_model().objects.create_user(
+            email="revoke@example.com", password="securepassword123"
+        )
+        response = client.post(
+            "/api/v1/identity/auth/login/",
+            {"email": "revoke@example.com", "password": "securepassword123"},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        return response.data
+
+    def test_login_binds_session_to_refresh_token(self):
+        from rest_framework.test import APIClient
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        data = self._login(APIClient())
+        session = UserSession.objects.get(session_key=data["session_key"])
+        assert session.refresh_jti == RefreshToken(data["refresh"])["jti"]
+        assert RefreshToken(data["refresh"])["session_key"] == data["session_key"]
+
+    def test_revoked_session_tokens_are_rejected(self):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        data = self._login(client)
+        user = get_user_model().objects.get(email="revoke@example.com")
+
+        IdentityService().revoke_session(user, data["session_key"])
+
+        # Refresh token is blacklisted.
+        refresh_response = client.post(
+            "/api/v1/identity/auth/token/refresh/",
+            {"refresh": data["refresh"]},
+            format="json",
+        )
+        assert refresh_response.status_code == 401
+
+        # Access token carrying the revoked session claim is rejected now,
+        # not only at expiry.
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {data['access']}")
+        me_response = client.get("/api/v1/identity/me/")
+        assert me_response.status_code == 401
+
+    def test_refresh_rotation_keeps_session_binding(self):
+        from rest_framework.test import APIClient
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        client = APIClient()
+        data = self._login(client)
+        response = client.post(
+            "/api/v1/identity/auth/token/refresh/",
+            {"refresh": data["refresh"]},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        new_refresh = RefreshToken(response.data["refresh"])
+        assert new_refresh["session_key"] == data["session_key"]
+        session = UserSession.objects.get(session_key=data["session_key"])
+        assert session.refresh_jti == new_refresh["jti"]
+
+    def test_sessions_list_marks_current_session(self):
+        # Regression: is_current read getattr(request.auth, "session_key")
+        # but request.auth is a SimpleJWT token, so it was always False.
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        data = self._login(client)
+        user = get_user_model().objects.get(email="revoke@example.com")
+        other = IdentityService().create_session(user)
+
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {data['access']}")
+        response = client.get("/api/v1/identity/me/sessions/")
+
+        assert response.status_code == 200, response.content
+        by_key = {s["session_key"]: s for s in response.data}
+        assert by_key[data["session_key"]]["is_current"] is True
+        assert by_key[other.session_key]["is_current"] is False
+

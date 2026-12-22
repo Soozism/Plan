@@ -539,3 +539,78 @@ class TestHabitSummaryService:
         command = UpdateHabitStatisticsCommand(habit_id=habit.id, owner_id=user.id)
         stats = service.update_statistics(command)
         assert stats.total_completions >= 5
+
+
+class TestHabitsUrls:
+    """Regression: habits must live at /api/v1/habits/... (no double prefix)."""
+
+    def test_canonical_path_resolves(self):
+        from django.urls import resolve
+
+        match = resolve("/api/v1/habits/habits/")
+        assert match.url_name == "habit-list"
+
+    def test_doubled_prefix_no_longer_resolves(self):
+        from django.urls import Resolver404, resolve
+
+        with pytest.raises(Resolver404):
+            resolve("/api/v1/habits/api/v1/habits/habits/")
+
+
+@pytest.mark.django_db
+class TestHabitsApiRegression:
+    """Regressions: retrieve shape and delete error handling."""
+
+    def test_retrieve_returns_nested_schedule_goal_statistics(self, user):
+        # Regression: retrieve serialized the flat model instance with a
+        # serializer expecting nested schedule/goal/statistics -> 500.
+        from rest_framework.test import APIClient
+
+        habit = Habit.objects.create(
+            owner=user,
+            title="Morning run",
+            description="5k",
+            schedule_type=HabitScheduleType.WEEKLY.value,
+            frequency=HabitFrequency.WEEKLY.value,
+            weekdays=[0, 2, 4],
+            goal_type=HabitGoalType.STREAK.value,
+            goal_target_value=30,
+            total_completions=12,
+            current_streak=4,
+            longest_streak=9,
+            start_date=date.today(),
+        )
+        client = APIClient()
+        client.force_authenticate(user=user)
+
+        response = client.get(f"/api/v1/habits/habits/{habit.id}/")
+
+        assert response.status_code == 200, response.content
+        assert response.data["id"] == str(habit.id)
+        assert response.data["owner_id"] == str(user.id)
+        assert response.data["schedule"]["schedule_type"] == "weekly"
+        assert response.data["schedule"]["weekdays"] == [0, 2, 4]
+        assert response.data["goal"]["goal_type"] == "streak"
+        assert response.data["goal"]["target_value"] == 30
+        assert response.data["statistics"]["total_completions"] == 12
+        assert response.data["statistics"]["current_streak"] == 4
+
+    def test_delete_validation_error_returns_400(self, user, monkeypatch):
+        # Regression: destroy caught an unimported ValidationError, so the
+        # error path raised NameError (500) instead of returning 400.
+        from rest_framework.test import APIClient
+        from shared.domain.exceptions import ValidationError
+
+        habit = Habit.objects.create(owner=user, title="Undeletable")
+
+        def raise_validation_error(self, command):
+            raise ValidationError("Habit cannot be deleted")
+
+        monkeypatch.setattr(HabitService, "delete_habit", raise_validation_error)
+        client = APIClient()
+        client.force_authenticate(user=user)
+
+        response = client.delete(f"/api/v1/habits/habits/{habit.id}/")
+
+        assert response.status_code == 400, response.content
+        assert response.data["error"] == "Habit cannot be deleted" 

@@ -29,8 +29,8 @@ class FinancialAccount(BaseModel):
     name = models.CharField(max_length=200)
     account_type = models.CharField(
         max_length=20,
-        choices=AccountType.choices,
-        default=AccountType.CHECKING,
+        choices=AccountType.choices(),
+        default=AccountType.CHECKING.value,
     )
     currency_code = models.CharField(max_length=3, default="USD")
     current_balance = models.DecimalField(
@@ -387,8 +387,8 @@ class ExchangeRate(BaseModel):
     rate = models.DecimalField(max_digits=20, decimal_places=6)
     provider = models.CharField(
         max_length=30,
-        choices=ExchangeRateProvider.choices,
-        default=ExchangeRateProvider.MANUAL,
+        choices=ExchangeRateProvider.choices(),
+        default=ExchangeRateProvider.MANUAL.value,
     )
     date = models.DateField(db_index=True)
     is_active = models.BooleanField(default=True)
@@ -425,8 +425,8 @@ class Budget(BaseModel):
     currency_code = models.CharField(max_length=3, default="USD")
     period = models.CharField(
         max_length=20,
-        choices=BudgetPeriod.choices,
-        default=BudgetPeriod.MONTHLY,
+        choices=BudgetPeriod.choices(),
+        default=BudgetPeriod.MONTHLY.value,
     )
     period_start = models.DateField()
     period_end = models.DateField()
@@ -526,8 +526,8 @@ class Reconciliation(BaseModel):
     difference = models.DecimalField(max_digits=20, decimal_places=2, default=Decimal("0"))
     status = models.CharField(
         max_length=20,
-        choices=ReconciliationStatus.choices,
-        default=ReconciliationStatus.UNRECONCILED,
+        choices=ReconciliationStatus.choices(),
+        default=ReconciliationStatus.UNRECONCILED.value,
     )
     reconciled_at = models.DateTimeField(null=True, blank=True)
     notes = models.TextField(blank=True)
