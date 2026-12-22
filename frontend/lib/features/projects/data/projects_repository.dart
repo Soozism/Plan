@@ -40,7 +40,7 @@ class ProjectQuery {
         if (statuses.isNotEmpty) 'status': statuses.map((e) => e.wire).toList(),
         if (ordering != null && ordering!.isNotEmpty) 'ordering': ordering,
         'page': page,
-        'page_size': pageSize,
+        'page_size': clampPageSize(pageSize),
       };
 }
 
@@ -91,30 +91,36 @@ class ProjectsRepository {
 
   // Nodes --------------------------------------------------------------------
 
+  /// Full node list for a project: fetches every page (backend caps
+  /// page_size at [maxPageSize]) starting at [page], so projects with
+  /// more than 100 nodes are not silently truncated.
   Future<ApiResult<Paged<ProjectNode>>> listNodes({
     required String projectId,
     String? parentId,
     bool? isActive,
     String? search,
     int page = 1,
-    int pageSize = 200,
+    int pageSize = maxPageSize,
     CancelToken? cancelToken,
   }) {
-    return _api.get<Paged<ProjectNode>>(
-      ApiPaths.projectNodes,
-      query: {
-        'project_id': projectId,
-        'parent_id': parentId,
-        'is_active': isActive == null ? null : (isActive ? 'true' : 'false'),
-        'search': search,
-        'page': page,
-        'page_size': pageSize,
-      },
-      cancelToken: cancelToken,
-      decode: (data) => Paged.fromJson<ProjectNode>(
-        Map<String, dynamic>.from(data as Map),
-        ProjectNode.fromJson,
+    return fetchAllPages<ProjectNode>(
+      (p) => _api.get<Paged<ProjectNode>>(
+        ApiPaths.projectNodes,
+        query: {
+          'project_id': projectId,
+          'parent_id': parentId,
+          'is_active': isActive == null ? null : (isActive ? 'true' : 'false'),
+          'search': search,
+          'page': p,
+          'page_size': clampPageSize(pageSize),
+        },
+        cancelToken: cancelToken,
+        decode: (data) => Paged.fromJson<ProjectNode>(
+          Map<String, dynamic>.from(data as Map),
+          ProjectNode.fromJson,
+        ),
       ),
+      startPage: page,
     );
   }
 
@@ -129,6 +135,7 @@ class ProjectsRepository {
 
   // Milestones ---------------------------------------------------------------
 
+  /// Full milestone list for a project; see [listNodes] for pagination.
   Future<ApiResult<Paged<Milestone>>> listMilestones({
     required String projectId,
     String? projectNodeId,
@@ -136,25 +143,28 @@ class ProjectsRepository {
     bool overdueOnly = false,
     String? ordering,
     int page = 1,
-    int pageSize = 200,
+    int pageSize = maxPageSize,
     CancelToken? cancelToken,
   }) {
-    return _api.get<Paged<Milestone>>(
-      ApiPaths.projectMilestones,
-      query: {
-        'project_id': projectId,
-        'project_node_id': projectNodeId,
-        if (statuses.isNotEmpty) 'status': statuses.map((e) => e.wire).toList(),
-        if (overdueOnly) 'overdue_only': 'true',
-        'ordering': ordering,
-        'page': page,
-        'page_size': pageSize,
-      },
-      cancelToken: cancelToken,
-      decode: (data) => Paged.fromJson<Milestone>(
-        Map<String, dynamic>.from(data as Map),
-        Milestone.fromJson,
+    return fetchAllPages<Milestone>(
+      (p) => _api.get<Paged<Milestone>>(
+        ApiPaths.projectMilestones,
+        query: {
+          'project_id': projectId,
+          'project_node_id': projectNodeId,
+          if (statuses.isNotEmpty) 'status': statuses.map((e) => e.wire).toList(),
+          if (overdueOnly) 'overdue_only': 'true',
+          'ordering': ordering,
+          'page': p,
+          'page_size': clampPageSize(pageSize),
+        },
+        cancelToken: cancelToken,
+        decode: (data) => Paged.fromJson<Milestone>(
+          Map<String, dynamic>.from(data as Map),
+          Milestone.fromJson,
+        ),
       ),
+      startPage: page,
     );
   }
 

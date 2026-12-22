@@ -87,6 +87,57 @@ class Paged<T> {
   }
 }
 
+/// Backend page-size cap (`PaginationParams.max_page_size` /
+/// `StandardResultsSetPagination.max_page_size`).
+const int maxPageSize = 100;
+
+/// Clamps a requested page size to what the backend will actually serve,
+/// so callers never silently lose the rows past the cap.
+int clampPageSize(int pageSize) =>
+    pageSize < 1 ? 1 : (pageSize > maxPageSize ? maxPageSize : pageSize);
+
+/// Fetches every page from [startPage] onward and combines them into one
+/// [Paged], for lists the UI expects in full (project nodes/milestones,
+/// contact detail sections). Stops on the first failure, on
+/// `has_next == false`, on an empty page, or once [Paged.total] rows
+/// have been collected — whichever comes first.
+Future<ApiResult<Paged<T>>> fetchAllPages<T>(
+  Future<ApiResult<Paged<T>>> Function(int page) fetchPage, {
+  int startPage = 1,
+}) async {
+  final items = <T>[];
+  var page = startPage < 1 ? 1 : startPage;
+  var total = 0;
+  var pageSize = maxPageSize;
+  var totalPages = 0;
+  while (true) {
+    final result = await fetchPage(page);
+    switch (result) {
+      case ApiFailure<Paged<T>>(:final error):
+        return ApiFailure<Paged<T>>(error);
+      case ApiSuccess<Paged<T>>(:final data):
+        items.addAll(data.items);
+        total = data.total;
+        pageSize = data.pageSize;
+        totalPages = data.totalPages;
+        if (!data.hasNext || data.items.isEmpty || items.length >= total) {
+          return ApiSuccess<Paged<T>>(
+            Paged<T>(
+              items: items.toList(growable: false),
+              total: total < items.length ? items.length : total,
+              page: startPage < 1 ? 1 : startPage,
+              pageSize: pageSize,
+              totalPages: totalPages,
+              hasNext: false,
+              hasPrevious: startPage > 1,
+            ),
+          );
+        }
+        page++;
+    }
+  }
+}
+
 /// Parses an unpaginated bare JSON array.
 List<T> parseList<T>(dynamic data, T Function(Map<String, dynamic>) parse) {
   if (data is! List) return const [];

@@ -147,7 +147,7 @@ class UserSettings {
   }
 }
 
-/// Profile PATCH body for `/identity/me/{pk}/`; only changed, non-empty fields.
+/// Profile PATCH body for `/identity/me/`; only changed, non-empty fields.
 Map<String, dynamic> profilePatch(
   AppUser user, {
   required String firstName,

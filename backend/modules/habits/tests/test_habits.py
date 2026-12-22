@@ -1,6 +1,7 @@
 """Tests for habits module."""
 import pytest
 from datetime import date, timedelta, time
+from decimal import Decimal
 from django.utils import timezone
 from modules.habits.infrastructure.models import Habit, HabitCompletionRecord
 from modules.habits.domain.enums import (
@@ -457,19 +458,30 @@ class TestHabitService:
 class TestHabitSummaryService:
     """Test habit summary queries."""
 
-    def test_get_habit_summary(self, user):
+    def test_get_habits_summary_aggregates_all_habits(self, user):
+        # Summary is aggregate across the owner's habits, not per-habit.
         service = HabitService()
-        habit = Habit.objects.create(
+        Habit.objects.create(
             owner=user,
             title="Summary Test",
             schedule_type=HabitScheduleType.DAILY.value,
             start_date=date.today(),
         )
+        Habit.objects.create(
+            owner=user,
+            title="Paused Test",
+            status=HabitStatus.PAUSED.value,
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today(),
+        )
 
-        query = GetHabitSummaryQuery(habit_id=habit.id, owner_id=user.id)
-        summary = service.get_habit_summary(query)
-        assert summary.habit.title == "Summary Test"
-        assert summary.is_due_today is True
+        query = GetHabitsSummaryQuery(owner_id=user.id)
+        summary = service.get_habits_summary(query)
+        assert summary.total_habits == 2
+        assert summary.active_habits == 1
+        assert summary.paused_habits == 1
+        assert summary.due_today == 1
+        assert summary.completed_today == 0
 
     def test_get_habit_completions(self, user):
         service = HabitService()
@@ -614,3 +626,138 @@ class TestHabitsApiRegression:
 
         assert response.status_code == 400, response.content
         assert response.data["error"] == "Habit cannot be deleted" 
+
+
+@pytest.mark.django_db
+class TestHabitsSummaryApi:
+    """GET /api/v1/habits/habits/summary/ is an aggregate over the
+    requester's habits (regression: it built a per-habit query without
+    habit_id and always TypeErrored)."""
+
+    SUMMARY_URL = "/api/v1/habits/habits/summary/"
+
+    def _client(self, user):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client
+
+    def test_summary_empty_state_returns_zeros(self, user):
+        response = self._client(user).get(self.SUMMARY_URL)
+
+        assert response.status_code == 200, response.content
+        assert response.data["owner_id"] == str(user.id)
+        assert response.data["date"] == date.today().isoformat()
+        for key in (
+            "total_habits", "active_habits", "paused_habits",
+            "completed_habits", "archived_habits", "due_today",
+            "completed_today", "skipped_today", "total_completions",
+            "total_scheduled", "max_current_streak", "longest_streak",
+        ):
+            assert response.data[key] == 0, key
+        assert Decimal(response.data["today_completion_rate"]) == Decimal("0")
+        assert Decimal(response.data["completion_rate"]) == Decimal("0")
+
+    def test_summary_aggregates_multiple_habits(self, user):
+        today = date.today()
+        # A: 10 scheduled days, completed today/yesterday/day before (streak 3).
+        habit_a = Habit.objects.create(
+            owner=user, title="A",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=today - timedelta(days=9),
+        )
+        for offset in (0, 1, 2):
+            HabitCompletionRecord.objects.create(
+                owner=user, habit=habit_a,
+                completion_date=today - timedelta(days=offset),
+                status=CompletionStatus.COMPLETED.value,
+            )
+        # B: 5 scheduled days, skipped today, completed yesterday.
+        habit_b = Habit.objects.create(
+            owner=user, title="B",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=today - timedelta(days=4),
+        )
+        HabitCompletionRecord.objects.create(
+            owner=user, habit=habit_b, completion_date=today,
+            status=CompletionStatus.SKIPPED.value,
+        )
+        HabitCompletionRecord.objects.create(
+            owner=user, habit=habit_b,
+            completion_date=today - timedelta(days=1),
+            status=CompletionStatus.COMPLETED.value,
+        )
+        # C/D: paused/archived, 1 scheduled day each, never due.
+        Habit.objects.create(
+            owner=user, title="C", status=HabitStatus.PAUSED.value,
+            schedule_type=HabitScheduleType.DAILY.value, start_date=today,
+        )
+        Habit.objects.create(
+            owner=user, title="D", status=HabitStatus.ARCHIVED.value,
+            schedule_type=HabitScheduleType.DAILY.value, start_date=today,
+        )
+
+        response = self._client(user).get(self.SUMMARY_URL)
+
+        assert response.status_code == 200, response.content
+        assert response.data["total_habits"] == 4
+        assert response.data["active_habits"] == 2
+        assert response.data["paused_habits"] == 1
+        assert response.data["completed_habits"] == 0
+        assert response.data["archived_habits"] == 1
+        assert response.data["due_today"] == 2
+        assert response.data["completed_today"] == 1
+        assert response.data["skipped_today"] == 1
+        assert Decimal(response.data["today_completion_rate"]) == Decimal("50.00")
+        assert response.data["total_completions"] == 4
+        assert response.data["total_scheduled"] == 17
+        assert Decimal(response.data["completion_rate"]) == Decimal("23.53")
+        assert response.data["max_current_streak"] == 3
+        assert response.data["longest_streak"] == 3
+
+        # ?date= moves the due/completed window to that day.
+        yesterday = (today - timedelta(days=1)).isoformat()
+        response = self._client(user).get(self.SUMMARY_URL, {"date": yesterday})
+        assert response.status_code == 200, response.content
+        assert response.data["date"] == yesterday
+        assert response.data["due_today"] == 2
+        assert response.data["completed_today"] == 2
+        assert response.data["skipped_today"] == 0
+        assert Decimal(response.data["today_completion_rate"]) == Decimal("100.00")
+
+    def test_summary_excludes_other_users_habits(self, user):
+        from django.contrib.auth import get_user_model
+
+        other = get_user_model().objects.create_user(
+            email="other@example.com", password="testpass123",
+        )
+        other_habit = Habit.objects.create(
+            owner=other, title="Other's habit",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today() - timedelta(days=6),
+        )
+        HabitCompletionRecord.objects.create(
+            owner=other, habit=other_habit, completion_date=date.today(),
+            status=CompletionStatus.COMPLETED.value,
+        )
+        Habit.objects.create(
+            owner=user, title="Mine",
+            schedule_type=HabitScheduleType.DAILY.value,
+            start_date=date.today(),
+        )
+
+        response = self._client(user).get(self.SUMMARY_URL)
+
+        assert response.status_code == 200, response.content
+        assert response.data["total_habits"] == 1
+        assert response.data["due_today"] == 1
+        assert response.data["completed_today"] == 0
+        assert response.data["total_completions"] == 0
+        assert response.data["total_scheduled"] == 1
+        assert response.data["max_current_streak"] == 0
+
+    def test_summary_invalid_date_returns_400(self, user):
+        response = self._client(user).get(self.SUMMARY_URL, {"date": "not-a-date"})
+
+        assert response.status_code == 400, response.content

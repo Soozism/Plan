@@ -1,5 +1,38 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:personal_os/core/api/api_client.dart';
+import 'package:personal_os/core/storage/token_store.dart';
+import 'package:personal_os/features/projects/data/projects_repository.dart';
 import 'package:personal_os/features/projects/domain/project.dart';
+
+class _FakeAdapter implements HttpClientAdapter {
+  _FakeAdapter(this.handler);
+
+  final Future<ResponseBody> Function(RequestOptions options) handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) =>
+      handler(options);
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _json(Object body) => ResponseBody.fromString(
+      jsonEncode(body),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
 
 void main() {
   group('Project', () {
@@ -233,6 +266,44 @@ void main() {
       expect(json['title'], 'Ship');
       expect(json['description'], 'Release');
       expect(json['due_date'], '2026-12-24T12:00:00Z');
+    });
+  });
+
+  group('ProjectsRepository pagination', () {
+    test('listNodes fetches every page at the backend page-size cap', () async {
+      final requested = <Map<String, dynamic>>[];
+      final dio = Dio(BaseOptions(baseUrl: 'http://test/api/v1'));
+      dio.httpClientAdapter = _FakeAdapter((options) async {
+        requested.add(Map<String, dynamic>.from(options.queryParameters));
+        final page = options.queryParameters['page'] as int;
+        Map<String, dynamic> node(String id) => {'id': id, 'project_id': 'p-1', 'name': id};
+        return _json({
+          'items': page == 1 ? [node('n-1'), node('n-2')] : [node('n-3')],
+          'total': 3,
+          'page': page,
+          'page_size': 100,
+          'total_pages': 2,
+          'has_next': page == 1,
+          'has_previous': page > 1,
+        });
+      });
+      final api = ApiClient.create(
+        tokens: MemoryTokenStore(),
+        onSessionExpired: () async {},
+        dio: dio,
+        baseUrl: 'http://test/api/v1',
+      );
+      final repo = ProjectsRepository(api);
+
+      // Even a caller asking for 200 must be clamped to the cap of 100,
+      // and the second page must be fetched instead of truncating.
+      final result = await repo.listNodes(projectId: 'p-1', pageSize: 200);
+
+      expect(result.isSuccess, isTrue);
+      expect(result.dataOrNull?.items.map((n) => n.id), ['n-1', 'n-2', 'n-3']);
+      expect(result.dataOrNull?.total, 3);
+      expect(requested.map((q) => q['page']), [1, 2]);
+      expect(requested.every((q) => q['page_size'] == 100), isTrue);
     });
   });
 }

@@ -1679,8 +1679,7 @@ class AppLocalizationsFa extends AppLocalizations {
       'نتایج کلیدی این هدف اینجا نمایش داده می‌شوند.';
 
   @override
-  String get goalsCreateUnavailable =>
-      'افزودن نتیجه کلیدی یا نقطه عطف هنوز در سرور پشتیبانی نمی‌شود؛ موارد موجود را می‌توانید ویرایش، به‌روزرسانی یا حذف کنید.';
+  String get goalsKeyResultAdd => 'افزودن نتیجه کلیدی';
 
   @override
   String get goalsKeyResultEdit => 'ویرایش نتیجه کلیدی';
@@ -1702,6 +1701,9 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get goalsKeyResultWeightLabel => 'وزن';
+
+  @override
+  String get goalsKeyResultCreated => 'نتیجه کلیدی ساخته شد';
 
   @override
   String get goalsKeyResultSaved => 'نتیجه کلیدی ذخیره شد';
@@ -1743,6 +1745,9 @@ class AppLocalizationsFa extends AppLocalizations {
       'نقاط عطف این هدف اینجا نمایش داده می‌شوند.';
 
   @override
+  String get goalsMilestoneAdd => 'افزودن نقطه عطف';
+
+  @override
   String get goalsMilestoneEdit => 'ویرایش نقطه عطف';
 
   @override
@@ -1753,6 +1758,9 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get goalsMilestoneDueLabel => 'تاریخ سررسید';
+
+  @override
+  String get goalsMilestoneCreated => 'نقطه عطف ساخته شد';
 
   @override
   String get goalsMilestoneSaved => 'نقطه عطف ذخیره شد';

@@ -93,18 +93,41 @@ class CreatePayeeSerializer(serializers.Serializer):
 
 
 class CategorySerializer(serializers.Serializer):
+    # List/create/update serialize CategoryDTOs (``parent_id`` plus a
+    # nested ``children`` list of DTOs) while retrieve serializes the
+    # model instance (``parent`` FK, ``children`` related manager).
+    # Read ``parent`` from the ``parent_id`` attname both shapes carry
+    # -- the old field looked for a ``parent`` attribute the DTO does
+    # not have, so it was always null/missing -- and render children
+    # recursively instead of expecting a list of dicts, which crashed
+    # as soon as children were populated.
     id = serializers.UUIDField(read_only=True)
     owner_id = serializers.UUIDField(read_only=True)
     name = serializers.CharField(max_length=100)
     category_type = serializers.ChoiceField(choices=TransactionCategory.choices())
-    parent = serializers.UUIDField(required=False, allow_null=True)
+    parent = serializers.UUIDField(
+        source="parent_id", read_only=True, allow_null=True
+    )
     color = serializers.CharField(max_length=7, default="#6366f1")
     icon = serializers.CharField(max_length=50, required=False, allow_blank=True)
     is_active = serializers.BooleanField(default=True)
     sort_order = serializers.IntegerField(default=0)
-    children = serializers.ListField(child=serializers.DictField(), read_only=True)
+    children = serializers.SerializerMethodField()
     created_at = serializers.DateTimeField(read_only=True)
     updated_at = serializers.DateTimeField(read_only=True)
+
+    def get_children(self, obj):
+        children = getattr(obj, "children", None)
+        if children is None:
+            return []
+        if hasattr(children, "all"):
+            # Model instance: match the DTO path, which only nests
+            # active children.
+            children = children.filter(is_active=True, is_deleted=False)
+        return [
+            child if isinstance(child, dict) else CategorySerializer(child).data
+            for child in children
+        ]
 
 
 class CreateCategorySerializer(serializers.Serializer):

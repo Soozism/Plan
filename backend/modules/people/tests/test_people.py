@@ -499,3 +499,38 @@ class TestPeopleInputParsing:
             format="json",
         )
         assert response.status_code == 400
+
+
+@pytest.mark.django_db
+class TestInteractionPatchResponseId:
+    """Regression: PATCH /people/interactions/{id}/ lacked ``id``.
+
+    InteractionViewSet has no custom update, so the default
+    ModelViewSet update rendered InteractionUpdateSerializer, whose
+    fields did not include ``id``.
+    """
+
+    def test_patch_interaction_response_includes_id(self, user):
+        from rest_framework.test import APIClient
+
+        contact = Contact.objects.create(owner=user, first_name="Ada")
+        interaction = Interaction.objects.create(
+            owner=user,
+            contact=contact,
+            interaction_type=InteractionType.CALL,
+            title="Before",
+        )
+        client = APIClient()
+        client.force_authenticate(user=user)
+
+        response = client.patch(
+            f"/api/v1/people/interactions/{interaction.id}/",
+            {"title": "After"},
+            format="json",
+        )
+
+        assert response.status_code == 200, response.content
+        assert response.data["id"] == str(interaction.id)
+        assert response.data["title"] == "After"
+        interaction.refresh_from_db()
+        assert interaction.title == "After"

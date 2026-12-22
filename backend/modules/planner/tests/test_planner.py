@@ -555,6 +555,46 @@ class TestPlannerTaskAPI:
         assert response.status_code == 200, response.content
         assert str(today_task.id) in [i["id"] for i in response.data]
 
+    def test_task_list_priority_ordering_is_by_severity(self, user):
+        # Regression: ``priority`` is a string field, so ordering by
+        # it directly sorted alphabetically (high, low, medium,
+        # urgent) instead of by severity.
+        for priority in ("medium", "urgent", "low", "high"):
+            Task.objects.create(
+                owner=user, title=f"{priority} task", priority=priority
+            )
+        client = _api_client(user)
+
+        response = client.get(
+            f"{PLANNER_API}/tasks/", {"ordering": "-priority"}
+        )
+        assert response.status_code == 200, response.content
+        assert [i["priority"] for i in response.data["items"]] == [
+            "urgent", "high", "medium", "low",
+        ]
+
+        response = client.get(
+            f"{PLANNER_API}/tasks/", {"ordering": "priority"}
+        )
+        assert response.status_code == 200, response.content
+        assert [i["priority"] for i in response.data["items"]] == [
+            "low", "medium", "high", "urgent",
+        ]
+
+        # The default ordering starts with -priority too, and a
+        # comma-separated term list is accepted as one parameter.
+        response = client.get(f"{PLANNER_API}/tasks/")
+        assert response.status_code == 200, response.content
+        assert response.data["items"][0]["priority"] == "urgent"
+
+        response = client.get(
+            f"{PLANNER_API}/tasks/", {"ordering": "-priority,title"}
+        )
+        assert response.status_code == 200, response.content
+        assert [i["priority"] for i in response.data["items"]] == [
+            "urgent", "high", "medium", "low",
+        ]
+
 
 @pytest.mark.django_db
 class TestPlannerCalendarAPI:
@@ -735,6 +775,9 @@ class TestPlannerTimerBlockDependencyAPI:
             format="json",
         )
         assert response.status_code == 200, response.content
+        # Regression: the PATCH response must carry the block id so
+        # the frontend can match it back to the updated time block.
+        assert response.data["id"] == block_id
         assert response.data["is_completed"] is False
 
         response = client.get(f"{PLANNER_API}/time-blocks/")

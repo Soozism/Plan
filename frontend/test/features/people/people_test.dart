@@ -64,6 +64,37 @@ void main() {
       expect(contact.birthday, isNull);
     });
 
+    test('fromJson parses the raw ContactDTO list shape', () {
+      final contact = Contact.fromJson({
+        'id': 'c-2',
+        'owner_id': 'u-1',
+        'first_name': 'Grace',
+        'last_name': 'Hopper',
+        'display_name': 'Grace Hopper',
+        'email': 'grace@example.com',
+        'phone': '',
+        'address': '',
+        'birthday': null,
+        'timezone': 'UTC',
+        'relationship_type': 'colleague',
+        'description': '',
+        'notes': '',
+        'is_favorite': false,
+        'is_archived': false,
+        'group_ids': ['grp-1', 'grp-2'],
+        'tag_ids': ['tag-1'],
+        'category_id': 'cat-1',
+        'archived_at': null,
+        'created_at': '2026-12-18T09:00:00Z',
+        'updated_at': '2026-12-18T09:00:00Z',
+      });
+
+      expect(contact.ownerId, 'u-1');
+      expect(contact.groupIds, ['grp-1', 'grp-2']);
+      expect(contact.tags, ['tag-1']);
+      expect(contact.category, 'cat-1');
+    });
+
     test('ContactDraft.toJson trims input and keeps update fields', () {
       final draft = ContactDraft(
         firstName: ' Ada ',

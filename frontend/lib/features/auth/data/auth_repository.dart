@@ -70,6 +70,14 @@ class AuthRepository {
     await prefs.remove(_kCachedUser);
   }
 
+  /// Drops the cached profile. Called on logout and on session expiry so
+  /// the next account never restores the previous user's profile.
+  Future<void> clearProfileCache() => _clearCache();
+
+  /// Refreshes the cached profile after a profile edit, so a later
+  /// [restoreSession] does not resurrect the stale copy.
+  Future<void> cacheUser(AppUser user) => _cacheUser(user);
+
   /// Restores a native session from the stored refresh token (rotation applies).
   Future<ApiResult<AppUser>> restoreSession() async {
     final refresh = await _tokens.readRefreshToken();
@@ -94,8 +102,7 @@ class AuthRepository {
     await _tokens.writeTokens(access: access!, refresh: newRefresh);
     final cached = await _readCachedUser();
     if (cached != null) return ApiSuccess(cached);
-    // Profile route requires a pk by router config; the backend ignores it (BR-02).
-    final me = await fetchMe('00000000-0000-0000-0000-000000000000');
+    final me = await fetchMe();
     if (me is ApiSuccess<AppUser>) await _cacheUser(me.data);
     return me;
   }
@@ -146,8 +153,9 @@ class AuthRepository {
         decode: (d) => AppUser.fromJson(Map<String, dynamic>.from(d as Map)),
       );
 
-  Future<ApiResult<AppUser>> fetchMe(String userId) => _api.get<AppUser>(
-        '${ApiPaths.me}$userId/',
+  /// `GET /identity/me/` — the caller's own profile; no pk segment.
+  Future<ApiResult<AppUser>> fetchMe() => _api.get<AppUser>(
+        ApiPaths.me,
         decode: (d) => AppUser.fromJson(Map<String, dynamic>.from(d as Map)),
       );
 
@@ -165,5 +173,6 @@ class AuthRepository {
       }
     }
     await _tokens.clear();
+    await _clearCache();
   }
 }

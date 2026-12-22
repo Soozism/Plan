@@ -119,3 +119,33 @@ class HabitStreakDTO(BaseDTO):
     current_streak: int
     longest_streak: int
     last_completed: Optional[date]
+
+
+class HabitsSummaryDTO(BaseDTO):
+    """Aggregate summary across all of one owner's habits.
+
+    ``due_today``/``completed_today``/``skipped_today`` and
+    ``today_completion_rate`` refer to ``date`` (completed/skipped count
+    only habits due that day, mirroring the due_today endpoint);
+    ``total_completions``/``total_scheduled``/``completion_rate`` are
+    all-time totals in the same sense as HabitStatisticsDTO.
+    ``max_current_streak``/``longest_streak`` are the best values across
+    the owner's habits. All counts are zero for an owner with no habits.
+    """
+
+    owner_id: uuid.UUID
+    date: date
+    total_habits: int = 0
+    active_habits: int = 0
+    paused_habits: int = 0
+    completed_habits: int = 0
+    archived_habits: int = 0
+    due_today: int = 0
+    completed_today: int = 0
+    skipped_today: int = 0
+    today_completion_rate: Decimal = Decimal("0")
+    total_completions: int = 0
+    total_scheduled: int = 0
+    completion_rate: Decimal = Decimal("0")
+    max_current_streak: int = 0
+    longest_streak: int = 0

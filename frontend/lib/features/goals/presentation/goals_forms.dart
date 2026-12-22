@@ -464,12 +464,14 @@ class _GoalFormState extends ConsumerState<GoalForm> {
   }
 }
 
-/// Update form for an existing key result (`UpdateKeyResultSerializer`).
+/// Create / edit form for a key result (`CreateKeyResultSerializer` /
+/// `UpdateKeyResultSerializer`). Type is create-only: the update serializer
+/// does not accept it, so the dropdown only shows when creating.
 class KeyResultForm extends ConsumerStatefulWidget {
-  const KeyResultForm({super.key, required this.goalId, required this.existing});
+  const KeyResultForm({super.key, required this.goalId, this.existing});
 
   final String goalId;
-  final KeyResult existing;
+  final KeyResult? existing;
 
   @override
   ConsumerState<KeyResultForm> createState() => _KeyResultFormState();
@@ -481,6 +483,7 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
   late final TextEditingController _target;
   late final TextEditingController _unit;
   late final TextEditingController _weight;
+  late KeyResultType _type;
   String? _titleError;
   String? _numberError;
   bool _saving = false;
@@ -489,11 +492,12 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
   void initState() {
     super.initState();
     final kr = widget.existing;
-    _title = TextEditingController(text: kr.title);
-    _description = TextEditingController(text: kr.description);
-    _target = TextEditingController(text: formatMetric(kr.targetValue));
-    _unit = TextEditingController(text: kr.unit);
-    _weight = TextEditingController(text: kr.weight.toString());
+    _title = TextEditingController(text: kr?.title ?? '');
+    _description = TextEditingController(text: kr?.description ?? '');
+    _target = TextEditingController(text: kr == null ? '' : formatMetric(kr.targetValue));
+    _unit = TextEditingController(text: kr?.unit ?? '');
+    _weight = TextEditingController(text: kr?.weight.toString() ?? '1');
+    _type = kr?.keyResultType ?? KeyResultType.number;
   }
 
   @override
@@ -532,8 +536,9 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
         goalId: widget.goalId,
         title: title,
         description: _description.text,
-        keyResultType: widget.existing.keyResultType,
-        initialValue: widget.existing.initialValue,
+        keyResultType: _type,
+        // New key results start at 0; progress is set via the progress form.
+        initialValue: widget.existing?.initialValue ?? 0,
         targetValue: target,
         unit: _unit.text,
         weight: weight,
@@ -542,7 +547,11 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
     if (!mounted) return;
     if (error == null) {
       Navigator.of(context).maybePop();
-      messenger?.showSnackBar(SnackBar(content: Text(l10n.goalsKeyResultSaved)));
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(widget.existing == null ? l10n.goalsKeyResultCreated : l10n.goalsKeyResultSaved),
+        ),
+      );
       return;
     }
     setState(() => _saving = false);
@@ -558,7 +567,7 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _SheetHeader(title: l10n.goalsKeyResultEdit),
+          _SheetHeader(title: widget.existing == null ? l10n.goalsKeyResultAdd : l10n.goalsKeyResultEdit),
           const SizedBox(height: Space.md),
           AppTextField(
             label: l10n.goalsKeyResultTitleLabel,
@@ -566,6 +575,20 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
             autofocus: true,
             errorText: _titleError,
           ),
+          if (widget.existing == null) ...[
+            const SizedBox(height: Space.formRowGap),
+            _LabeledDropdown<KeyResultType>(
+              label: l10n.goalsKeyResultTypeLabel,
+              value: _type,
+              items: [
+                for (final t in KeyResultType.values)
+                  DropdownMenuItem(value: t, child: Text(keyResultTypeLabel(l10n, t))),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _type = v);
+              },
+            ),
+          ],
           const SizedBox(height: Space.formRowGap),
           AppTextField(label: l10n.goalsKeyResultDescriptionLabel, controller: _description, maxLines: 2),
           const SizedBox(height: Space.formRowGap),
@@ -713,12 +736,13 @@ class _KeyResultProgressFormState extends ConsumerState<KeyResultProgressForm> {
   }
 }
 
-/// Update form for an existing milestone (`UpdateMilestoneSerializer`).
+/// Create / edit form for a milestone (`CreateMilestoneSerializer` /
+/// `UpdateMilestoneSerializer`).
 class MilestoneForm extends ConsumerStatefulWidget {
-  const MilestoneForm({super.key, required this.goalId, required this.existing});
+  const MilestoneForm({super.key, required this.goalId, this.existing});
 
   final String goalId;
-  final GoalMilestone existing;
+  final GoalMilestone? existing;
 
   @override
   ConsumerState<MilestoneForm> createState() => _MilestoneFormState();
@@ -734,9 +758,9 @@ class _MilestoneFormState extends ConsumerState<MilestoneForm> {
   @override
   void initState() {
     super.initState();
-    _title = TextEditingController(text: widget.existing.title);
-    _description = TextEditingController(text: widget.existing.description);
-    _due = widget.existing.dueDate;
+    _title = TextEditingController(text: widget.existing?.title ?? '');
+    _description = TextEditingController(text: widget.existing?.description ?? '');
+    _due = widget.existing?.dueDate;
   }
 
   @override
@@ -772,7 +796,11 @@ class _MilestoneFormState extends ConsumerState<MilestoneForm> {
     if (!mounted) return;
     if (error == null) {
       Navigator.of(context).maybePop();
-      messenger?.showSnackBar(SnackBar(content: Text(l10n.goalsMilestoneSaved)));
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(widget.existing == null ? l10n.goalsMilestoneCreated : l10n.goalsMilestoneSaved),
+        ),
+      );
       return;
     }
     setState(() => _saving = false);
@@ -788,7 +816,7 @@ class _MilestoneFormState extends ConsumerState<MilestoneForm> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _SheetHeader(title: l10n.goalsMilestoneEdit),
+          _SheetHeader(title: widget.existing == null ? l10n.goalsMilestoneAdd : l10n.goalsMilestoneEdit),
           const SizedBox(height: Space.md),
           AppTextField(
             label: l10n.goalsMilestoneTitleLabel,

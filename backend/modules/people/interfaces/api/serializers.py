@@ -186,12 +186,17 @@ class InteractionCreateSerializer(serializers.ModelSerializer):
 
 
 class InteractionUpdateSerializer(serializers.ModelSerializer):
+    # InteractionViewSet has no custom update, so the default
+    # ModelViewSet update renders this serializer as the PATCH/PUT
+    # response; without ``id`` the response could not be matched back
+    # to the interaction (the frontend parses a full Interaction).
     class Meta:
         model = Interaction
         fields = [
-            "interaction_type", "title", "description",
+            "id", "interaction_type", "title", "description",
             "occurred_at", "follow_up_date", "follow_up_notes",
         ]
+        read_only_fields = ["id"]
 
 
 # --- Input serializers ---------------------------------------------------

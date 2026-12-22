@@ -28,7 +28,10 @@ enum CalendarEventStatus {
       .firstWhere((e) => e.wire == value, orElse: () => CalendarEventStatus.confirmed);
 }
 
-/// Mirrors `CalendarEventSerializer`.
+/// Mirrors `CalendarEventSerializer` and tolerates the raw
+/// `CalendarEventDTO` list shape (`contact_ids` / `task_id` /
+/// `habit_id` instead of `contacts` / `task` / `habit`, no `duration`
+/// or `habit_title`).
 class CalendarEvent {
   const CalendarEvent({
     required this.id,
@@ -76,35 +79,40 @@ class CalendarEvent {
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
-  factory CalendarEvent.fromJson(Map<String, dynamic> json) => CalendarEvent(
-        id: (json['id'] ?? '').toString(),
-        title: (json['title'] ?? '').toString(),
-        description: (json['description'] ?? '').toString(),
-        eventType: CalendarEventType.fromWire(json['event_type'] as String?),
-        start: parseApiDateTime(json['start']),
-        end: parseApiDateTime(json['end']),
-        timezone: stringOrNull(json['timezone']) ?? 'UTC',
-        allDay: boolOr(json['all_day']),
-        location: (json['location'] ?? '').toString(),
-        contactIds: (json['contacts'] as List<dynamic>? ?? const [])
-            .map((e) => e.toString())
-            .toList(growable: false),
-        status: CalendarEventStatus.fromWire(json['status'] as String?),
-        recurrenceRule: stringOrNull(json['recurrence_rule']),
-        recurrenceExceptions: (json['recurrence_exceptions'] as List<dynamic>? ?? const [])
-            .toList(growable: false),
-        reminderMinutes: (json['reminder_minutes'] as List<dynamic>? ?? const [])
-            .map((e) => intOrNull(e))
-            .whereType<int>()
-            .toList(growable: false),
-        taskId: stringOrNull(json['task']),
-        taskTitle: stringOrNull(json['task_title']),
-        habitId: stringOrNull(json['habit']),
-        habitTitle: stringOrNull(json['habit_title']),
-        durationMinutes: parseApiDurationMinutes(json['duration']),
-        createdAt: parseApiDateTime(json['created_at']),
-        updatedAt: parseApiDateTime(json['updated_at']),
-      );
+  factory CalendarEvent.fromJson(Map<String, dynamic> json) {
+    final start = parseApiDateTime(json['start']);
+    final end = parseApiDateTime(json['end']);
+    // DTO shape has no duration field (it is a property); derive it.
+    final durationMinutes = parseApiDurationMinutes(json['duration']) ??
+        (start != null && end != null ? end.difference(start).inMinutes : null);
+    return CalendarEvent(
+      id: (json['id'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      description: (json['description'] ?? '').toString(),
+      eventType: CalendarEventType.fromWire(json['event_type']?.toString()),
+      start: start,
+      end: end,
+      timezone: stringOrNull(json['timezone']) ?? 'UTC',
+      allDay: boolOr(json['all_day']),
+      location: (json['location'] ?? '').toString(),
+      contactIds: stringIdList(json['contacts'] ?? json['contact_ids']),
+      status: CalendarEventStatus.fromWire(json['status']?.toString()),
+      recurrenceRule: stringOrNull(json['recurrence_rule']),
+      recurrenceExceptions: (json['recurrence_exceptions'] as List<dynamic>? ?? const [])
+          .toList(growable: false),
+      reminderMinutes: (json['reminder_minutes'] as List<dynamic>? ?? const [])
+          .map((e) => intOrNull(e))
+          .whereType<int>()
+          .toList(growable: false),
+      taskId: stringOrNull(json['task']) ?? stringOrNull(json['task_id']),
+      taskTitle: stringOrNull(json['task_title']),
+      habitId: stringOrNull(json['habit']) ?? stringOrNull(json['habit_id']),
+      habitTitle: stringOrNull(json['habit_title']),
+      durationMinutes: durationMinutes,
+      createdAt: parseApiDateTime(json['created_at']),
+      updatedAt: parseApiDateTime(json['updated_at']),
+    );
+  }
 }
 
 /// Writable fields accepted by CalendarEventCreateSerializer.

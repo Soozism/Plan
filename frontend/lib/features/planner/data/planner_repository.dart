@@ -62,7 +62,7 @@ class TaskQuery {
         if (projectId != null) 'project_id': projectId,
         if (ordering != null && ordering!.isNotEmpty) 'ordering': ordering,
         'page': page,
-        'page_size': pageSize,
+        'page_size': clampPageSize(pageSize),
       };
 }
 

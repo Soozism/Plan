@@ -69,10 +69,7 @@ enum ContactEventSource {
       ContactEventSource.values.firstWhere((e) => e.wire == value, orElse: () => ContactEventSource.assumed);
 }
 
-List<String> _stringList(dynamic value) {
-  if (value is! List) return const [];
-  return value.map((e) => e.toString()).toList(growable: false);
-}
+List<String> _stringList(dynamic value) => stringIdList(value);
 
 /// Calendar dates arrive as `YYYY-MM-DD`; timestamps are accepted too.
 DateTime? _parseDate(dynamic value) {
@@ -87,8 +84,11 @@ DateTime? _parseDate(dynamic value) {
   return parseApiDateTime(value);
 }
 
-/// Contact. Mirrors `ContactSerializer`; tolerant of omitted server-managed
-/// fields on create/update responses.
+/// Contact. Mirrors `ContactSerializer` (detail) and tolerates the raw
+/// `ContactDTO` list shape (`owner_id`, `group_ids`, and `tag_ids` /
+/// `category_id` when present, instead of `owner` / `tags` /
+/// `category`). Note the current backend DTO carries no tags/category,
+/// so list rows have empty [tags] until it does.
 class Contact {
   const Contact({
     required this.id,
@@ -107,6 +107,7 @@ class Contact {
     this.isFavorite = false,
     this.isArchived = false,
     this.tags = const [],
+    this.groupIds = const [],
     this.category,
     this.archivedAt,
     this.createdAt,
@@ -129,6 +130,7 @@ class Contact {
   final bool isFavorite;
   final bool isArchived;
   final List<String> tags;
+  final List<String> groupIds;
   final String? category;
   final DateTime? archivedAt;
   final DateTime? createdAt;
@@ -142,7 +144,7 @@ class Contact {
 
   factory Contact.fromJson(Map<String, dynamic> json) {
     final archivedAt = parseApiDateTime(json['archived_at']);
-    final rawCategory = json['category'];
+    final rawCategory = json['category'] ?? json['category_id'];
     return Contact(
       id: (json['id'] ?? '').toString(),
       ownerId: stringOrNull(json['owner']) ?? stringOrNull(json['owner_id']) ?? '',
@@ -159,7 +161,8 @@ class Contact {
       notes: (json['notes'] ?? '').toString(),
       isFavorite: boolOr(json['is_favorite']),
       isArchived: json['is_archived'] is bool ? json['is_archived'] as bool : archivedAt != null,
-      tags: _stringList(json['tags']),
+      tags: _stringList(json['tags'] ?? json['tag_ids']),
+      groupIds: _stringList(json['group_ids'] ?? json['groups']),
       category: rawCategory is Map
           ? (stringOrNull(rawCategory['name']) ?? stringOrNull(rawCategory['id']))
           : stringOrNull(rawCategory),

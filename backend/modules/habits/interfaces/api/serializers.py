@@ -130,6 +130,27 @@ class HabitSummaryListSerializer(serializers.Serializer):
     completion_rate = serializers.DecimalField(max_digits=5, decimal_places=2)
 
 
+class HabitsSummarySerializer(serializers.Serializer):
+    """Aggregate summary across all of the owner's habits (summary action)."""
+
+    owner_id = serializers.UUIDField(read_only=True)
+    date = serializers.DateField()
+    total_habits = serializers.IntegerField()
+    active_habits = serializers.IntegerField()
+    paused_habits = serializers.IntegerField()
+    completed_habits = serializers.IntegerField()
+    archived_habits = serializers.IntegerField()
+    due_today = serializers.IntegerField()
+    completed_today = serializers.IntegerField()
+    skipped_today = serializers.IntegerField()
+    today_completion_rate = serializers.DecimalField(max_digits=5, decimal_places=2)
+    total_completions = serializers.IntegerField()
+    total_scheduled = serializers.IntegerField()
+    completion_rate = serializers.DecimalField(max_digits=5, decimal_places=2)
+    max_current_streak = serializers.IntegerField()
+    longest_streak = serializers.IntegerField()
+
+
 class HabitStatisticsSerializer(serializers.Serializer):
     total_completions = serializers.IntegerField()
     total_scheduled = serializers.IntegerField()

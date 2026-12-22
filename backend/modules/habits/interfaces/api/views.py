@@ -214,20 +214,34 @@ class HabitViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"])
     def due_today(self, request):
         date_param = request.query_params.get("date")
-        query = GetDueHabitsQuery(
-            owner_id=request.user.id,
-            date=date_param,
-        )
+        try:
+            query = GetDueHabitsQuery(
+                owner_id=request.user.id,
+                date=date_param,
+            )
+        except ValueError:
+            return Response(
+                {"error": "date must be YYYY-MM-DD"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         summary = self.service.get_due_habits(query)
         serializer = HabitSummaryListSerializer(summary)
         return Response(serializer.data)
 
     @action(detail=False, methods=["get"])
     def summary(self, request):
+        # Aggregate across all of the requester's habits (not per-habit);
+        # optional ?date=YYYY-MM-DD selects the due/completed day.
         date_param = request.query_params.get("date")
-        query = GetHabitSummaryQuery(owner_id=request.user.id, date=date_param)
-        summary = self.service.get_habit_summary(query)
-        serializer = HabitSummarySerializer(summary)
+        try:
+            query = GetHabitsSummaryQuery(owner_id=request.user.id, date=date_param)
+        except ValueError:
+            return Response(
+                {"error": "date must be YYYY-MM-DD"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        summary = self.service.get_habits_summary(query)
+        serializer = HabitsSummarySerializer(summary)
         return Response(serializer.data)
 
     @action(detail=False, methods=["get"])

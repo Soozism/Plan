@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_result.dart';
@@ -92,10 +94,12 @@ class AuthController extends Notifier<AuthState> {
     return null;
   }
 
-  /// Keeps the in-memory account identity in sync after a profile edit.
+  /// Keeps the in-memory account identity in sync after a profile edit,
+  /// and refreshes the cached profile restoreSession would otherwise reuse.
   void updateUser(AppUser user) {
     if (state is AuthAuthenticated) {
       state = AuthAuthenticated(user);
+      unawaited(_repo.cacheUser(user));
     }
   }
 
@@ -104,8 +108,11 @@ class AuthController extends Notifier<AuthState> {
     _dropSession(expired: false);
   }
 
-  /// Called by the API interceptor when refresh fails.
+  /// Called by the API interceptor when refresh fails. The interceptor
+  /// already cleared the tokens; the cached profile must go too, or the
+  /// next login/restore could surface the previous user's profile.
   Future<void> onSessionExpired() async {
+    await _repo.clearProfileCache();
     if (state is AuthUnauthenticated) return;
     _dropSession(expired: true);
   }

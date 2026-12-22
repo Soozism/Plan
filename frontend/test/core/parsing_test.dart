@@ -39,6 +39,14 @@ void main() {
       expect(parseApiDurationMinutes('2 00:10:00'), 2890);
     });
 
+    test('parses ISO-8601 durations from raw DTO timedeltas', () {
+      expect(parseApiDurationMinutes('P0DT01H30M00S'), 90);
+      expect(parseApiDurationMinutes('P1DT02H00M00S'), 1560);
+      expect(parseApiDurationMinutes('PT45M'), 45);
+      expect(parseApiDurationMinutes('-P0DT00H45M00S'), -45);
+      expect(parseApiDurationMinutes('P'), isNull);
+    });
+
     test('handles negative and junk values', () {
       expect(parseApiDurationMinutes('-00:45:00'), -45);
       expect(parseApiDurationMinutes('junk'), isNull);
@@ -50,6 +58,22 @@ void main() {
     expect(formatMinutes(125), '2h 05m');
     expect(formatMinutes(45), '45m');
     expect(formatMinutes(-30), '-30m');
+  });
+
+  test('stringIdList accepts id lists and object lists', () {
+    expect(stringIdList(['a', 'b']), ['a', 'b']);
+    expect(
+      stringIdList([
+        {'id': 'a', 'name': 'A'},
+        {'id': 'b'},
+        {'name': 'no id'},
+        null,
+        '',
+      ]),
+      ['a', 'b'],
+    );
+    expect(stringIdList(null), isEmpty);
+    expect(stringIdList('a'), isEmpty);
   });
 
   test('scalar coercion helpers', () {

@@ -37,14 +37,26 @@ class GetHabitCompletionsQuery(Query):
     end_date: Optional[date] = None
 
 
+def _coerce_date(value: Optional[date | str]) -> date:
+    """Accept a date or an ISO ``YYYY-MM-DD`` string (query param).
+
+    Raises ValueError for anything else so the API layer can return 400
+    instead of crashing on a date/str comparison downstream.
+    """
+    if value is None:
+        return date.today()
+    if isinstance(value, str):
+        return date.fromisoformat(value)
+    return value
+
+
 @dataclass
 class GetDueHabitsQuery(Query):
     owner_id: uuid.UUID
     date: Optional[date] = None
 
     def __post_init__(self):
-        if self.date is None:
-            self.date = date.today()
+        self.date = _coerce_date(self.date)
 
 
 @dataclass
@@ -54,11 +66,16 @@ class GetHabitStreaksQuery(Query):
 
 
 @dataclass
-class GetHabitSummaryQuery(Query):
-    habit_id: uuid.UUID
+class GetHabitsSummaryQuery(Query):
+    """Aggregate summary across all of the owner's habits.
+
+    Per sooz's decision (2026-12-22) ``GET /habits/habits/summary/`` is
+    not per-habit: there is no habit_id. ``date`` selects the day the
+    due/completed counts refer to (defaults to today).
+    """
+
     owner_id: uuid.UUID
     date: Optional[date] = None
 
     def __post_init__(self):
-        if self.date is None:
-            self.date = date.today()
+        self.date = _coerce_date(self.date)

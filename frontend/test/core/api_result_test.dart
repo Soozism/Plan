@@ -78,6 +78,55 @@ void main() {
     });
   });
 
+  group('fetchAllPages', () {
+    Paged<int> page(List<int> items, {required bool hasNext, int total = 5}) => Paged<int>(
+          items: items,
+          total: total,
+          page: 1,
+          pageSize: 2,
+          totalPages: 3,
+          hasNext: hasNext,
+          hasPrevious: false,
+        );
+
+    test('combines every page until has_next is false', () async {
+      final requested = <int>[];
+      final result = await fetchAllPages<int>((p) async {
+        requested.add(p);
+        return ApiSuccess(page([p * 2 - 1, p * 2], hasNext: p < 3));
+      });
+      expect(requested, [1, 2, 3]);
+      expect(result.dataOrNull?.items, [1, 2, 3, 4, 5, 6]);
+      expect(result.dataOrNull?.hasNext, isFalse);
+    });
+
+    test('stops at total even if has_next stays true', () async {
+      var calls = 0;
+      final result = await fetchAllPages<int>((p) async {
+        calls++;
+        return ApiSuccess(page([1, 2, 3, 4, 5], hasNext: true));
+      });
+      expect(calls, 1);
+      expect(result.dataOrNull?.items, [1, 2, 3, 4, 5]);
+    });
+
+    test('propagates the first failure', () async {
+      final result = await fetchAllPages<int>((p) async {
+        if (p == 1) return ApiSuccess(page([1, 2], hasNext: true));
+        return const ApiFailure(NetworkError());
+      });
+      expect(result.isFailure, isTrue);
+      expect(result.errorOrNull, isA<NetworkError>());
+    });
+  });
+
+  test('clampPageSize enforces the backend cap', () {
+    expect(clampPageSize(200), maxPageSize);
+    expect(clampPageSize(100), 100);
+    expect(clampPageSize(20), 20);
+    expect(clampPageSize(0), 1);
+  });
+
   test('parseList ignores non-list payloads', () {
     expect(parseList<int>({'detail': 'nope'}, parseId), isEmpty);
     expect(parseList<int>([{'id': 4}], parseId), [4]);

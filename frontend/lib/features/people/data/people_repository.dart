@@ -20,7 +20,7 @@ class ContactQuery {
     this.search,
     this.filter = ContactFilter.all,
     this.page = 1,
-    this.pageSize = 100,
+    this.pageSize = maxPageSize,
   });
 
   final String? search;
@@ -36,7 +36,7 @@ class ContactQuery {
         },
         if (filter == ContactFilter.archived) 'is_archived': 'true',
         'page': page,
-        'page_size': pageSize,
+        'page_size': clampPageSize(pageSize),
       };
 }
 
@@ -92,13 +92,17 @@ class PeopleRepository {
 
   // Contact groups -----------------------------------------------------------
 
-  Future<ApiResult<Paged<ContactGroup>>> listGroups({String? search, int page = 1, int pageSize = 100}) {
+  Future<ApiResult<Paged<ContactGroup>>> listGroups({
+    String? search,
+    int page = 1,
+    int pageSize = maxPageSize,
+  }) {
     return _api.get<Paged<ContactGroup>>(
       ApiPaths.contactGroups,
       query: {
         'search': search,
         'page': page,
-        'page_size': pageSize,
+        'page_size': clampPageSize(pageSize),
       },
       decode: _groupPage,
     );
@@ -129,17 +133,22 @@ class PeopleRepository {
 
   // Interactions -------------------------------------------------------------
 
+  /// Full interaction history for the contact detail view: fetches
+  /// every page (backend caps page_size at [maxPageSize]).
   Future<ApiResult<Paged<Interaction>>> listInteractions({
     required String contactId,
     int page = 1,
-    int pageSize = 100,
+    int pageSize = maxPageSize,
     CancelToken? cancelToken,
   }) {
-    return _api.get<Paged<Interaction>>(
-      ApiPaths.interactions,
-      query: {'contact_id': contactId, 'page': page, 'page_size': pageSize},
-      cancelToken: cancelToken,
-      decode: _interactionPage,
+    return fetchAllPages<Interaction>(
+      (p) => _api.get<Paged<Interaction>>(
+        ApiPaths.interactions,
+        query: {'contact_id': contactId, 'page': p, 'page_size': clampPageSize(pageSize)},
+        cancelToken: cancelToken,
+        decode: _interactionPage,
+      ),
+      startPage: page,
     );
   }
 
@@ -154,15 +163,22 @@ class PeopleRepository {
 
   // Contact events -----------------------------------------------------------
 
+  /// Full event list for the contact detail view; see [listInteractions].
+  /// Previously sent no page_size, so the backend default (20) truncated it.
   Future<ApiResult<Paged<ContactEvent>>> listContactEvents({
     required String contactId,
+    int page = 1,
+    int pageSize = maxPageSize,
     CancelToken? cancelToken,
   }) {
-    return _api.get<Paged<ContactEvent>>(
-      ApiPaths.contactEvents,
-      query: {'contact_id': contactId},
-      cancelToken: cancelToken,
-      decode: _eventPage,
+    return fetchAllPages<ContactEvent>(
+      (p) => _api.get<Paged<ContactEvent>>(
+        ApiPaths.contactEvents,
+        query: {'contact_id': contactId, 'page': p, 'page_size': clampPageSize(pageSize)},
+        cancelToken: cancelToken,
+        decode: _eventPage,
+      ),
+      startPage: page,
     );
   }
 
@@ -174,15 +190,22 @@ class PeopleRepository {
 
   // Availability rules -------------------------------------------------------
 
+  /// Full availability-rule list for the contact detail view; see
+  /// [listInteractions].
   Future<ApiResult<Paged<AvailabilityRule>>> listAvailabilityRules({
     required String contactId,
+    int page = 1,
+    int pageSize = maxPageSize,
     CancelToken? cancelToken,
   }) {
-    return _api.get<Paged<AvailabilityRule>>(
-      ApiPaths.availabilityRules,
-      query: {'contact_id': contactId},
-      cancelToken: cancelToken,
-      decode: _rulePage,
+    return fetchAllPages<AvailabilityRule>(
+      (p) => _api.get<Paged<AvailabilityRule>>(
+        ApiPaths.availabilityRules,
+        query: {'contact_id': contactId, 'page': p, 'page_size': clampPageSize(pageSize)},
+        cancelToken: cancelToken,
+        decode: _rulePage,
+      ),
+      startPage: page,
     );
   }
 

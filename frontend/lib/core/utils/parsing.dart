@@ -23,12 +23,32 @@ String formatApiDate(DateTime value) {
   return '${value.year.toString().padLeft(4, '0')}-${two(value.month)}-${two(value.day)}';
 }
 
-/// Parses a DRF DurationField string (`HH:MM:SS[.ffffff]` or `D HH:MM:SS`) into minutes.
+/// Parses a duration into minutes. Accepts numeric minutes (serializer
+/// shape), DRF DurationField strings (`HH:MM:SS[.ffffff]` or
+/// `D HH:MM:SS`), and ISO-8601 durations (`P1DT02H30M00S`) as emitted
+/// when a raw DTO `timedelta` is JSON-encoded.
 int? parseApiDurationMinutes(dynamic value) {
   if (value == null) return null;
   if (value is num) return value.round();
   final raw = value.toString().trim();
   if (raw.isEmpty) return null;
+  final numeric = double.tryParse(raw);
+  if (numeric != null) return numeric.round();
+  final iso = RegExp(
+    r'^(-)?P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$',
+  ).firstMatch(raw);
+  if (iso != null &&
+      (iso.group(2) != null ||
+          iso.group(3) != null ||
+          iso.group(4) != null ||
+          iso.group(5) != null)) {
+    final days = int.tryParse(iso.group(2) ?? '') ?? 0;
+    final hours = int.tryParse(iso.group(3) ?? '') ?? 0;
+    final minutes = int.tryParse(iso.group(4) ?? '') ?? 0;
+    final seconds = double.tryParse(iso.group(5) ?? '') ?? 0;
+    final total = days * 24 * 60 + hours * 60 + minutes + (seconds / 60).round();
+    return iso.group(1) == '-' ? -total : total;
+  }
   var rest = raw;
   var days = 0;
   if (rest.contains(' ')) {
@@ -61,6 +81,18 @@ String? firstOrNull(dynamic value) {
   if (value == null) return null;
   if (value is List) return value.isEmpty ? null : value.first.toString();
   return value.toString();
+}
+
+/// Id list from either wire shape: a list of ids (serializer `tags`,
+/// DTO `tag_ids`) or a list of objects carrying an `id` (`tag_details`).
+List<String> stringIdList(dynamic value) {
+  if (value is! List) return const [];
+  final out = <String>[];
+  for (final e in value) {
+    final id = e is Map ? stringOrNull(e['id']) : stringOrNull(e);
+    if (id != null) out.add(id);
+  }
+  return out.toList(growable: false);
 }
 
 String? stringOrNull(dynamic value) {

@@ -228,7 +228,45 @@ class TaskService(ApplicationService):
                 models.Q(description__icontains=query.search)
             )
 
-        qs = qs.order_by(*query.ordering)
+        # ``priority`` is a string field, so ordering by it directly
+        # sorts alphabetically (high < low < medium < urgent) instead
+        # of by severity.  Map the priority terms onto a rank
+        # annotation following the TaskPriority enum order
+        # (low < medium < high < urgent): ``priority`` is lowest
+        # first, ``-priority`` (the frontend/default term) is most
+        # urgent first.  Terms may arrive repeated (``?ordering=a&
+        # ordering=b``) or comma-separated in a single parameter.
+        ordering = []
+        for term in query.ordering or []:
+            for token in str(term).split(","):
+                token = token.strip()
+                if not token:
+                    continue
+                if token in ("priority", "-priority"):
+                    if "_priority_rank" not in ordering and (
+                        "-_priority_rank" not in ordering
+                    ):
+                        qs = qs.annotate(
+                            _priority_rank=models.Case(
+                                *(
+                                    models.When(
+                                        priority=priority.value,
+                                        then=models.Value(rank),
+                                    )
+                                    for rank, priority in enumerate(TaskPriority)
+                                ),
+                                # Unknown/legacy values rank below low.
+                                default=models.Value(-1),
+                                output_field=models.IntegerField(),
+                            )
+                        )
+                    ordering.append(
+                        "-_priority_rank" if token.startswith("-")
+                        else "_priority_rank"
+                    )
+                else:
+                    ordering.append(token)
+        qs = qs.order_by(*ordering)
 
         items, total = paginate_queryset(qs, query.params)
         return TaskListResponse(

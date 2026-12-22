@@ -292,12 +292,71 @@ class HabitService(ApplicationService):
             completion_rate=completion_rate,
         )
 
-    def get_habit_summary(self, query: GetHabitSummaryQuery) -> HabitSummaryDTO:
-        habit = self.habit_repo.get_by_id(query.habit_id, query.owner_id)
-        if not habit:
-            raise HabitNotFoundError(str(query.habit_id))
+    def get_habits_summary(self, query: GetHabitsSummaryQuery) -> HabitsSummaryDTO:
+        """Aggregate summary across all of the owner's habits.
 
-        return self._habit_to_summary_dto(habit, query.date or date.today())
+        Owner isolation comes from ``habit_repo.for_owner`` (non-deleted
+        habits of this owner only); every count below is derived from
+        that habit set, so another user's habits/records never leak in.
+        An owner with no habits gets an all-zeros summary, not an error.
+        """
+        summary_date = query.date or date.today()
+        habits = list(self.habit_repo.for_owner(query.owner_id))
+        habit_ids = [h.id for h in habits]
+
+        status_counts = {status.value: 0 for status in HabitStatus}
+        for habit in habits:
+            if habit.status in status_counts:
+                status_counts[habit.status] += 1
+
+        due_habits = [h for h in habits if h.is_due_today(summary_date)]
+        due_ids = [h.id for h in due_habits]
+
+        records = self.completion_repo.model.objects.filter(
+            owner_id=query.owner_id,
+            habit_id__in=habit_ids,
+        )
+        total_completions = records.filter(
+            status=CompletionStatus.COMPLETED.value,
+        ).count()
+        completed_today = records.filter(
+            habit_id__in=due_ids,
+            completion_date=summary_date,
+            status=CompletionStatus.COMPLETED.value,
+        ).count()
+        skipped_today = records.filter(
+            habit_id__in=due_ids,
+            completion_date=summary_date,
+            status=CompletionStatus.SKIPPED.value,
+        ).count()
+
+        total_scheduled = sum(self._scheduled_days(h) for h in habits)
+
+        max_current_streak = 0
+        longest_streak = 0
+        for habit in habits:
+            streak_info = self.completion_repo.get_streak_info(habit.id, query.owner_id)
+            max_current_streak = max(max_current_streak, streak_info.get("current_streak", 0))
+            longest_streak = max(longest_streak, streak_info.get("longest_streak", 0))
+
+        return HabitsSummaryDTO(
+            owner_id=query.owner_id,
+            date=summary_date,
+            total_habits=len(habits),
+            active_habits=status_counts[HabitStatus.ACTIVE.value],
+            paused_habits=status_counts[HabitStatus.PAUSED.value],
+            completed_habits=status_counts[HabitStatus.COMPLETED.value],
+            archived_habits=status_counts[HabitStatus.ARCHIVED.value],
+            due_today=len(due_habits),
+            completed_today=completed_today,
+            skipped_today=skipped_today,
+            today_completion_rate=self._percentage(completed_today, len(due_habits)),
+            total_completions=total_completions,
+            total_scheduled=total_scheduled,
+            completion_rate=self._percentage(total_completions, total_scheduled),
+            max_current_streak=max_current_streak,
+            longest_streak=longest_streak,
+        )
 
     def get_habit_statistics(self, query: GetHabitStatisticsQuery) -> HabitStatisticsDTO:
         habit = self.habit_repo.get_by_id(query.habit_id, query.owner_id)
@@ -313,27 +372,8 @@ class HabitService(ApplicationService):
             status=CompletionStatus.COMPLETED.value,
         ).count()
 
-        # Calculate scheduled days since start
-        today = date.today()
-        total_days = (today - habit.start_date).days + 1
-        if habit.end_date and habit.end_date < today:
-            total_days = (habit.end_date - habit.start_date).days + 1
-
-        # Adjust for schedule
-        if habit.schedule_type == HabitScheduleType.WEEKLY.value:
-            weekdays = habit.weekdays or []
-            total_scheduled = sum(1 for i in range(total_days)
-                                if (habit.start_date + timedelta(days=i)).weekday() in weekdays)
-        elif habit.schedule_type == HabitScheduleType.MONTHLY.value:
-            month_days = habit.month_days or []
-            total_scheduled = sum(1 for i in range(total_days)
-                                if (habit.start_date + timedelta(days=i)).day in month_days)
-        else:
-            total_scheduled = total_days
-
-        completion_rate = Decimal("0")
-        if total_scheduled > 0:
-            completion_rate = (Decimal(str(completions)) / Decimal(str(total_scheduled)) * Decimal("100")).quantize(Decimal("0.01"))
+        total_scheduled = self._scheduled_days(habit)
+        completion_rate = self._percentage(completions, total_scheduled)
 
         # Get first and last completed dates
         completed_records = self.completion_repo.model.objects.filter(
@@ -393,6 +433,37 @@ class HabitService(ApplicationService):
         self._update_habit_statistics(habit)
         return self.get_habit_statistics(GetHabitStatisticsQuery(habit_id=habit.id, owner_id=habit.owner_id))
 
+    @staticmethod
+    def _percentage(part: int, whole: int) -> Decimal:
+        if whole <= 0:
+            return Decimal("0")
+        return (Decimal(str(part)) / Decimal(str(whole)) * Decimal("100")).quantize(Decimal("0.01"))
+
+    @staticmethod
+    def _scheduled_days(habit, until: Optional[date] = None) -> int:
+        """Scheduled days from the habit's start to ``until`` (today).
+
+        Same calculation per-habit statistics always used, extracted so
+        the aggregate summary sums exactly the per-habit values. A habit
+        starting in the future has 0 scheduled days (previously the raw
+        day count could go negative for daily habits).
+        """
+        until = until or date.today()
+        end = habit.end_date if habit.end_date and habit.end_date < until else until
+        total_days = (end - habit.start_date).days + 1
+        if total_days <= 0:
+            return 0
+
+        if habit.schedule_type == HabitScheduleType.WEEKLY.value:
+            weekdays = habit.weekdays or []
+            return sum(1 for i in range(total_days)
+                       if (habit.start_date + timedelta(days=i)).weekday() in weekdays)
+        if habit.schedule_type == HabitScheduleType.MONTHLY.value:
+            month_days = habit.month_days or []
+            return sum(1 for i in range(total_days)
+                       if (habit.start_date + timedelta(days=i)).day in month_days)
+        return total_days
+
     def _validate_schedule(self, command: CreateHabitCommand) -> None:
         if command.schedule_type == HabitScheduleType.WEEKLY and not command.weekdays:
             raise HabitScheduleError("Weekly habits must have at least one weekday")
@@ -408,27 +479,8 @@ class HabitService(ApplicationService):
             status=CompletionStatus.COMPLETED.value,
         ).count()
 
-        # Calculate scheduled days since start
-        today = date.today()
-        total_days = (today - habit.start_date).days + 1
-        if habit.end_date and habit.end_date < today:
-            total_days = (habit.end_date - habit.start_date).days + 1
-
-        # Adjust for schedule
-        if habit.schedule_type == HabitScheduleType.WEEKLY.value:
-            weekdays = habit.weekdays or []
-            total_scheduled = sum(1 for i in range(total_days)
-                                if (habit.start_date + timedelta(days=i)).weekday() in weekdays)
-        elif habit.schedule_type == HabitScheduleType.MONTHLY.value:
-            month_days = habit.month_days or []
-            total_scheduled = sum(1 for i in range(total_days)
-                                if (habit.start_date + timedelta(days=i)).day in month_days)
-        else:
-            total_scheduled = total_days
-
-        completion_rate = Decimal("0")
-        if total_scheduled > 0:
-            completion_rate = (Decimal(str(completions)) / Decimal(str(total_scheduled)) * Decimal("100")).quantize(Decimal("0.01"))
+        total_scheduled = self._scheduled_days(habit)
+        completion_rate = self._percentage(completions, total_scheduled)
 
         habit.total_completions = completions
         habit.total_scheduled = total_scheduled

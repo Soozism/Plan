@@ -945,3 +945,61 @@ class TestFinanceRetrieveApiRegression:
         assert response.data["account_id"] == str(account.id)
         assert response.data["account_name"] == "Checking"
         assert response.data["is_balanced"] is True
+
+
+@pytest.mark.django_db
+class TestFinanceCategoryParentChildrenApi:
+    """Regression: category ``parent`` was always null/missing and
+    populated ``children`` crashed serialization.
+
+    List/create/update serialize CategoryDTOs (``parent_id``, nested
+    DTO children); retrieve serializes the model instance (``parent``
+    FK, ``children`` related manager).  Both shapes must render the
+    same ``parent``/``children`` wire fields.
+    """
+
+    def _client(self, user):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client
+
+    def _category(self, user, name, parent=None, **kwargs):
+        return Category.objects.create(
+            owner=user,
+            name=name,
+            category_type=TransactionCategory.EXPENSE.value,
+            parent=parent,
+            **kwargs,
+        )
+
+    def test_category_parent_and_children_list_and_retrieve(self, user):
+        parent = self._category(user, "Food")
+        child = self._category(user, "Groceries", parent=parent)
+        self._category(user, "Hidden", parent=parent, is_active=False)
+        client = self._client(user)
+
+        # List: DTO shape, root categories with nested children.
+        response = client.get("/api/v1/finance/categories/")
+        assert response.status_code == 200, response.content
+        roots = {item["id"]: item for item in response.data["items"]}
+        assert str(parent.id) in roots
+        assert roots[str(parent.id)]["parent"] is None
+        children = roots[str(parent.id)]["children"]
+        assert [c["id"] for c in children] == [str(child.id)]
+        assert children[0]["parent"] == str(parent.id)
+        assert children[0]["children"] == []
+
+        # Retrieve: model shape must render the same fields.
+        response = client.get(f"/api/v1/finance/categories/{parent.id}/")
+        assert response.status_code == 200, response.content
+        assert response.data["parent"] is None
+        assert [c["id"] for c in response.data["children"]] == [str(child.id)]
+        assert response.data["children"][0]["parent"] == str(parent.id)
+
+        response = client.get(f"/api/v1/finance/categories/{child.id}/")
+        assert response.status_code == 200, response.content
+        assert response.data["parent"] == str(parent.id)
+        assert response.data["children"] == []
+

@@ -39,6 +39,37 @@ void main() {
       expect(e.end, isNotNull);
     });
 
+    test('parses the raw CalendarEventDTO list shape', () {
+      final e = CalendarEvent.fromJson({
+        'id': 'ev2',
+        'owner_id': 'u-1',
+        'title': 'DTO event',
+        'description': '',
+        'event_type': 'meeting',
+        'start': '2026-04-01T09:00:00Z',
+        'end': '2026-04-01T10:30:00Z',
+        'timezone': 'UTC',
+        'all_day': false,
+        'location': '',
+        'contact_ids': ['c1', 'c2'],
+        'status': 'confirmed',
+        'recurrence_rule': null,
+        'recurrence_exceptions': [],
+        'reminder_minutes': [15],
+        'task_id': 't1',
+        'habit_id': 'h1',
+        'task_title': 'Prep',
+        'created_at': '2026-03-01T00:00:00Z',
+        'updated_at': '2026-03-02T00:00:00Z',
+      });
+      expect(e.contactIds, ['c1', 'c2']);
+      expect(e.taskId, 't1');
+      expect(e.habitId, 'h1');
+      expect(e.habitTitle, isNull);
+      // No duration key in the DTO shape: derived from start/end.
+      expect(e.durationMinutes, 90);
+    });
+
     test('tolerates nulls and unknown enums', () {
       final e = CalendarEvent.fromJson({
         'id': 5,

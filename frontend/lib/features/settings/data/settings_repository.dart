@@ -7,8 +7,10 @@ import '../../../core/di/providers.dart';
 import '../../auth/domain/app_user.dart';
 import '../domain/user_settings.dart';
 
-/// Profile and settings routes require a pk segment; the backend ignores it
-/// for both (KI-022), so the nil UUID is safe.
+/// Core settings has no singleton route: `GET/PATCH /core/settings/{pk}/`
+/// ignores the pk and always returns the caller's settings, so the nil
+/// UUID is safe there. The profile uses the real `GET/PATCH
+/// /identity/me/` route and needs no pk segment.
 const _nilId = '00000000-0000-0000-0000-000000000000';
 
 final settingsRepositoryProvider = Provider<SettingsRepository>(
@@ -26,7 +28,7 @@ class SettingsRepository {
   final ApiClient _api;
 
   String get _settingsPath => '${ApiPaths.settings}$_nilId/';
-  String get _profilePath => '${ApiPaths.me}$_nilId/';
+  String get _profilePath => ApiPaths.me;
 
   Future<ApiResult<UserSettings>> getSettings() => _api.get<UserSettings>(
         _settingsPath,

@@ -3263,11 +3263,11 @@ abstract class AppLocalizations {
   /// **'Key results added for this goal will appear here.'**
   String get goalsKeyResultsEmptyBody;
 
-  /// No description provided for @goalsCreateUnavailable.
+  /// No description provided for @goalsKeyResultAdd.
   ///
   /// In en, this message translates to:
-  /// **'Adding key results or milestones is not supported by the server yet. Existing items can still be edited, updated and deleted.'**
-  String get goalsCreateUnavailable;
+  /// **'Add key result'**
+  String get goalsKeyResultAdd;
 
   /// No description provided for @goalsKeyResultEdit.
   ///
@@ -3310,6 +3310,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Weight'**
   String get goalsKeyResultWeightLabel;
+
+  /// No description provided for @goalsKeyResultCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Key result created'**
+  String get goalsKeyResultCreated;
 
   /// No description provided for @goalsKeyResultSaved.
   ///
@@ -3383,6 +3389,12 @@ abstract class AppLocalizations {
   /// **'Milestones added for this goal will appear here.'**
   String get goalsMilestonesEmptyBody;
 
+  /// No description provided for @goalsMilestoneAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add milestone'**
+  String get goalsMilestoneAdd;
+
   /// No description provided for @goalsMilestoneEdit.
   ///
   /// In en, this message translates to:
@@ -3406,6 +3418,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Due date'**
   String get goalsMilestoneDueLabel;
+
+  /// No description provided for @goalsMilestoneCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Milestone created'**
+  String get goalsMilestoneCreated;
 
   /// No description provided for @goalsMilestoneSaved.
   ///

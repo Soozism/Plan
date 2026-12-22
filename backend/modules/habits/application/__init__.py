@@ -24,7 +24,7 @@ __all__ = [
     "GetHabitCompletionsQuery",
     "GetDueHabitsQuery",
     "GetHabitStreaksQuery",
-    "GetHabitSummaryQuery",
+    "GetHabitsSummaryQuery",
     # DTOs
     "HabitScheduleDTO",
     "HabitGoalDTO",
@@ -36,6 +36,7 @@ __all__ = [
     "HabitSummaryDTO",
     "HabitSummaryListResponse",
     "HabitStreakDTO",
+    "HabitsSummaryDTO",
     # Services
     "HabitService",
     # Enums

@@ -1677,8 +1677,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Key results added for this goal will appear here.';
 
   @override
-  String get goalsCreateUnavailable =>
-      'Adding key results or milestones is not supported by the server yet. Existing items can still be edited, updated and deleted.';
+  String get goalsKeyResultAdd => 'Add key result';
 
   @override
   String get goalsKeyResultEdit => 'Edit key result';
@@ -1700,6 +1699,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get goalsKeyResultWeightLabel => 'Weight';
+
+  @override
+  String get goalsKeyResultCreated => 'Key result created';
 
   @override
   String get goalsKeyResultSaved => 'Key result saved';
@@ -1741,6 +1743,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Milestones added for this goal will appear here.';
 
   @override
+  String get goalsMilestoneAdd => 'Add milestone';
+
+  @override
   String get goalsMilestoneEdit => 'Edit milestone';
 
   @override
@@ -1751,6 +1756,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get goalsMilestoneDueLabel => 'Due date';
+
+  @override
+  String get goalsMilestoneCreated => 'Milestone created';
 
   @override
   String get goalsMilestoneSaved => 'Milestone saved';

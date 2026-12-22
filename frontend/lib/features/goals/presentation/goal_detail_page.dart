@@ -264,6 +264,13 @@ class _KeyResultsPanel extends StatelessWidget {
     final c = context.colors;
     return AppPanel(
       title: l10n.goalsKeyResultsTitle,
+      actions: [
+        AppIconButton(
+          icon: Icons.add_rounded,
+          tooltip: l10n.goalsKeyResultAdd,
+          onPressed: () => showGoalsSheet(context, KeyResultForm(goalId: goalId)),
+        ),
+      ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -279,8 +286,6 @@ class _KeyResultsPanel extends StatelessWidget {
               if (i > 0) Divider(height: 1, color: c.divider),
               _KeyResultTile(goalId: goalId, keyResult: keyResults[i]),
             ],
-          const SizedBox(height: Space.md),
-          AppNotice(message: l10n.goalsCreateUnavailable, tone: BadgeTone.warning),
         ],
       ),
     );
@@ -385,6 +390,13 @@ class _MilestonesPanel extends StatelessWidget {
     final c = context.colors;
     return AppPanel(
       title: l10n.goalsMilestonesTitle,
+      actions: [
+        AppIconButton(
+          icon: Icons.add_rounded,
+          tooltip: l10n.goalsMilestoneAdd,
+          onPressed: () => showGoalsSheet(context, MilestoneForm(goalId: goalId)),
+        ),
+      ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
