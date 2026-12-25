@@ -7,6 +7,7 @@ import '../../errors/error_copy.dart';
 import '../tokens.dart';
 import '../typography.dart';
 import 'buttons.dart';
+import 'motif.dart';
 
 /// The one async boundary for data-bound regions: skeleton → data | empty | error.
 /// Every feature uses this instead of raw `AsyncValue.when` so the four states
@@ -20,6 +21,7 @@ class AsyncRegion<T> extends StatelessWidget {
     this.isEmpty,
     this.empty,
     this.onRetry,
+    this.scrollableError = false,
   });
 
   final AsyncValue<T> value;
@@ -29,16 +31,37 @@ class AsyncRegion<T> extends StatelessWidget {
   final Widget? empty;
   final VoidCallback? onRetry;
 
+  /// Wrap the error view in an always-scrollable viewport. Required
+  /// when an ancestor is a [RefreshIndicator] (which only triggers
+  /// from a scrollable descendant); leave off inside shrink-wrapping
+  /// panels, where a scroll view would get unbounded height.
+  final bool scrollableError;
+
   @override
   Widget build(BuildContext context) {
     return value.when(
       skipLoadingOnRefresh: true,
       skipLoadingOnReload: true,
       loading: () => loading ?? const SkeletonBlock(height: 160),
-      error: (error, _) => ErrorStateView(
-        error: error is AppError ? error : const UnknownError(),
-        onRetry: onRetry,
-      ),
+      error: (error, _) {
+        final view = ErrorStateView(
+          error: error is AppError ? error : const UnknownError(),
+          onRetry: onRetry,
+        );
+        if (!scrollableError) return view;
+        return LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight:
+                    constraints.hasBoundedHeight ? constraints.maxHeight : 0,
+              ),
+              child: view,
+            ),
+          ),
+        );
+      },
       data: (data) {
         if (isEmpty?.call(data) == true && empty != null) return empty!;
         return builder(data);
@@ -49,7 +72,8 @@ class AsyncRegion<T> extends StatelessWidget {
 
 /// Neutral placeholder matching the final region's approximate geometry.
 class SkeletonBlock extends StatefulWidget {
-  const SkeletonBlock({super.key, this.height = 16, this.width, this.radius = Radii.sm});
+  const SkeletonBlock(
+      {super.key, this.height = 16, this.width, this.radius = Radii.sm});
 
   final double height;
   final double? width;
@@ -59,7 +83,8 @@ class SkeletonBlock extends StatefulWidget {
   State<SkeletonBlock> createState() => _SkeletonBlockState();
 }
 
-class _SkeletonBlockState extends State<SkeletonBlock> with SingleTickerProviderStateMixin {
+class _SkeletonBlockState extends State<SkeletonBlock>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1200),
@@ -78,11 +103,14 @@ class _SkeletonBlockState extends State<SkeletonBlock> with SingleTickerProvider
     final child = Container(
       width: widget.width,
       height: widget.height,
-      decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.all(widget.radius)),
+      decoration: BoxDecoration(
+          color: c.surfaceSunken,
+          borderRadius: BorderRadius.all(widget.radius)),
     );
     if (reduce) return child;
     return FadeTransition(
-      opacity: Tween<double>(begin: 0.55, end: 1).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut)),
+      opacity: Tween<double>(begin: 0.55, end: 1).animate(
+          CurvedAnimation(parent: _controller, curve: Curves.easeInOut)),
       child: child,
     );
   }
@@ -107,7 +135,8 @@ class SkeletonRows extends StatelessWidget {
               const SizedBox(width: Space.md),
               Expanded(
                 flex: 3,
-                child: SkeletonBlock(height: 12, width: (i.isEven ? 180 : 240).toDouble()),
+                child: SkeletonBlock(
+                    height: 12, width: (i.isEven ? 180 : 240).toDouble()),
               ),
               const Spacer(),
               const SkeletonBlock(height: 12, width: 56),
@@ -141,20 +170,26 @@ class EmptyState extends StatelessWidget {
     final t = context.type;
     return Center(
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: Space.xl, vertical: compact ? Space.xl : Space.xxl),
+        padding: EdgeInsets.symmetric(
+            horizontal: Space.xl, vertical: compact ? Space.xl : Space.xxl),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 380),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (icon != null) ...[
-                Icon(icon, size: 22, color: c.textTertiary),
-                const SizedBox(height: Space.md),
-              ],
-              Text(title, style: t.sectionTitle, textAlign: TextAlign.center),
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  GirihStar(size: compact ? 72 : 96, color: c.accent.withValues(alpha: 0.16), stroke: 1.2),
+                  if (icon != null) Icon(icon, size: 24, color: c.accentText),
+                ],
+              ),
+              const SizedBox(height: Space.md),
+              Text(title, style: t.heading, textAlign: TextAlign.center),
               if (body != null) ...[
                 const SizedBox(height: Space.xs),
-                Text(body!, style: t.bodySecondary, textAlign: TextAlign.center),
+                Text(body!,
+                    style: t.bodySecondary, textAlign: TextAlign.center),
               ],
               if (action != null) ...[
                 const SizedBox(height: Space.lg),
@@ -169,7 +204,8 @@ class EmptyState extends StatelessWidget {
 }
 
 class ErrorStateView extends StatelessWidget {
-  const ErrorStateView({super.key, required this.error, this.onRetry, this.compact = false});
+  const ErrorStateView(
+      {super.key, required this.error, this.onRetry, this.compact = false});
 
   final AppError error;
   final VoidCallback? onRetry;
@@ -183,29 +219,35 @@ class ErrorStateView extends StatelessWidget {
     final message = localizedErrorMessage(l10n, error);
     final code = errorCodeOf(error);
 
-    return Center(
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: Space.xl, vertical: compact ? Space.lg : Space.xxl),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.error_outline_rounded, size: 22, color: c.error),
-              const SizedBox(height: Space.md),
-              Text(message, style: t.body.copyWith(color: c.textPrimary), textAlign: TextAlign.center),
-              const SizedBox(height: Space.xs),
-              Text('Error code: $code', style: t.caption),
-              if (onRetry != null) ...[
-                const SizedBox(height: Space.lg),
-                AppButton(
-                  label: l10n.retry,
-                  variant: AppButtonVariant.secondary,
-                  icon: Icons.refresh_rounded,
-                  onPressed: onRetry,
-                ),
+    return Semantics(
+      liveRegion: true,
+      child: Center(
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+              horizontal: Space.xl, vertical: compact ? Space.lg : Space.xxl),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(width:48,height:48,decoration:BoxDecoration(color:c.errorSubtle,borderRadius:Radii.allMd),child:Icon(Icons.error_outline_rounded, size: 24, color: c.error)),
+                const SizedBox(height: Space.md),
+                Text(message,
+                    style: t.body.copyWith(color: c.textPrimary),
+                    textAlign: TextAlign.center),
+                const SizedBox(height: Space.xs),
+                Text(l10n.errorCodeLabel(code), style: t.caption),
+                if (onRetry != null) ...[
+                  const SizedBox(height: Space.lg),
+                  AppButton(
+                    label: l10n.retry,
+                    variant: AppButtonVariant.secondary,
+                    icon: Icons.refresh_rounded,
+                    onPressed: onRetry,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -216,7 +258,8 @@ class ErrorStateView extends StatelessWidget {
 /// Full-region inline notice for "backend capability not implemented yet".
 /// Never fakes data; states what is missing.
 class BackendDependencyNotice extends StatelessWidget {
-  const BackendDependencyNotice({super.key, required this.capability, this.detail});
+  const BackendDependencyNotice(
+      {super.key, required this.capability, this.detail});
 
   final String capability;
   final String? detail;
@@ -244,7 +287,8 @@ class BackendDependencyNotice extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.hourglass_empty_rounded, size: 18, color: c.warning),
+                    Icon(Icons.hourglass_empty_rounded,
+                        size: 18, color: c.warning),
                     const SizedBox(width: Space.sm),
                     Expanded(
                       child: Column(
@@ -253,8 +297,10 @@ class BackendDependencyNotice extends StatelessWidget {
                           Text(l10n.errorBackendUnavailable, style: t.heading),
                           const SizedBox(height: Space.xs),
                           Text(
-                            detail ?? 'Backend capability “$capability” is required before this screen can load real data.',
-                            style: t.bodySecondary.copyWith(color: c.textPrimary),
+                            detail ??
+                                'Backend capability “$capability” is required before this screen can load real data.',
+                            style:
+                                t.bodySecondary.copyWith(color: c.textPrimary),
                           ),
                         ],
                       ),

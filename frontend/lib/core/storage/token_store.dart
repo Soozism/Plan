@@ -1,13 +1,19 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Holds credentials for the API client.
 ///
-/// - The access token lives in memory only, on every platform.
-/// - Native: the refresh token is kept in the platform keystore/keychain.
-/// - Web: no JS-reachable persistence. A page reload requires login until the
-///   backend offers an HttpOnly refresh cookie (KI-010 / BR-13). This is a
-///   deliberate trade-off, not an oversight.
+/// - The access token lives in memory only, on every platform; it is
+///   re-minted from the refresh token at bootstrap.
+/// - The refresh token is persisted on every platform, including web,
+///   so a page reload restores the session instead of logging the user
+///   out. Native uses the platform keystore/keychain. Web uses
+///   `flutter_secure_storage`'s encrypted local storage
+///   (`useSessionStorage: false` — session storage would be dropped
+///   when the tab closes and must not be used here). The stored value
+///   is encrypted with a non-extractable WebCrypto key kept in
+///   IndexedDB, so it is not readable as plaintext from localStorage,
+///   though like any JS-reachable storage it is not a substitute for
+///   an HttpOnly cookie if the backend ever offers one.
 abstract interface class TokenStore {
   String? get accessToken;
   Future<String?> readRefreshToken();
@@ -17,29 +23,30 @@ abstract interface class TokenStore {
 }
 
 class SecureTokenStore implements TokenStore {
-  SecureTokenStore({FlutterSecureStorage? storage, bool? web})
-      : _web = web ?? kIsWeb,
-        _storage = storage ?? const FlutterSecureStorage();
+  SecureTokenStore({FlutterSecureStorage? storage})
+      : _storage = storage ??
+            const FlutterSecureStorage(
+              webOptions: WebOptions(useSessionStorage: false),
+            );
 
   static const _kRefresh = 'personal_os.refresh_token';
 
   final FlutterSecureStorage _storage;
-  final bool _web;
   String? _access;
 
   @override
   String? get accessToken => _access;
 
   @override
-  Future<String?> readRefreshToken() async {
-    if (_web) return null;
-    return _storage.read(key: _kRefresh);
-  }
+  Future<String?> readRefreshToken() => _storage.read(key: _kRefresh);
 
   @override
   Future<void> writeTokens({required String access, String? refresh}) async {
     _access = access;
-    if (!_web && refresh != null) {
+    // A null refresh means "backend did not rotate"; keep the stored
+    // one. Callers establishing a brand-new session (login) clear the
+    // store first so a previous account's token can never survive.
+    if (refresh != null) {
       await _storage.write(key: _kRefresh, value: refresh);
     }
   }
@@ -52,7 +59,7 @@ class SecureTokenStore implements TokenStore {
   @override
   Future<void> clear() async {
     _access = null;
-    if (!_web) await _storage.delete(key: _kRefresh);
+    await _storage.delete(key: _kRefresh);
   }
 }
 

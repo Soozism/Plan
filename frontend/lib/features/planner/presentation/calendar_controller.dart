@@ -1,4 +1,4 @@
-﻿import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_result.dart';
 import '../../../core/errors/app_error.dart';
@@ -8,15 +8,22 @@ import '../domain/time_block.dart';
 import 'tasks_controller.dart' show plannerRepositoryProvider;
 
 class CalendarRange {
-  const CalendarRange({required this.start, required this.end});
+  const CalendarRange({required this.start, required this.end, this.areaId});
   final DateTime start;
   final DateTime end;
+  final String? areaId;
+
+  CalendarRange withArea(String? areaId) =>
+      CalendarRange(start: start, end: end, areaId: areaId);
 
   @override
   bool operator ==(Object other) =>
-      other is CalendarRange && start == other.start && end == other.end;
+      other is CalendarRange &&
+      start == other.start &&
+      end == other.end &&
+      areaId == other.areaId;
   @override
-  int get hashCode => Object.hash(start, end);
+  int get hashCode => Object.hash(start, end, areaId);
 }
 
 class CalendarData {
@@ -29,19 +36,23 @@ final calendarDataProvider = FutureProvider.autoDispose
     .family<CalendarData, CalendarRange>((ref, range) async {
   ref.watch(sessionEpochProvider);
   final repo = ref.watch(plannerRepositoryProvider);
-  final eventsRes = await repo.listCalendarEvents(start: range.start, end: range.end);
+  final eventsRes = await repo.listCalendarEvents(
+      start: range.start, end: range.end, areaId: range.areaId);
   final blocksRes = await repo.listTimeBlocks();
   if (eventsRes is ApiFailure<List<CalendarEvent>>) throw eventsRes.error;
   if (blocksRes is ApiFailure<List<TimeBlock>>) throw blocksRes.error;
-  final events = (eventsRes as ApiSuccess<List<CalendarEvent>>).data;
+  // Copy before sorting: repository lists may be unmodifiable.
+  final events = [...(eventsRes as ApiSuccess<List<CalendarEvent>>).data];
   final blocks = (blocksRes as ApiSuccess<List<TimeBlock>>).data.where((b) {
     final s = b.start;
     final e = b.end;
     if (s == null || e == null) return false;
     return s.isBefore(range.end) && e.isAfter(range.start);
   }).toList(growable: false)
-    ..sort((a, b) => (a.start ?? DateTime(0)).compareTo(b.start ?? DateTime(0)));
-  events.sort((a, b) => (a.start ?? DateTime(0)).compareTo(b.start ?? DateTime(0)));
+    ..sort(
+        (a, b) => (a.start ?? DateTime(0)).compareTo(b.start ?? DateTime(0)));
+  events.sort(
+      (a, b) => (a.start ?? DateTime(0)).compareTo(b.start ?? DateTime(0)));
   return CalendarData(events: events, timeBlocks: blocks);
 });
 

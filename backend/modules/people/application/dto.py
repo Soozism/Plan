@@ -29,6 +29,15 @@ class ContactDTO(BaseDTO):
     is_favorite: bool = False
     is_archived: bool = False
     group_ids: List[uuid.UUID] = Field(default_factory=list)
+    # Tag/category ids so list responses populate the frontend's
+    # ``tag_ids`` / ``category_id`` (it also reads ``category``).
+    tag_ids: List[uuid.UUID] = Field(default_factory=list)
+    category_id: Optional[uuid.UUID] = None
+    category: Optional[uuid.UUID] = None
+    area_id: Optional[uuid.UUID] = None
+    area_name: Optional[str] = None
+    area_color: Optional[str] = None
+    rollup: dict = Field(default_factory=dict)
     archived_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime

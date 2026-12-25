@@ -44,13 +44,15 @@ class AppTypeScale extends ThemeExtension<AppTypeScale> {
     required bool persian,
   }) {
     final family = persian ? AppFonts.persian : AppFonts.latin;
-    final height = persian ? 1.08 : 1.0;
+    final height = persian ? 1.12 : 1.0;
 
     TextStyle s(double size, double lineHeight, FontWeight weight,
-            {Color? color, double letterSpacing = 0, List<FontFeature>? features}) =>
+            {Color? color,
+            double letterSpacing = 0,
+            List<FontFeature>? features}) =>
         TextStyle(
           fontFamily: family,
-          fontFamilyFallback: const [AppFonts.latin],
+          fontFamilyFallback: persian ? const [AppFonts.latin] : const [AppFonts.persian],
           fontSize: size,
           height: (lineHeight / size) * height,
           fontWeight: weight,
@@ -59,17 +61,27 @@ class AppTypeScale extends ThemeExtension<AppTypeScale> {
           fontFeatures: features,
         );
 
+    // Daftar-e Shab scale: display 40 · h1 28 · h2 20 · h3 16 ·
+    // body 15fa/14.5en · ui 14fa/13.5en · caption 12 · overline 12.
+    // Letter-spacing is always 0 for Persian (tracking breaks joining).
+    final ls = persian ? 0.0 : -0.02;
     return AppTypeScale(
-      display: s(32, 38, FontWeight.w600, letterSpacing: -0.64),
-      pageTitle: s(22, 28, FontWeight.w600, letterSpacing: -0.22),
-      sectionTitle: s(15, 22, FontWeight.w600),
-      heading: s(14, 20, FontWeight.w600),
-      body: s(14, 21, FontWeight.w400),
-      bodySecondary: s(13, 19, FontWeight.w400, color: secondary),
-      caption: s(12, 16, FontWeight.w400, color: tertiary),
-      label: s(12, 16, FontWeight.w500, color: secondary, letterSpacing: 0.12),
-      numericLarge: s(28, 34, FontWeight.w600, features: _tabular, letterSpacing: -0.28),
-      numeric: s(14, 20, FontWeight.w500, features: _tabular),
+      display: s(40, persian ? 46 : 46, FontWeight.w700,
+          letterSpacing: persian ? 0 : -0.8),
+      pageTitle: s(28, persian ? 34 : 34, FontWeight.w700,
+          letterSpacing: ls * 28),
+      sectionTitle: s(20, persian ? 27 : 26, FontWeight.w700),
+      heading: s(16, persian ? 23 : 22, FontWeight.w600),
+      body: s(persian ? 15 : 14.5, persian ? 23 : 22, FontWeight.w400),
+      bodySecondary:
+          s(persian ? 14 : 13.5, persian ? 20 : 19, FontWeight.w500,
+              color: secondary),
+      caption: s(12, persian ? 16 : 16, FontWeight.w500, color: tertiary),
+      label: s(12, persian ? 16 : 14, FontWeight.w700,
+          color: tertiary, letterSpacing: persian ? 0 : 0.96),
+      numericLarge: s(34, 40, FontWeight.w700,
+          features: _tabular, letterSpacing: persian ? 0 : -0.68),
+      numeric: s(14, 20, FontWeight.w600, features: _tabular),
       mono: TextStyle(
         fontFamily: AppFonts.mono,
         fontFamilyFallback: const [AppFonts.latin],

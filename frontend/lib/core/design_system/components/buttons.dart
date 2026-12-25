@@ -38,11 +38,13 @@ class AppButton extends StatelessWidget {
     final c = context.colors;
     final t = context.type;
 
+    // Dark accent/error are light tints: white text fails WCAG AA.
+    final onFilled = c.onAccent;
     final fg = switch (variant) {
-      AppButtonVariant.primary => Colors.white,
+      AppButtonVariant.primary => onFilled,
       AppButtonVariant.secondary => c.textPrimary,
       AppButtonVariant.ghost => c.textPrimary,
-      AppButtonVariant.danger => Colors.white,
+      AppButtonVariant.danger => onFilled,
       AppButtonVariant.link => c.accentText,
     };
     final bg = switch (variant) {
@@ -54,45 +56,58 @@ class AppButton extends StatelessWidget {
     };
 
     final style = ButtonStyle(
-      minimumSize: WidgetStatePropertyAll(Size(0, variant == AppButtonVariant.link ? 24 : Space.controlHeight)),
-      fixedSize: expand ? const WidgetStatePropertyAll(Size.fromHeight(Space.controlHeight)) : null,
+      minimumSize: WidgetStatePropertyAll(Size(0, Space.controlHeight)),
+      fixedSize: expand
+          ? const WidgetStatePropertyAll(Size.fromHeight(Space.controlHeight))
+          : null,
       padding: WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: variant == AppButtonVariant.link ? 0 : 14),
+        EdgeInsets.symmetric(
+            horizontal: variant == AppButtonVariant.link ? 0 : 14),
       ),
       tapTargetSize: MaterialTapTargetSize.padded,
       visualDensity: VisualDensity.standard,
-      shape: const WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: Radii.allMd)),
+      shape: const WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: Radii.allSm)),
       backgroundColor: WidgetStateProperty.resolveWith((states) {
         if (!_enabled) {
-          return variant == AppButtonVariant.primary || variant == AppButtonVariant.danger
+          return variant == AppButtonVariant.primary ||
+                  variant == AppButtonVariant.danger
               ? bg.withValues(alpha: 0.4)
               : Colors.transparent;
         }
         if (states.contains(WidgetState.pressed)) {
           return variant == AppButtonVariant.primary
               ? c.accentHover
-              : variant == AppButtonVariant.secondary || variant == AppButtonVariant.ghost
-                  ? c.surfaceSunken
+              : variant == AppButtonVariant.secondary ||
+                      variant == AppButtonVariant.ghost
+                  ? c.surfaceHover
                   : bg;
         }
-        if (states.contains(WidgetState.hovered) || states.contains(WidgetState.focused)) {
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused)) {
           return variant == AppButtonVariant.primary
               ? c.accentHover
-              : variant == AppButtonVariant.secondary || variant == AppButtonVariant.ghost
-                  ? c.surfaceSunken
+              : variant == AppButtonVariant.secondary ||
+                      variant == AppButtonVariant.ghost
+                  ? c.surfaceHover
                   : bg;
         }
         return bg;
       }),
       foregroundColor: WidgetStatePropertyAll(_enabled ? fg : c.textTertiary),
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-      side: WidgetStatePropertyAll(
-        variant == AppButtonVariant.secondary
+      side: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.focused)) {
+          return BorderSide(color: c.focusRing, width: 2);
+        }
+        return variant == AppButtonVariant.secondary
             ? BorderSide(color: _enabled ? c.borderStrong : c.border)
-            : BorderSide.none,
-      ),
+            : BorderSide.none;
+      }),
       textStyle: WidgetStatePropertyAll(
-        variant == AppButtonVariant.link ? t.body.copyWith(fontWeight: FontWeight.w500) : t.body.copyWith(fontWeight: FontWeight.w500),
+        variant == AppButtonVariant.link
+            ? t.bodySecondary.copyWith(fontWeight: FontWeight.w600, color: _enabled ? fg : c.textTertiary)
+            : t.bodySecondary.copyWith(fontWeight: FontWeight.w600, color: _enabled ? fg : c.textTertiary),
       ),
       iconSize: const WidgetStatePropertyAll(16),
       elevation: const WidgetStatePropertyAll(0),
@@ -106,7 +121,8 @@ class AppButton extends StatelessWidget {
           SizedBox(
             width: 14,
             height: 14,
-            child: CircularProgressIndicator(strokeWidth: 1.6, color: foregroundOf(context)),
+            child: CircularProgressIndicator(
+                strokeWidth: 1.6, color: foregroundOf(context)),
           )
         else if (icon != null)
           Icon(icon, size: 16),
@@ -126,12 +142,24 @@ class AppButton extends StatelessWidget {
     );
 
     final button = switch (variant) {
-      AppButtonVariant.primary || AppButtonVariant.danger || AppButtonVariant.link =>
-        FilledButton(style: style, onPressed: _enabled ? onPressed : null, autofocus: autofocus, child: child),
-      AppButtonVariant.secondary =>
-        OutlinedButton(style: style, onPressed: _enabled ? onPressed : null, autofocus: autofocus, child: child),
-      AppButtonVariant.ghost =>
-        TextButton(style: style, onPressed: _enabled ? onPressed : null, autofocus: autofocus, child: child),
+      AppButtonVariant.primary ||
+      AppButtonVariant.danger ||
+      AppButtonVariant.link =>
+        FilledButton(
+            style: style,
+            onPressed: _enabled ? onPressed : null,
+            autofocus: autofocus,
+            child: child),
+      AppButtonVariant.secondary => OutlinedButton(
+          style: style,
+          onPressed: _enabled ? onPressed : null,
+          autofocus: autofocus,
+          child: child),
+      AppButtonVariant.ghost => TextButton(
+          style: style,
+          onPressed: _enabled ? onPressed : null,
+          autofocus: autofocus,
+          child: child),
     };
 
     if (tooltip == null) return button;
@@ -141,7 +169,9 @@ class AppButton extends StatelessWidget {
   Color foregroundOf(BuildContext context) {
     final c = context.colors;
     return switch (variant) {
-      AppButtonVariant.primary || AppButtonVariant.danger => Colors.white,
+      AppButtonVariant.primary ||
+      AppButtonVariant.danger =>
+        c.onAccent,
       AppButtonVariant.secondary || AppButtonVariant.ghost => c.textPrimary,
       AppButtonVariant.link => c.accentText,
     };
@@ -189,17 +219,22 @@ class AppIconButton extends StatelessWidget {
           minimumSize: WidgetStatePropertyAll(Size.square(size)),
           tapTargetSize: MaterialTapTargetSize.padded,
           padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-          shape: const WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: Radii.allMd)),
+          shape: const WidgetStatePropertyAll(
+              RoundedRectangleBorder(borderRadius: Radii.allSm)),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
             if (selected) return c.accentSubtle;
-            if (states.contains(WidgetState.hovered) || states.contains(WidgetState.pressed)) {
-              return c.surfaceSunken;
+            if (states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.pressed)) {
+              return c.surfaceHover;
             }
             return Colors.transparent;
           }),
           foregroundColor: WidgetStatePropertyAll(fg),
           overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-          side: const WidgetStatePropertyAll<BorderSide?>(BorderSide.none),
+          side: WidgetStateProperty.resolveWith<BorderSide?>((states) =>
+              states.contains(WidgetState.focused)
+                  ? BorderSide(color: c.focusRing, width: 2)
+                  : BorderSide.none),
           elevation: const WidgetStatePropertyAll(0),
         ),
       ),

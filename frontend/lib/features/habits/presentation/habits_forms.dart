@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
@@ -10,9 +9,13 @@ import '../../../core/design_system/components/surfaces.dart';
 import '../../../core/design_system/tokens.dart';
 import '../../../core/design_system/typography.dart';
 import '../../../core/errors/error_copy.dart';
+import '../../boards/domain/boards.dart';
 import '../domain/habit.dart';
 import 'habits_controller.dart';
 import 'habits_labels.dart';
+import '../../../core/utils/jalali.dart';
+import '../../../core/design_system/components/app_date_picker.dart';
+import '../../relations/presentation/entity_picker.dart';
 
 /// Desktop: centered dialog; compact: bottom sheet.
 Future<void> showHabitsSheet(BuildContext context, Widget child) {
@@ -29,7 +32,8 @@ Future<void> showHabitsSheet(BuildContext context, Widget child) {
             color: ctx.colors.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
           ),
-          child: SafeArea(top: false, child: SingleChildScrollView(child: child)),
+          child:
+              SafeArea(top: false, child: SingleChildScrollView(child: child)),
         ),
       ),
     );
@@ -65,7 +69,10 @@ Future<bool> confirmHabitsAction(
       title: Text(title, style: ctx.type.sectionTitle),
       content: Text(body, style: ctx.type.bodySecondary),
       actions: [
-        AppButton(label: l10n.cancel, variant: AppButtonVariant.ghost, onPressed: () => Navigator.of(ctx).pop(false)),
+        AppButton(
+            label: l10n.cancel,
+            variant: AppButtonVariant.ghost,
+            onPressed: () => Navigator.of(ctx).pop(false)),
         AppButton(
           label: confirmLabel,
           variant: danger ? AppButtonVariant.danger : AppButtonVariant.primary,
@@ -78,12 +85,13 @@ Future<bool> confirmHabitsAction(
 }
 
 void showHabitsSnack(BuildContext context, String message) {
-  ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+  ScaffoldMessenger.maybeOf(context)
+      ?.showSnackBar(SnackBar(content: Text(message)));
 }
 
 Future<DateTime?> pickHabitsDate(BuildContext context, DateTime? initial) {
   final now = DateTime.now();
-  return showDatePicker(
+  return showAppDatePicker(
     context: context,
     initialDate: initial ?? now,
     firstDate: DateTime(now.year - 5),
@@ -92,9 +100,11 @@ Future<DateTime?> pickHabitsDate(BuildContext context, DateTime? initial) {
 }
 
 /// Menu entries for one habit row.
-List<PopupMenuEntry<String>> habitActionMenu(BuildContext context, Habit habit) {
+List<PopupMenuEntry<String>> habitActionMenu(
+    BuildContext context, Habit habit) {
   final l10n = AppLocalizations.of(context);
-  PopupMenuItem<String> item(String value, String label, IconData icon) => PopupMenuItem(
+  PopupMenuItem<String> item(String value, String label, IconData icon) =>
+      PopupMenuItem(
         value: value,
         height: 36,
         child: Row(
@@ -106,9 +116,11 @@ List<PopupMenuEntry<String>> habitActionMenu(BuildContext context, Habit habit) 
         ),
       );
   return [
-    if (habit.status == HabitStatus.paused || habit.status == HabitStatus.completed)
+    if (habit.status == HabitStatus.paused ||
+        habit.status == HabitStatus.completed)
       item('activate', l10n.habitsActivateAction, Icons.play_arrow_rounded),
-    if (habit.status == HabitStatus.active) item('pause', l10n.habitsPauseAction, Icons.pause_rounded),
+    if (habit.status == HabitStatus.active)
+      item('pause', l10n.habitsPauseAction, Icons.pause_rounded),
     if (habit.status == HabitStatus.archived)
       item('unarchive', l10n.habitsUnarchiveAction, Icons.unarchive_outlined)
     else
@@ -213,14 +225,17 @@ class _DateField extends StatelessWidget {
                 onPressed: onPick,
                 icon: const Icon(Icons.calendar_today_rounded, size: 14),
                 label: Text(
-                  value == null ? l10n.habitsNoDate : DateFormat.yMMMd(locale).format(value!),
+                  value == null
+                      ? l10n.habitsNoDate
+                      : formatAppDate(value!, locale),
                   overflow: TextOverflow.ellipsis,
                 ),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(0, Space.controlHeight),
                   foregroundColor: c.textPrimary,
                   side: BorderSide(color: c.borderStrong),
-                  shape: const RoundedRectangleBorder(borderRadius: Radii.allSm),
+                  shape:
+                      const RoundedRectangleBorder(borderRadius: Radii.allSm),
                   textStyle: t.body,
                 ),
               ),
@@ -242,9 +257,10 @@ class _DateField extends StatelessWidget {
 
 /// Create / edit form for a habit (`CreateHabitSerializer` / `UpdateHabitSerializer`).
 class HabitForm extends ConsumerStatefulWidget {
-  const HabitForm({super.key, this.existing});
+  const HabitForm({super.key, this.existing, this.initialAreaId});
 
   final Habit? existing;
+  final String? initialAreaId;
 
   @override
   ConsumerState<HabitForm> createState() => _HabitFormState();
@@ -255,6 +271,10 @@ class _HabitFormState extends ConsumerState<HabitForm> {
   late final TextEditingController _description;
   late final TextEditingController _interval;
   late final TextEditingController _target;
+  late final TextEditingController _cue;
+  late String _kind;
+  String? _stackPeriod;
+  late bool _waitlisted;
   late HabitScheduleType _scheduleType;
   late HabitFrequency _frequency;
   late String _goalTypeWire;
@@ -267,6 +287,10 @@ class _HabitFormState extends ConsumerState<HabitForm> {
   DateTime? _goalTargetDate;
   String? _titleError;
   String? _numberError;
+  String? _areaId;
+  String? _areaName;
+  String? _areaColor;
+  List<String> _tagIds = const [];
   bool _saving = false;
 
   @override
@@ -277,7 +301,12 @@ class _HabitFormState extends ConsumerState<HabitForm> {
     final goal = existing?.goal;
     _title = TextEditingController(text: existing?.title ?? '');
     _description = TextEditingController(text: existing?.description ?? '');
-    _interval = TextEditingController(text: (schedule?.interval ?? 1).toString());
+    _cue = TextEditingController(text: existing?.cue ?? '');
+    _kind = existing?.kind ?? 'build';
+    _stackPeriod = existing?.stackPeriod;
+    _waitlisted = existing?.isWaitlisted ?? false;
+    _interval =
+        TextEditingController(text: (schedule?.interval ?? 1).toString());
     _scheduleType = schedule?.scheduleType ?? HabitScheduleType.daily;
     _frequency = schedule?.frequency ?? HabitFrequency.daily;
     _weekdays = {...?schedule?.weekdays};
@@ -286,10 +315,16 @@ class _HabitFormState extends ConsumerState<HabitForm> {
     _reminderTime = schedule?.reminderTime;
     _startDate = existing?.startDate;
     _endDate = existing?.endDate;
+    _areaId = existing?.areaId ?? widget.initialAreaId;
+    _areaName = existing?.areaName;
+    _areaColor = existing?.areaColor;
+    _tagIds = List.of(existing?.tagIds ?? const []);
     _goalTypeWire = goal == null ? '' : goal.goalType.wire;
     _goalTargetDate = goal?.targetDate;
     _target = TextEditingController(
-      text: goal != null && goal.targetValue > 0 ? goal.targetValue.toString() : '',
+      text: goal != null && goal.targetValue > 0
+          ? goal.targetValue.toString()
+          : '',
     );
   }
 
@@ -299,6 +334,7 @@ class _HabitFormState extends ConsumerState<HabitForm> {
     _description.dispose();
     _interval.dispose();
     _target.dispose();
+    _cue.dispose();
     super.dispose();
   }
 
@@ -313,7 +349,8 @@ class _HabitFormState extends ConsumerState<HabitForm> {
     if (title.isEmpty || badInterval || badTarget) {
       setState(() {
         _titleError = title.isEmpty ? l10n.habitsTitleRequired : null;
-        _numberError = badInterval || badTarget ? l10n.habitsNumberInvalid : null;
+        _numberError =
+            badInterval || badTarget ? l10n.habitsNumberInvalid : null;
       });
       return;
     }
@@ -323,14 +360,17 @@ class _HabitFormState extends ConsumerState<HabitForm> {
       _saving = true;
     });
     final messenger = ScaffoldMessenger.maybeOf(context);
-    final goalType = _goalTypeWire.isEmpty ? null : HabitGoalType.fromWire(_goalTypeWire);
+    final goalType =
+        _goalTypeWire.isEmpty ? null : HabitGoalType.fromWire(_goalTypeWire);
     final draft = HabitDraft(
       title: title,
       description: _description.text,
       scheduleType: _scheduleType,
       frequency: _frequency,
       interval: interval,
-      weekdays: _scheduleType == HabitScheduleType.weekly ? (_weekdays.toList()..sort()) : const [],
+      weekdays: _scheduleType == HabitScheduleType.weekly
+          ? (_weekdays.toList()..sort())
+          : const [],
       monthDays: _monthDays,
       rrule: _rrule,
       reminderTime: _reminderTime,
@@ -339,13 +379,30 @@ class _HabitFormState extends ConsumerState<HabitForm> {
       goalTargetDate: goalType == null ? null : _goalTargetDate,
       startDate: _startDate,
       endDate: _endDate,
+      areaId: _areaId,
+      tagIds: _tagIds,
+      kind: _kind,
+      cue: _cue.text,
+      stackPeriod: _stackPeriod,
+      // Cap: a brand-new habit beyond the active cap joins the waitlist.
+      isWaitlisted: _waitlisted ||
+          (widget.existing == null &&
+              habitCapReached(
+                (ref.read(habitsControllerProvider).value?.items ?? const [])
+                    .where((h) =>
+                        h.status == HabitStatus.active && !h.isWaitlisted)
+                    .length,
+              )),
     );
     final error = await saveHabit(ref, existing: widget.existing, draft: draft);
     if (!mounted) return;
     if (error == null) {
       Navigator.of(context).maybePop();
       messenger?.showSnackBar(
-        SnackBar(content: Text(widget.existing == null ? l10n.habitsCreated : l10n.habitsSaved)),
+        SnackBar(
+            content: Text(widget.existing == null
+                ? l10n.habitsCreated
+                : l10n.habitsSaved)),
       );
       return;
     }
@@ -363,7 +420,9 @@ class _HabitFormState extends ConsumerState<HabitForm> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _SheetHeader(title: widget.existing == null ? l10n.habitsNew : l10n.habitsEdit),
+          _SheetHeader(
+              title:
+                  widget.existing == null ? l10n.habitsNew : l10n.habitsEdit),
           const SizedBox(height: Space.md),
           AppTextField(
             label: l10n.habitsTitleLabel,
@@ -372,14 +431,64 @@ class _HabitFormState extends ConsumerState<HabitForm> {
             errorText: _titleError,
           ),
           const SizedBox(height: Space.formRowGap),
-          AppTextField(label: l10n.habitsDescriptionLabel, controller: _description, maxLines: 2),
+          AppTextField(
+              label: l10n.habitsDescriptionLabel,
+              controller: _description,
+              maxLines: 2),
+          const SizedBox(height: Space.formRowGap),
+          _LabeledDropdown<String>(
+            label: l10n.p2HabitKind,
+            value: _kind,
+            items: [
+              DropdownMenuItem(value: 'build', child: Text(l10n.p2HabitBuild)),
+              DropdownMenuItem(value: 'break', child: Text(l10n.p2HabitBreak)),
+              DropdownMenuItem(
+                  value: 'maintain', child: Text(l10n.p2HabitMaintain)),
+            ],
+            onChanged: (v) => setState(() => _kind = v ?? 'build'),
+          ),
+          const SizedBox(height: Space.formRowGap),
+          AppTextField(
+            label: l10n.p2HabitCue,
+            controller: _cue,
+            hint: l10n.p2HabitCueHint,
+          ),
+          const SizedBox(height: Space.formRowGap),
+          _LabeledDropdown<String?>(
+            label: l10n.p2HabitStack,
+            value: _stackPeriod,
+            items: [
+              DropdownMenuItem<String?>(
+                  value: null, child: Text(l10n.p2HabitStackNone)),
+              DropdownMenuItem<String?>(
+                  value: 'morning', child: Text(l10n.p2HabitStackMorning)),
+              DropdownMenuItem<String?>(
+                  value: 'evening', child: Text(l10n.p2HabitStackEvening)),
+            ],
+            onChanged: (v) => setState(() => _stackPeriod = v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.p2HabitWaitlisted, style: hintStyle),
+            value: _waitlisted,
+            onChanged: (v) => setState(() => _waitlisted = v),
+          ),
+          if (widget.existing == null &&
+              habitCapReached(
+                (ref.watch(habitsControllerProvider).value?.items ?? const [])
+                    .where((h) =>
+                        h.status == HabitStatus.active && !h.isWaitlisted)
+                    .length,
+              ))
+            AppNotice(message: l10n.p2HabitCapReached, tone: BadgeTone.warning),
           const SizedBox(height: Space.formRowGap),
           _LabeledDropdown<HabitScheduleType>(
             label: l10n.habitsScheduleTypeLabel,
             value: _scheduleType,
             items: [
               for (final s in HabitScheduleType.values)
-                DropdownMenuItem(value: s, child: Text(habitScheduleTypeLabel(l10n, s))),
+                DropdownMenuItem(
+                    value: s, child: Text(habitScheduleTypeLabel(l10n, s))),
             ],
             onChanged: (v) {
               if (v != null) setState(() => _scheduleType = v);
@@ -395,7 +504,8 @@ class _HabitFormState extends ConsumerState<HabitForm> {
                   value: _frequency,
                   items: [
                     for (final f in HabitFrequency.values)
-                      DropdownMenuItem(value: f, child: Text(habitFrequencyLabel(l10n, f))),
+                      DropdownMenuItem(
+                          value: f, child: Text(habitFrequencyLabel(l10n, f))),
                   ],
                   onChanged: (v) {
                     if (v != null) setState(() => _frequency = v);
@@ -421,7 +531,9 @@ class _HabitFormState extends ConsumerState<HabitForm> {
               spacing: Space.xs,
               runSpacing: Space.xs,
               children: [
-                for (var d = 0; d < 7; d++)
+                // Backend weekdays are 0=Monday..6=Sunday; the week is
+                // always shown Saturday-first without changing values.
+                for (final d in const [5, 6, 0, 1, 2, 3, 4])
                   FilterChip(
                     label: Text(habitWeekdayLabel(l10n, d)),
                     selected: _weekdays.contains(d),
@@ -443,7 +555,8 @@ class _HabitFormState extends ConsumerState<HabitForm> {
             items: [
               DropdownMenuItem(value: '', child: Text(l10n.habitsNone)),
               for (final g in HabitGoalType.values)
-                DropdownMenuItem(value: g.wire, child: Text(habitGoalTypeLabel(l10n, g))),
+                DropdownMenuItem(
+                    value: g.wire, child: Text(habitGoalTypeLabel(l10n, g))),
             ],
             onChanged: (v) => setState(() => _goalTypeWire = v ?? ''),
           ),
@@ -462,9 +575,27 @@ class _HabitFormState extends ConsumerState<HabitForm> {
             value: _startDate,
             onPick: () async {
               final picked = await pickHabitsDate(context, _startDate);
-              if (picked != null && mounted) setState(() => _startDate = picked);
+              if (picked != null && mounted) {
+                setState(() => _startDate = picked);
+              }
             },
             onClear: () => setState(() => _startDate = null),
+          ),
+          const SizedBox(height: Space.formRowGap),
+          AreaSelectorField(
+            areaId: _areaId,
+            areaName: _areaName,
+            areaColor: _areaColor,
+            onChanged: (area) => setState(() {
+              _areaId = area?.id;
+              _areaName = area?.name;
+              _areaColor = area?.color;
+            }),
+          ),
+          const SizedBox(height: Space.formRowGap),
+          TagSelectorField(
+            tagIds: _tagIds,
+            onChanged: (ids) => setState(() => _tagIds = ids),
           ),
           const SizedBox(height: Space.lg),
           Row(
@@ -473,7 +604,8 @@ class _HabitFormState extends ConsumerState<HabitForm> {
               AppButton(
                 label: l10n.cancel,
                 variant: AppButtonVariant.ghost,
-                onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
+                onPressed:
+                    _saving ? null : () => Navigator.of(context).maybePop(),
               ),
               const SizedBox(width: Space.sm),
               AppButton(label: l10n.save, loading: _saving, onPressed: _save),
@@ -512,10 +644,18 @@ class HabitHistoryPanel extends ConsumerWidget {
               spacing: Space.xl,
               runSpacing: Space.sm,
               children: [
-                _Stat(label: l10n.habitsTotalCompletions, value: '${s.totalCompletions}'),
-                _Stat(label: l10n.habitsTotalScheduled, value: '${s.totalScheduled}'),
-                _Stat(label: l10n.habitsCurrentStreak, value: '${s.currentStreak}'),
-                _Stat(label: l10n.habitsLongestStreakLabel, value: '${s.longestStreak}'),
+                _Stat(
+                    label: l10n.habitsTotalCompletions,
+                    value: '${s.totalCompletions}'),
+                _Stat(
+                    label: l10n.habitsTotalScheduled,
+                    value: '${s.totalScheduled}'),
+                _Stat(
+                    label: l10n.habitsCurrentStreak,
+                    value: '${s.currentStreak}'),
+                _Stat(
+                    label: l10n.habitsLongestStreakLabel,
+                    value: '${s.longestStreak}'),
                 _Stat(
                   label: l10n.habitsCompletionRate,
                   value: l10n.habitsRateValue(_formatMetric(s.completionRate)),
@@ -537,11 +677,15 @@ class HabitHistoryPanel extends ConsumerWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          c.completionDate == null ? '—' : DateFormat.yMMMd(locale).format(c.completionDate!),
+                          c.completionDate == null
+                              ? '—'
+                              : formatAppDate(c.completionDate!, locale),
                           style: t.body,
                         ),
                       ),
-                      AppBadge(label: completionStatusLabel(l10n, c.status), tone: completionStatusTone(c.status)),
+                      AppBadge(
+                          label: completionStatusLabel(l10n, c.status),
+                          tone: completionStatusTone(c.status)),
                     ],
                   ),
                 ),

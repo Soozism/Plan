@@ -7,6 +7,7 @@ class DomainError(Exception):
     """Base domain exception."""
     code: str = "DOMAIN_ERROR"
     message: str = "A domain error occurred"
+    http_status: int = 400
 
     def __init__(self, message: str | None = None, **kwargs):
         self.message = message or self.message
@@ -31,18 +32,21 @@ class NotFoundError(DomainError):
     """Resource not found."""
     code = "NOT_FOUND"
     message = "Resource not found"
+    http_status = 404
 
 
 class ConflictError(DomainError):
     """Resource conflict."""
     code = "CONFLICT"
     message = "Resource conflict"
+    http_status = 409
 
 
 class PermissionError(DomainError):
     """Permission denied."""
     code = "PERMISSION_DENIED"
     message = "Permission denied"
+    http_status = 403
 
 
 class BusinessRuleError(DomainError):
@@ -55,24 +59,28 @@ class ConcurrencyError(DomainError):
     """Concurrency conflict (optimistic locking)."""
     code = "CONCURRENCY_ERROR"
     message = "Resource was modified by another process"
+    http_status = 409
 
 
 class AuthenticationError(DomainError):
     """Authentication failed."""
     code = "AUTHENTICATION_ERROR"
     message = "Authentication failed"
+    http_status = 401
 
 
 class AuthorizationError(DomainError):
     """Authorization failed."""
     code = "AUTHORIZATION_ERROR"
     message = "Authorization failed"
+    http_status = 403
 
 
 class IdempotencyError(DomainError):
     """Idempotency key conflict."""
     code = "IDEMPOTENCY_ERROR"
     message = "Duplicate request detected"
+    http_status = 409
 
 
 class FinancialError(DomainError):

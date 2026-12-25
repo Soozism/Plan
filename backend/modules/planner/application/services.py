@@ -15,8 +15,9 @@ from shared.domain.exceptions import (
 )
 from modules.planner.domain.exceptions import TimerAlreadyRunningError
 from shared.pagination import PaginationParams, paginate_queryset, build_paginated_response
+from shared.domain.value_objects import Timezone
 from shared.utilities.timezone import get_user_timezone, utc_now
-from shared.utilities.recurrence import get_occurrences_in_range
+from shared.utilities.recurrence import get_occurrences_in_range, parse_rrule
 from modules.planner.domain.entities import Task, TaskDependency, CalendarEvent, TimeEntry, TimeBlock
 from modules.planner.domain.enums import TaskStatus, TaskPriority, EventType, DependencyType
 from modules.planner.application.commands import *
@@ -26,6 +27,159 @@ from modules.planner.infrastructure.repositories import (
     TaskRepository, TaskDependencyRepository, CalendarEventRepository,
     TimeEntryRepository, TimeBlockRepository
 )
+
+
+def _validate_area(owner_id, area_id):
+    if area_id:
+        from modules.core.infrastructure.models import Area
+        if not Area.objects.filter(
+            id=area_id, owner_id=owner_id, is_deleted=False
+        ).exists():
+            raise NotFoundError("Area not found")
+
+
+def _validate_task_relations(owner_id, project_id, project_node_id,
+                             category_id, tag_ids, goal_id=None,
+                             milestone_id=None, area_id=None):
+    """Project/node/category/tags must belong to the owner.
+
+    Without this, a task could reference another user's project/category
+    and leak its name through the DTO relation attributes.
+    """
+    from modules.core.infrastructure.models import (
+        Category as CoreCategory, Tag as CoreTag,
+    )
+    from modules.projects.infrastructure.models import Project, ProjectNode
+
+    project = None
+    if project_id:
+        project = Project.objects.filter(
+            id=project_id, owner_id=owner_id, is_deleted=False
+        ).first()
+        if project is None:
+            raise NotFoundError("Project not found")
+    if project_node_id:
+        node = ProjectNode.objects.filter(
+            id=project_node_id, owner_id=owner_id, is_deleted=False
+        ).first()
+        if node is None:
+            raise NotFoundError("Project node not found")
+        if project_id and str(node.project_id) != str(project_id):
+            raise ValidationError("Project node belongs to a different project")
+    if category_id:
+        if not CoreCategory.objects.filter(
+            id=category_id, owner_id=owner_id, is_deleted=False
+        ).exists():
+            raise NotFoundError("Category not found")
+    if tag_ids:
+        found = CoreTag.objects.filter(
+            id__in=list(tag_ids), owner_id=owner_id, is_deleted=False
+        ).count()
+        if found != len(set(tag_ids)):
+            raise NotFoundError("Tag not found")
+    if goal_id:
+        from modules.goals.infrastructure.models import Goal
+        if not Goal.objects.filter(
+            id=goal_id, owner_id=owner_id, is_deleted=False
+        ).exists():
+            raise NotFoundError("Goal not found")
+    _validate_area(owner_id, area_id)
+    if milestone_id:
+        from modules.projects.infrastructure.models import Milestone
+        milestone = Milestone.objects.filter(
+            id=milestone_id, owner_id=owner_id, is_deleted=False).first()
+        if milestone is None:
+            raise NotFoundError("Milestone not found")
+        if project_id and str(milestone.project_id) != str(project_id):
+            raise ValidationError("Milestone belongs to a different project")
+
+
+def _apply_task_links(owner_id, task, habit_id, contact_ids, note_ids,
+                      fields_set=None):
+    """habit/contact/note relations live in the Link table (feature 5)."""
+    from django.contrib.auth import get_user_model
+    from modules.relations.application import services as link_services
+    owner = get_user_model().objects.get(id=owner_id)
+    present = fields_set if fields_set is not None else {
+        name for name, value in (("habit_id", habit_id),
+                                 ("contact_ids", contact_ids),
+                                 ("note_ids", note_ids)) if value is not None
+    }
+    if "habit_id" in present:
+        link_services.replace_links(
+            owner, "task", task.id, "related",
+            [("habit", habit_id)] if habit_id else [])
+    if "contact_ids" in present:
+        link_services.replace_links(
+            owner, "task", task.id, "involves",
+            [("contact", cid) for cid in (contact_ids or [])])
+    if "note_ids" in present:
+        link_services.replace_links(
+            owner, "task", task.id, "related",
+            [("note", nid) for nid in (note_ids or [])])
+
+
+def _task_link_ids(owner_id, task_id):
+    from modules.relations.infrastructure.models import Link
+    habit_id, contact_ids, note_ids = None, [], []
+    for link in Link.objects.filter(
+            owner_id=owner_id, source_type="task", source_id=task_id,
+            is_deleted=False):
+        if link.relation_type == "related" and link.target_type == "habit":
+            habit_id = link.target_id
+        elif link.relation_type == "involves" and link.target_type == "contact":
+            contact_ids.append(link.target_id)
+        elif link.relation_type == "related" and link.target_type == "note":
+            note_ids.append(link.target_id)
+    return habit_id, contact_ids, note_ids
+
+
+def _validate_owned_task(owner_id, task_id):
+    if task_id:
+        from modules.planner.infrastructure.models import Task as TaskModel
+        if not TaskModel.objects.filter(
+            id=task_id, owner_id=owner_id, is_deleted=False
+        ).exists():
+            raise NotFoundError("Task not found")
+
+
+def _validate_event_relations(owner_id, task_id, contact_ids, habit_id=None,
+                              area_id=None):
+    _validate_owned_task(owner_id, task_id)
+    _validate_area(owner_id, area_id)
+    if habit_id:
+        from modules.habits.infrastructure.models import Habit
+        if not Habit.objects.filter(
+            id=habit_id, owner_id=owner_id, is_deleted=False
+        ).exists():
+            raise NotFoundError("Habit not found")
+    if contact_ids:
+        from modules.people.infrastructure.models import Contact
+        found = Contact.objects.filter(
+            id__in=list(contact_ids), owner_id=owner_id, is_deleted=False
+        ).count()
+        if found != len(set(contact_ids)):
+            raise NotFoundError("Contact not found")
+
+
+def _validate_recurrence_rule(rule, start):
+    if rule:
+        try:
+            parse_rrule(rule, start)
+        except Exception:
+            raise ValidationError("Invalid recurrence_rule")
+
+
+def _resolve_timezone(owner_id, tz_name):
+    """Explicit query timezone, else the user's settings, else UTC."""
+    if tz_name:
+        try:
+            return Timezone(name=tz_name)
+        except ValueError:
+            raise ValidationError(f"Invalid timezone: {tz_name}")
+    from django.contrib.auth import get_user_model
+    user = get_user_model().objects.filter(id=owner_id).first()
+    return get_user_timezone(user) if user is not None else Timezone.UTC()
 
 
 def _relation_attr(obj, relation, attr):
@@ -52,8 +206,18 @@ class TaskService(ApplicationService):
             if not parent:
                 raise NotFoundError("Parent task not found")
 
-        # Validate project/node/goal exist (would check respective repositories)
-        # For now, skip cross-module validation
+        if not (command.title or "").strip():
+            raise ValidationError("title is required")
+        _validate_task_relations(
+            command.owner_id, command.project_id, command.project_node_id,
+            command.category_id, command.tag_ids, command.goal_id,
+            getattr(command, "milestone_id", None),
+            getattr(command, "area_id", None),
+        )
+        from modules.relations.application.phase2 import derive_horizon
+        horizon = getattr(command, "horizon", None) or derive_horizon(
+            command.status.value if hasattr(command.status, "value")
+            else command.status, command.start_date, command.due_date)
 
         task = Task(
             owner_id=command.owner_id,
@@ -66,15 +230,22 @@ class TaskService(ApplicationService):
             estimated_duration=command.estimated_duration,
             project_id=command.project_id,
             project_node_id=command.project_node_id,
+            goal_id=command.goal_id,
             parent_task_id=command.parent_task_id,
             tags=command.tag_ids,
             category_id=command.category_id,
+            area_id=getattr(command, "area_id", None),
+            horizon=horizon,
+            milestone_id=getattr(command, "milestone_id", None),
+            board_order=getattr(command, "board_order", None) or 0,
         )
 
         try:
             task = self.task_repo.create(task)
             if command.tag_ids:
                 task.tags.set(command.tag_ids)
+            _apply_task_links(command.owner_id, task, command.habit_id,
+                              command.contact_ids, command.note_ids)
         except ObjectDoesNotExist as exc:
             raise NotFoundError("Related object not found") from exc
         self.publish_domain_events(task)
@@ -101,13 +272,13 @@ class TaskService(ApplicationService):
 
         # Build update dict.  A field is applied when it carries a
         # value, or when the client sent it explicitly (null clears).
-        # ``goal_id`` has no model field yet, so it is not applied.
         fields_set = getattr(command, "fields_set", set()) or set()
         updates = {}
         for name in (
             "title", "description", "status", "priority", "start_date",
             "due_date", "estimated_duration", "project_id",
-            "project_node_id", "parent_task_id", "category_id",
+            "project_node_id", "goal_id", "parent_task_id", "category_id",
+            "area_id", "horizon", "milestone_id", "board_order",
         ):
             value = getattr(command, name)
             if value is not None or name in fields_set:
@@ -115,12 +286,39 @@ class TaskService(ApplicationService):
                     continue
                 updates[name] = value.value if hasattr(value, "value") else value
 
+        _validate_task_relations(
+            command.owner_id,
+            updates.get("project_id", task.project_id),
+            updates.get("project_node_id", task.project_node_id),
+            updates.get("category_id", task.category_id),
+            command.tag_ids,
+            updates.get("goal_id", task.goal_id),
+            updates.get("milestone_id", getattr(task, "milestone_id", None)),
+            updates.get("area_id", getattr(task, "area_id", None)),
+        )
+        # Status/date changes re-derive horizon unless explicitly set.
+        if "horizon" not in updates and (
+                "status" in updates or "start_date" in updates
+                or "due_date" in updates):
+            from modules.relations.application.phase2 import derive_horizon
+            new_status = updates.get("status", task.status)
+            if new_status in ("done", "cancelled"):
+                updates["horizon"] = "logbook"
+            elif getattr(task, "horizon", "inbox") in (
+                    "inbox", "upcoming", "logbook"):
+                updates["horizon"] = derive_horizon(
+                    new_status,
+                    updates.get("start_date", task.start_date),
+                    updates.get("due_date", task.due_date))
         for name, value in updates.items():
             setattr(task, name, value)
         try:
             self.task_repo.update(task)
             if command.tag_ids is not None or "tag_ids" in fields_set:
                 task.tags.set(command.tag_ids or [])
+            _apply_task_links(command.owner_id, task, command.habit_id,
+                              command.contact_ids, command.note_ids,
+                              fields_set=fields_set)
         except (ObjectDoesNotExist, IntegrityError) as exc:
             raise NotFoundError("Related object not found") from exc
         self.publish_domain_events(task)
@@ -137,6 +335,7 @@ class TaskService(ApplicationService):
             task.complete()
         except ValueError as exc:
             raise InvalidTransitionError(str(exc)) from exc
+        task.horizon = "logbook"
         self.task_repo.update(task)
         self.publish_domain_events(task)
 
@@ -152,6 +351,7 @@ class TaskService(ApplicationService):
             task.cancel()
         except ValueError as exc:
             raise InvalidTransitionError(str(exc)) from exc
+        task.horizon = "logbook"
         self.task_repo.update(task)
         self.publish_domain_events(task)
 
@@ -179,6 +379,8 @@ class TaskService(ApplicationService):
             task.reopen()
         except ValueError as exc:
             raise InvalidTransitionError(str(exc)) from exc
+        if getattr(task, "horizon", "") == "logbook":
+            task.horizon = "anytime"
         self.task_repo.update(task)
         self.publish_domain_events(task)
 
@@ -208,12 +410,13 @@ class TaskService(ApplicationService):
         if query.project_node_id:
             qs = qs.filter(project_node_id=query.project_node_id)
         if query.goal_id:
-            # No goal relation on Task yet; nothing can match.
-            qs = qs.none()
+            qs = qs.filter(goal_id=query.goal_id)
         if query.tag_ids:
             qs = qs.filter(tags__id__in=query.tag_ids).distinct()
         if query.category_id:
             qs = qs.filter(category_id=query.category_id)
+        if getattr(query, "area_id", None):
+            qs = qs.filter(area_id=query.area_id)
         if query.overdue_only:
             qs = qs.filter(due_date__lt=utc_now()).exclude(
                 status__in=[TaskStatus.DONE.value, TaskStatus.CANCELLED.value]
@@ -227,6 +430,10 @@ class TaskService(ApplicationService):
                 models.Q(title__icontains=query.search) |
                 models.Q(description__icontains=query.search)
             )
+        if getattr(query, "horizon", None):
+            qs = qs.filter(horizon__in=query.horizon)
+        if getattr(query, "milestone_id", None):
+            qs = qs.filter(milestone_id=query.milestone_id)
 
         # ``priority`` is a string field, so ordering by it directly
         # sorts alphabetically (high < low < medium < urgent) instead
@@ -274,7 +481,9 @@ class TaskService(ApplicationService):
             total=total,
             page=query.params.page,
             page_size=query.params.page_size,
-            total_pages=(total + query.params.page_size - 1) // query.params.page_size,
+            total_pages=max(
+                1, (total + query.params.page_size - 1) // query.params.page_size
+            ),
         )
 
     def get_overdue_tasks(self, query: GetOverdueTasksQuery) -> TaskListResponse:
@@ -290,7 +499,9 @@ class TaskService(ApplicationService):
             total=total,
             page=query.params.page,
             page_size=query.params.page_size,
-            total_pages=(total + query.params.page_size - 1) // query.params.page_size,
+            total_pages=max(
+                1, (total + query.params.page_size - 1) // query.params.page_size
+            ),
         )
 
     def create_dependency(self, command: CreateTaskDependencyCommand) -> TaskDependencyDTO:
@@ -322,6 +533,17 @@ class TaskService(ApplicationService):
             dep = self.dependency_repo.create(dep)
         except IntegrityError as exc:
             raise ConflictError("Dependency already exists") from exc
+        # Mirror into the relations graph as a blocks edge (feature 9);
+        # cycle safety already checked above + in create_link.
+        try:
+            from django.contrib.auth import get_user_model
+            from modules.relations.application import services as link_services
+            owner = get_user_model().objects.get(id=command.owner_id)
+            link_services.create_link(
+                owner, "task", command.predecessor_id,
+                "task", command.successor_id, "blocks")
+        except Exception:
+            pass
         return self._dependency_to_dto(dep)
 
     def delete_dependency(self, command: DeleteTaskDependencyCommand) -> None:
@@ -339,6 +561,11 @@ class TaskService(ApplicationService):
 
     def get_dependencies(self, query: GetTaskDependenciesQuery) -> List[TaskDependencyDTO]:
         """Get task dependencies."""
+        if query.direction not in ("predecessors", "successors", "both"):
+            raise ValidationError("direction must be predecessors, successors or both")
+        task = self.task_repo.get_by_id(query.task_id, query.owner_id)
+        if not task:
+            raise NotFoundError("Task not found")
         deps = self.dependency_repo.get_for_task(
             query.owner_id, query.task_id, query.direction
         )
@@ -380,18 +607,45 @@ class TaskService(ApplicationService):
             actual_duration=task.actual_duration,
             project_id=task.project_id,
             project_node_id=task.project_node_id,
+            goal_id=getattr(task, "goal_id", None),
             parent_task_id=task.parent_task_id,
             tag_ids=tags or [],
             category_id=task.category_id,
+            area_id=getattr(task, "area_id", None),
+            area_name=_relation_attr(task, "area", "name"),
+            area_color=_relation_attr(task, "area", "color"),
             completed_at=task.completed_at,
             cancelled_at=task.cancelled_at,
             archived_at=task.archived_at,
             created_at=task.created_at,
             updated_at=task.updated_at,
             project_name=_relation_attr(task, "project", "name"),
+            goal_name=_relation_attr(task, "goal", "title"),
+            habit_id=_task_link_ids(owner_id, task.id)[0],
+            contact_ids=_task_link_ids(owner_id, task.id)[1],
+            note_ids=_task_link_ids(owner_id, task.id)[2],
             category_name=_relation_attr(task, "category", "name"),
             parent_task_title=_relation_attr(task, "parent_task", "title"),
+            horizon=getattr(task, "horizon", "inbox") or "inbox",
+            rollover_count=getattr(task, "rollover_count", 0) or 0,
+            milestone_id=getattr(task, "milestone_id", None),
+            board_order=getattr(task, "board_order", 0) or 0,
+            **self._dependency_fields(owner_id, task),
         )
+
+    def _dependency_fields(self, owner_id, task):
+        try:
+            from django.contrib.auth import get_user_model
+            from modules.relations.application.phase2 import dependency_info
+            owner = get_user_model().objects.get(id=owner_id)
+            # dependency_info needs a model-like task; DTO/entity ok.
+            info = dependency_info(owner, task)
+            return {"is_blocked": info["is_blocked"],
+                    "blocked_by": info["blocked_by"],
+                    "blocking": info["blocking"],
+                    "is_next_action": info["is_next_action"]}
+        except Exception:
+            return {}
 
     def _dependency_to_dto(self, dep: TaskDependency) -> TaskDependencyDTO:
         return TaskDependencyDTO(
@@ -415,6 +669,13 @@ class CalendarService(ApplicationService):
 
     def create_event(self, command: CreateCalendarEventCommand) -> CalendarEventDTO:
         """Create a calendar event."""
+        if command.end <= command.start:
+            raise ValidationError("end must be after start")
+        _validate_event_relations(
+            command.owner_id, command.task_id, command.contact_ids,
+            command.habit_id, getattr(command, "area_id", None),
+        )
+        _validate_recurrence_rule(command.recurrence_rule, command.start)
         event = CalendarEvent(
             owner_id=command.owner_id,
             title=command.title,
@@ -431,6 +692,8 @@ class CalendarService(ApplicationService):
             recurrence_exceptions=command.recurrence_exceptions,
             reminder_minutes=command.reminder_minutes,
             task_id=command.task_id,
+            habit_id=command.habit_id,
+            area_id=getattr(command, "area_id", None),
         )
 
         try:
@@ -453,7 +716,7 @@ class CalendarService(ApplicationService):
         for field in ["title", "description", "event_type", "start", "end",
                       "timezone", "all_day", "location", "status",
                       "recurrence_rule", "recurrence_exceptions",
-                      "reminder_minutes", "task_id"]:
+                      "reminder_minutes", "task_id", "habit_id", "area_id"]:
             value = getattr(command, field, None)
             if value is not None or field in fields_set:
                 if field in ("title", "description", "location") and value is None:
@@ -465,6 +728,13 @@ class CalendarService(ApplicationService):
                     value.value if hasattr(value, "value") else value,
                 )
 
+        if event.end <= event.start:
+            raise ValidationError("end must be after start")
+        _validate_event_relations(
+            command.owner_id, event.task_id, command.contact_ids,
+            event.habit_id, getattr(event, "area_id", None),
+        )
+        _validate_recurrence_rule(event.recurrence_rule, event.start)
         try:
             self.event_repo.update(event)
             if command.contact_ids is not None or "contact_ids" in fields_set:
@@ -490,12 +760,20 @@ class CalendarService(ApplicationService):
             )
             if event_types:
                 events = [e for e in events if e.event_type in event_types]
+            if getattr(query, "area_id", None):
+                events = [e for e in events
+                          if str(getattr(e, "area_id", None)) == str(query.area_id)]
             items = [self._event_to_dto(e) for e in events]
             total = len(items)
         else:
-            qs = qs.filter(start__gte=query.start_date, end__lte=query.end_date)
+            qs = qs.filter(
+                start__lt=query.end_date, end__gt=query.start_date,
+                recurrence_rule__exact="",
+            )
             if event_types:
                 qs = qs.filter(event_type__in=event_types)
+            if getattr(query, "area_id", None):
+                qs = qs.filter(area_id=query.area_id)
             qs = qs.order_by("start")
             items, total = paginate_queryset(qs, PaginationParams(page=1, page_size=1000))
 
@@ -503,7 +781,7 @@ class CalendarService(ApplicationService):
             items=items,
             total=total,
             page=1,
-            page_size=total,
+            page_size=max(total, 1),
             total_pages=1,
         )
 
@@ -538,9 +816,14 @@ class CalendarService(ApplicationService):
             recurrence_exceptions=event.recurrence_exceptions,
             reminder_minutes=event.reminder_minutes,
             task_id=event.task_id,
+            habit_id=getattr(event, "habit_id", None),
+            area_id=getattr(event, "area_id", None),
+            area_name=_relation_attr(event, "area", "name"),
+            area_color=_relation_attr(event, "area", "color"),
             created_at=event.created_at,
             updated_at=event.updated_at,
             task_title=_relation_attr(event, "task", "title"),
+            habit_title=_relation_attr(event, "habit", "title"),
         )
 
 
@@ -558,6 +841,7 @@ class TimeTrackingService(ApplicationService):
         running = self.entry_repo.get_running_timer(command.owner_id)
         if running:
             raise TimerAlreadyRunningError("A timer is already running")
+        _validate_owned_task(command.owner_id, command.task_id)
 
         entry = TimeEntry(
             owner_id=command.owner_id,
@@ -585,6 +869,11 @@ class TimeTrackingService(ApplicationService):
 
     def create_time_entry(self, command: CreateTimeEntryCommand) -> TimeEntryDTO:
         """Create a manual time entry."""
+        _validate_owned_task(command.owner_id, command.task_id)
+        if command.end_time and command.end_time <= command.start_time:
+            raise ValidationError("end_time must be after start_time")
+        if command.duration and command.duration <= timedelta(0):
+            raise ValidationError("duration must be positive")
         if command.duration and not command.end_time:
             command.end_time = command.start_time + command.duration
         elif command.end_time and not command.duration:
@@ -625,7 +914,9 @@ class TimeTrackingService(ApplicationService):
             total=total,
             page=query.params.page,
             page_size=query.params.page_size,
-            total_pages=(total + query.params.page_size - 1) // query.params.page_size,
+            total_pages=max(
+                1, (total + query.params.page_size - 1) // query.params.page_size
+            ),
         )
 
     def _entry_to_dto(self, entry) -> TimeEntryDTO:
@@ -660,6 +951,9 @@ class SchedulingService(ApplicationService):
 
     def create_time_block(self, command: CreateTimeBlockCommand) -> TimeBlockDTO:
         """Create a time block for a task."""
+        if command.end <= command.start:
+            raise ValidationError("end must be after start")
+        _validate_owned_task(command.owner_id, command.task_id)
         # Check for conflicts
         conflicts = self._check_conflicts(command.owner_id, command.start, command.end)
         if conflicts:
@@ -696,7 +990,10 @@ class SchedulingService(ApplicationService):
             block.start = command.start
         if command.end:
             block.end = command.end
+        if block.end <= block.start:
+            raise ValidationError("end must be after start")
         if command.task_id:
+            _validate_owned_task(command.owner_id, command.task_id)
             block.task_id = command.task_id
         if getattr(command, "is_completed", None) is not None:
             block.is_completed = command.is_completed
@@ -719,7 +1016,7 @@ class SchedulingService(ApplicationService):
     def get_today_schedule(self, query: GetTodayScheduleQuery) -> TodayScheduleDTO:
         """Get today's schedule."""
         target_date = query.date or date.today()
-        tz = get_user_timezone(query.owner_id)  # Would get from user settings
+        tz = _resolve_timezone(query.owner_id, getattr(query, "timezone", None))
         start, end = tz.get_date_range(target_date)
 
         tasks = self.task_repo.get_for_date(query.owner_id, start, end)
@@ -740,7 +1037,7 @@ class SchedulingService(ApplicationService):
         week_start = week_start - timedelta(days=week_start.weekday())
         week_end = week_start + timedelta(days=6)
 
-        tz = get_user_timezone(query.owner_id)
+        tz = _resolve_timezone(query.owner_id, getattr(query, "timezone", None))
         start, _ = tz.get_date_range(week_start)
         _, end = tz.get_date_range(week_end)
 
@@ -773,6 +1070,11 @@ class SchedulingService(ApplicationService):
 
     def find_available_time(self, query: FindAvailableTimeQuery) -> List[AvailableTimeDTO]:
         """Find available time slots."""
+        if query.duration <= 0:
+            raise ValidationError("duration must be positive")
+        if query.end_date <= query.start_date:
+            raise ValidationError("end must be after start")
+        _resolve_timezone(query.owner_id, getattr(query, "timezone", None))
         # Get all busy slots (events + time blocks)
         busy_slots = self._get_busy_slots(query.owner_id, query.start_date, query.end_date, query.exclude_task_id)
 
@@ -813,7 +1115,9 @@ class SchedulingService(ApplicationService):
             total=total,
             page=query.params.page,
             page_size=query.params.page_size,
-            total_pages=(total + query.params.page_size - 1) // query.params.page_size,
+            total_pages=max(
+                1, (total + query.params.page_size - 1) // query.params.page_size
+            ),
         )
 
     def _check_conflicts(self, owner_id: uuid.UUID, start: datetime, end: datetime,
@@ -856,8 +1160,12 @@ class SchedulingService(ApplicationService):
             start_date=task.start_date, due_date=task.due_date,
             estimated_duration=task.estimated_duration, actual_duration=task.actual_duration,
             project_id=task.project_id, project_node_id=task.project_node_id,
+            goal_id=getattr(task, "goal_id", None),
             parent_task_id=task.parent_task_id,
             tag_ids=tags or [], category_id=task.category_id,
+            area_id=getattr(task, "area_id", None),
+            area_name=_relation_attr(task, "area", "name"),
+            area_color=_relation_attr(task, "area", "color"),
             completed_at=task.completed_at, cancelled_at=task.cancelled_at,
             archived_at=task.archived_at, created_at=task.created_at, updated_at=task.updated_at,
             project_name=_relation_attr(task, "project", "name"),
@@ -891,9 +1199,10 @@ class SchedulingService(ApplicationService):
             all_day=event.all_day, location=event.location, contact_ids=contact_ids or [],
             status=event.status, recurrence_rule=event.recurrence_rule,
             recurrence_exceptions=event.recurrence_exceptions, reminder_minutes=event.reminder_minutes,
-            task_id=event.task_id,
+            task_id=event.task_id, habit_id=getattr(event, "habit_id", None),
             created_at=event.created_at, updated_at=event.updated_at,
             task_title=_relation_attr(event, "task", "title"),
+            habit_title=_relation_attr(event, "habit", "title"),
         )
 
     def _block_to_dto(self, block) -> TimeBlockDTO:

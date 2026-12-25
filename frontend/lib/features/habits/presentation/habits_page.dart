@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../../app/widgets/orbit_composer.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
 import '../../../core/design_system/components/async_region.dart';
@@ -8,10 +9,15 @@ import '../../../core/design_system/components/surfaces.dart';
 import '../../../core/design_system/tokens.dart';
 import '../../../core/design_system/typography.dart';
 import '../../../core/errors/error_copy.dart';
+import '../../boards/presentation/habits_phase2.dart';
+import '../../phase4/presentation/phase4_pages.dart';
 import '../domain/habit.dart';
 import 'habits_controller.dart';
 import 'habits_forms.dart';
 import 'habits_labels.dart';
+import '../../relations/domain/relations.dart';
+import '../../relations/presentation/area_widgets.dart';
+import '../../relations/presentation/related_panel.dart';
 
 class HabitsPage extends ConsumerStatefulWidget {
   const HabitsPage({super.key});
@@ -23,6 +29,7 @@ class HabitsPage extends ConsumerStatefulWidget {
 class _HabitsPageState extends ConsumerState<HabitsPage> {
   final Set<String> _expanded = {};
   final Set<String> _pending = {};
+  String? _areaId;
 
   Future<void> _refresh() async {
     ref.invalidate(dueTodayProvider);
@@ -50,7 +57,11 @@ class _HabitsPageState extends ConsumerState<HabitsPage> {
     await _guard(id, () async {
       final error = await completeHabit(ref, id);
       if (!mounted) return;
-      showHabitsSnack(context, error == null ? l10n.habitsCompletedToast : localizedErrorMessage(l10n, error));
+      showHabitsSnack(
+          context,
+          error == null
+              ? l10n.habitsCompletedToast
+              : localizedErrorMessage(l10n, error));
     });
   }
 
@@ -60,7 +71,11 @@ class _HabitsPageState extends ConsumerState<HabitsPage> {
     await _guard(id, () async {
       final error = await skipHabit(ref, id);
       if (!mounted) return;
-      showHabitsSnack(context, error == null ? l10n.habitsSkippedToast : localizedErrorMessage(l10n, error));
+      showHabitsSnack(
+          context,
+          error == null
+              ? l10n.habitsSkippedToast
+              : localizedErrorMessage(l10n, error));
     });
   }
 
@@ -81,7 +96,11 @@ class _HabitsPageState extends ConsumerState<HabitsPage> {
       await _guard(habit.id, () async {
         final error = await deleteHabit(ref, habit.id);
         if (!mounted) return;
-        showHabitsSnack(context, error == null ? l10n.habitsDeleted : localizedErrorMessage(l10n, error));
+        showHabitsSnack(
+            context,
+            error == null
+                ? l10n.habitsDeleted
+                : localizedErrorMessage(l10n, error));
         if (error == null) setState(() => _expanded.remove(habit.id));
       });
       return;
@@ -96,7 +115,8 @@ class _HabitsPageState extends ConsumerState<HabitsPage> {
         'unarchive' => l10n.habitsUnarchived,
         _ => l10n.habitsSaved,
       };
-      showHabitsSnack(context, error == null ? success : localizedErrorMessage(l10n, error));
+      showHabitsSnack(context,
+          error == null ? success : localizedErrorMessage(l10n, error));
     });
   }
 
@@ -154,7 +174,7 @@ class _HabitsPageState extends ConsumerState<HabitsPage> {
         action: AppButton(
           label: l10n.habitsNew,
           icon: Icons.add_rounded,
-          onPressed: () => showHabitsSheet(context, const HabitForm()),
+          onPressed: () => showOrbitComposer(context, ref, initialKind: OrbitKind.habit),
         ),
       ),
       onRetry: () => ref.invalidate(habitsControllerProvider),
@@ -197,9 +217,17 @@ class _HabitsPageState extends ConsumerState<HabitsPage> {
             AppButton(
               label: l10n.habitsNew,
               icon: Icons.add_rounded,
-              onPressed: () => showHabitsSheet(context, const HabitForm()),
+              onPressed: () => showOrbitComposer(context, ref, initialKind: OrbitKind.habit),
             ),
           ],
+        ),
+        const SizedBox(height: Space.md),
+        AreaFilterChips(
+          selectedAreaId: _areaId,
+          onChanged: (areaId) {
+            setState(() => _areaId = areaId);
+            ref.read(habitsControllerProvider.notifier).setAreaFilter(areaId);
+          },
         ),
         const SizedBox(height: Space.md),
         Expanded(
@@ -208,9 +236,16 @@ class _HabitsPageState extends ConsumerState<HabitsPage> {
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               children: [
-                AppPanel(title: l10n.habitsTodayTitle, child: _buildToday(context, due)),
+                const HabitSuggestionsSection(),
+                AppPanel(
+                    title: l10n.habitsTodayTitle,
+                    child: _buildToday(context, due)),
                 const SizedBox(height: Space.md),
-                AppPanel(title: l10n.habitsAllTitle, child: _buildAll(context, habits)),
+                AppPanel(
+                    title: l10n.habitsAllTitle,
+                    child: _buildAll(context, habits)),
+                const SizedBox(height: Space.md),
+                const HabitsPhase2Section(),
               ],
             ),
           ),
@@ -244,7 +279,8 @@ class _DueTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(due.habit.title, style: t.heading, maxLines: 2, overflow: TextOverflow.ellipsis),
+          Text(due.habit.title,
+              style: t.heading, maxLines: 2, overflow: TextOverflow.ellipsis),
           const SizedBox(height: Space.xs),
           Wrap(
             spacing: Space.xs,
@@ -258,8 +294,11 @@ class _DueTile extends StatelessWidget {
                   icon: Icons.local_fire_department_rounded,
                 ),
               if (due.isCompletedToday)
-                AppBadge(label: l10n.habitsCompletedToday, tone: BadgeTone.success),
-              if (due.isSkippedToday) AppBadge(label: l10n.habitsSkippedToday, tone: BadgeTone.neutral),
+                AppBadge(
+                    label: l10n.habitsCompletedToday, tone: BadgeTone.success),
+              if (due.isSkippedToday)
+                AppBadge(
+                    label: l10n.habitsSkippedToday, tone: BadgeTone.neutral),
             ],
           ),
           if (!done) ...[
@@ -321,7 +360,10 @@ class _HabitTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(habit.title, style: t.heading, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    Text(habit.title,
+                        style: t.heading,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis),
                     if (habit.description.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(
@@ -341,23 +383,37 @@ class _HabitTile extends StatelessWidget {
                           label: habitStatusLabel(l10n, habit.status),
                           tone: habitStatusTone(habit.status),
                         ),
-                        Text(habitScheduleSummary(l10n, habit.schedule), style: t.caption),
+                        Text(habitScheduleSummary(l10n, habit.schedule),
+                            style: t.caption),
                         if (streak != null && streak > 0)
-                          AppBadge(label: l10n.habitsStreakBadge(streak), tone: BadgeTone.warning),
+                          AppBadge(
+                              label: l10n.habitsStreakBadge(streak),
+                              tone: BadgeTone.warning),
+                        AreaChip(
+                            areaId: habit.areaId,
+                            areaName: habit.areaName,
+                            areaColor: habit.areaColor),
                       ],
                     ),
+                    if (habit.rollup != null) ...[
+                      const SizedBox(height: Space.sm),
+                      RollupChips(rollup: habit.rollup),
+                    ],
                   ],
                 ),
               ),
               AppIconButton(
-                icon: expanded ? Icons.expand_less_rounded : Icons.insights_outlined,
+                icon: expanded
+                    ? Icons.expand_less_rounded
+                    : Icons.insights_outlined,
                 tooltip: l10n.habitsHistoryAction,
                 selected: expanded,
                 onPressed: onToggle,
               ),
               PopupMenuButton<String>(
                 tooltip: l10n.habitsActions,
-                icon: Icon(Icons.more_vert_rounded, size: 18, color: c.textSecondary),
+                icon: Icon(Icons.more_vert_rounded,
+                    size: 18, color: c.textSecondary),
                 color: c.surfaceRaised,
                 surfaceTintColor: Colors.transparent,
                 position: PopupMenuPosition.under,
@@ -370,7 +426,15 @@ class _HabitTile extends StatelessWidget {
           if (expanded)
             Padding(
               padding: const EdgeInsets.only(top: Space.sm),
-              child: HabitHistoryPanel(habitId: habit.id),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  HabitHistoryPanel(habitId: habit.id),
+                  const SizedBox(height: Space.md),
+                  RelationsSection(
+                      entityType: EntityTypes.habit, entityId: habit.id),
+                ],
+              ),
             ),
         ],
       ),

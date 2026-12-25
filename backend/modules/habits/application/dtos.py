@@ -65,6 +65,8 @@ class HabitCompletionDTO(BaseDTO):
     status: CompletionStatus
     completed_at: Optional[datetime]
     notes: str
+    is_freeze: bool = False
+    is_rest: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -84,6 +86,23 @@ class HabitDTO(BaseDTO):
     statistics: HabitStatisticsDTO
     start_date: date
     end_date: Optional[date] = None
+    area_id: Optional[uuid.UUID] = None
+    area_name: Optional[str] = None
+    area_color: Optional[str] = None
+    category_id: Optional[uuid.UUID] = None
+    tag_ids: List[uuid.UUID] = Field(default_factory=list)
+    rollup: dict = Field(default_factory=dict)
+    kind: str = "build"
+    cue: str = ""
+    routine_stack: str = ""
+    routine_order: int = 0
+    waitlisted: bool = False
+    rest_weekdays: list = Field(default_factory=list)
+    strength: float = 0.0
+    strength_score: float = 0.0
+    xp: int = 0
+    xp_per_completion: int = 10
+    goal_id: Optional[uuid.UUID] = None
     archived_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime

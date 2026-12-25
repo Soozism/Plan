@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../../utils/jalali.dart' show isFaLocale;
+import '../../utils/money.dart';
 import '../tokens.dart';
 import '../typography.dart';
 
@@ -57,7 +59,11 @@ class AppTextField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: t.label.copyWith(color: c.textSecondary)),
+        Semantics(
+            label: label,
+            child: ExcludeSemantics(
+                child: Text(label,
+                    style: t.label.copyWith(color: c.textSecondary)))),
         const SizedBox(height: Space.labelGap),
         TextFormField(
           controller: controller,
@@ -82,12 +88,15 @@ class AppTextField extends StatelessWidget {
             prefixIcon: prefixIcon == null
                 ? null
                 : Padding(
-                    padding: const EdgeInsetsDirectional.only(start: 10, end: 6),
+                    padding:
+                        const EdgeInsetsDirectional.only(start: 10, end: 6),
                     child: Icon(prefixIcon, size: 16, color: c.textTertiary),
                   ),
-            prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+            prefixIconConstraints:
+                const BoxConstraints(minWidth: 0, minHeight: 0),
             suffixIcon: suffix,
-            suffixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+            suffixIconConstraints:
+                const BoxConstraints(minWidth: 0, minHeight: 0),
           ),
         ),
         if (helper != null && errorText == null) ...[
@@ -163,16 +172,18 @@ class _AppSearchFieldState extends State<AppSearchField> {
             ? Padding(
                 padding: const EdgeInsetsDirectional.only(end: 4),
                 child: IconButton(
-                  tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
-                  icon: Icon(Icons.close_rounded, size: 16, color: c.textTertiary),
+                  tooltip:
+                      MaterialLocalizations.of(context).deleteButtonTooltip,
+                  icon: Icon(Icons.close_rounded,
+                      size: 16, color: c.textTertiary),
                   onPressed: () {
                     widget.controller.clear();
                     widget.onChanged?.call('');
                   },
                   style: IconButton.styleFrom(
-                    minimumSize: const Size(28, 28),
+                    minimumSize: const Size(40, 40),
                     padding: EdgeInsets.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    tapTargetSize: MaterialTapTargetSize.padded,
                   ),
                 ),
               )
@@ -202,7 +213,87 @@ class _Keycap extends StatelessWidget {
         borderRadius: const BorderRadius.all(Radius.circular(4)),
         border: Border.all(color: c.border),
       ),
-      child: Text(label, style: context.type.caption.copyWith(fontSize: 11, height: 1)),
+      child: Text(label,
+          style: context.type.caption.copyWith(fontSize: 11, height: 1)),
+    );
+  }
+}
+
+/// Currency picker: IRR (ریال) first and default, other supported
+/// codes after it. A current value outside the supported list is kept
+/// as an extra option so existing multi-currency records never lose
+/// their code.
+class AppCurrencyField extends StatelessWidget {
+  const AppCurrencyField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    this.enabled = true,
+  });
+
+  final String label;
+
+  /// ISO currency code, e.g. `IRR`.
+  final String value;
+  final ValueChanged<String> onChanged;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final current = normalizeCurrencyCode(value);
+    final codes = [
+      if (!supportedCurrencyCodes.contains(current)) current,
+      ...supportedCurrencyCodes,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label, style: t.label.copyWith(color: c.textSecondary)),
+        const SizedBox(height: Space.labelGap),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          constraints: const BoxConstraints(minHeight: Space.controlHeight),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: Radii.allSm,
+            border: Border.all(color: c.borderStrong),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              value: current,
+              isExpanded: true,
+              isDense: true,
+              dropdownColor: c.surfaceRaised,
+              icon: Icon(Icons.keyboard_arrow_down_rounded,
+                  size: 18, color: c.textTertiary),
+              style: t.body.copyWith(color: c.textPrimary),
+              items: [
+                for (final code in codes)
+                  DropdownMenuItem<String>(
+                    value: code,
+                    child: Text(
+                      code == defaultCurrencyCode && isFaLocale(locale)
+                          ? '$code · ریال'
+                          : code,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: enabled
+                  ? (code) {
+                      if (code != null) onChanged(code);
+                    }
+                  : null,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

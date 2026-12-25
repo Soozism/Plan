@@ -90,7 +90,7 @@ class TestGoalModel:
         progress = goal.calculate_progress()
         assert progress["total"] == 2
         assert progress["completed"] == 1
-        assert progress["percentage"] == Decimal("50.00")
+        assert progress["percentage"] == Decimal("75.00")  # partial credit
 
 
 class TestKeyResultModel:
@@ -472,5 +472,113 @@ class TestGoalsApiRegression:
         progress = response.data["progress"]
         assert progress["completed"] == 1
         assert progress["total"] == 2
-        assert Decimal(str(progress["percentage"])) == Decimal("50.00")
+        assert Decimal(str(progress["percentage"])) == Decimal("75.00")
         assert progress["is_complete"] is False
+
+
+# ---------------------------------------------------------------------------
+# Slice B regression tests (2026-12-23)
+# ---------------------------------------------------------------------------
+
+
+def _api_client(user):
+    from rest_framework.test import APIClient
+
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client
+
+
+@pytest.mark.django_db
+class TestGoalsApiRegressions:
+    def test_milestones_upcoming_days_and_overdue(self, user):
+        """upcoming_days string crashed timedelta; overdue filter was empty."""
+        client = _api_client(user)
+        response = client.post(
+            "/api/v1/goals/goals/",
+            {"title": "G", "goal_type": "long_term"},
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        goal_id = response.data["id"]
+        past = (timezone.now().date() - timedelta(days=3)).isoformat()
+        response = client.post(
+            "/api/v1/goals/milestones/",
+            {"goal_id": goal_id, "title": "Late", "due_date": past},
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+
+        response = client.get("/api/v1/goals/milestones/?upcoming_days=7")
+        assert response.status_code == 200, response.content
+
+        response = client.get("/api/v1/goals/milestones/?status=overdue")
+        assert response.status_code == 200, response.content
+        assert response.data["total"] == 1
+
+        response = client.get("/api/v1/goals/milestones/?upcoming_days=abc")
+        assert response.status_code == 400, response.content
+
+    def test_parent_goal_must_exist(self, user):
+        import uuid
+
+        client = _api_client(user)
+        response = client.post(
+            "/api/v1/goals/goals/",
+            {
+                "title": "Child",
+                "goal_type": "short_term",
+                "parent_goal_id": str(uuid.uuid4()),
+            },
+            format="json",
+        )
+        assert response.status_code in (400, 404), response.content
+
+    def test_cascade_delete_soft_deletes_children(self, user):
+        client = _api_client(user)
+        response = client.post(
+            "/api/v1/goals/goals/",
+            {"title": "G", "goal_type": "long_term"},
+            format="json",
+        )
+        goal_id = response.data["id"]
+        response = client.post(
+            "/api/v1/goals/key-results/",
+            {
+                "goal_id": goal_id,
+                "title": "KR",
+                "key_result_type": "number",
+                "target_value": "10",
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        kr_id = response.data["id"]
+
+        response = client.delete(f"/api/v1/goals/goals/{goal_id}/?cascade=true")
+        assert response.status_code == 204, response.content
+        # Soft-deleted, not hard-deleted.
+        kr = KeyResult.objects.get(id=kr_id)
+        assert kr.is_deleted is True
+
+    def test_pagination_and_ordering_params(self, user):
+        client = _api_client(user)
+        for title in ("Alpha", "Beta"):
+            response = client.post(
+                "/api/v1/goals/goals/",
+                {"title": title, "goal_type": "long_term"},
+                format="json",
+            )
+            assert response.status_code == 201, response.content
+
+        response = client.get("/api/v1/goals/goals/?page=1&page_size=1")
+        assert response.status_code == 200, response.content
+        assert response.data["total"] == 2
+        assert len(response.data["items"]) == 1
+
+        response = client.get("/api/v1/goals/goals/?ordering=-title")
+        assert response.status_code == 200, response.content
+        assert response.data["items"][0]["title"] == "Beta"
+
+        response = client.get("/api/v1/goals/goals/?ordering=bogus")
+        assert response.status_code == 400, response.content

@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../../app/widgets/orbit_composer.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
 import '../../../core/design_system/components/async_region.dart';
@@ -10,10 +10,16 @@ import '../../../core/design_system/components/surfaces.dart';
 import '../../../core/design_system/tokens.dart';
 import '../../../core/design_system/typography.dart';
 import '../data/goals_repository.dart';
+import '../../boards/domain/boards.dart';
+import '../../boards/presentation/board_widgets.dart';
+import '../../boards/presentation/module_boards.dart';
 import '../domain/goal.dart';
 import 'goals_controller.dart';
 import 'goals_forms.dart';
 import 'goals_labels.dart';
+import '../../../core/utils/jalali.dart';
+import '../../relations/presentation/area_widgets.dart';
+import '../../relations/presentation/related_panel.dart';
 
 class GoalsPage extends ConsumerStatefulWidget {
   const GoalsPage({super.key});
@@ -24,10 +30,14 @@ class GoalsPage extends ConsumerStatefulWidget {
 
 class _GoalsPageState extends ConsumerState<GoalsPage> {
   GoalStatus? _status;
+  String? _areaId;
+  ViewLayout _layout = ViewLayout.list;
 
   void _apply(GoalStatus? status) {
     setState(() => _status = status);
-    ref.read(goalsControllerProvider.notifier).applyFilter(GoalsQuery(status: status));
+    ref
+        .read(goalsControllerProvider.notifier)
+        .applyFilter(GoalsQuery(status: status, areaId: _areaId));
   }
 
   @override
@@ -43,11 +53,25 @@ class _GoalsPageState extends ConsumerState<GoalsPage> {
           subtitle: l10n.goalsSubtitle,
           actions: [
             AppButton(
+              label: l10n.p3GoalTree,
+              icon: Icons.account_tree_outlined,
+              variant: AppButtonVariant.secondary,
+              onPressed: () => context.go('/goals/tree'),
+            ),
+            AppButton(
               label: l10n.goalsNew,
               icon: Icons.add_rounded,
-              onPressed: () => showGoalsSheet(context, const GoalForm()),
+              onPressed: () => showOrbitComposer(context, ref, initialKind: OrbitKind.goal),
             ),
           ],
+        ),
+        const SizedBox(height: Space.md),
+        AreaFilterChips(
+          selectedAreaId: _areaId,
+          onChanged: (areaId) {
+            setState(() => _areaId = areaId);
+            _apply(_status);
+          },
         ),
         const SizedBox(height: Space.md),
         SingleChildScrollView(
@@ -71,48 +95,67 @@ class _GoalsPageState extends ConsumerState<GoalsPage> {
           ),
         ),
         const SizedBox(height: Space.md),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () => ref.read(goalsControllerProvider.notifier).refresh(),
-            child: AsyncRegion<GoalListState>(
-              value: goals,
-              loading: const SingleChildScrollView(
-                physics: AlwaysScrollableScrollPhysics(),
-                child: SkeletonRows(rows: 6),
-              ),
-              isEmpty: (state) => state.items.isEmpty,
-              empty: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                child: EmptyState(
-                  icon: Icons.flag_outlined,
-                  title: _status == null ? l10n.goalsEmptyTitle : l10n.goalsEmptyFilteredTitle,
-                  body: _status == null ? l10n.goalsEmptyBody : l10n.goalsEmptyFilteredBody,
-                  action: _status == null
-                      ? AppButton(
-                          label: l10n.goalsNew,
-                          icon: Icons.add_rounded,
-                          onPressed: () => showGoalsSheet(context, const GoalForm()),
-                        )
-                      : null,
+        ViewSwitcherBar(
+          module: 'goals',
+          layout: _layout,
+          groupBy: 'health',
+          onLayoutChanged: (v) => setState(() => _layout = v),
+        ),
+        const SizedBox(height: Space.md),
+        if (_layout == ViewLayout.board)
+          const Expanded(child: GoalsBoard())
+        else
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () =>
+                  ref.read(goalsControllerProvider.notifier).refresh(),
+              child: AsyncRegion<GoalListState>(
+                value: goals,
+                loading: const SingleChildScrollView(
+                  physics: AlwaysScrollableScrollPhysics(),
+                  child: SkeletonRows(rows: 6),
                 ),
-              ),
-              onRetry: () => ref.invalidate(goalsControllerProvider),
-              builder: (state) => ListView.separated(
-                physics: const AlwaysScrollableScrollPhysics(),
-                itemCount: state.items.length,
-                separatorBuilder: (_, __) => const SizedBox(height: Space.sm),
-                itemBuilder: (_, index) => _GoalTile(goal: state.items[index]),
+                isEmpty: (state) => state.items.isEmpty,
+                empty: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  child: EmptyState(
+                    icon: Icons.flag_outlined,
+                    title: _status == null
+                        ? l10n.goalsEmptyTitle
+                        : l10n.goalsEmptyFilteredTitle,
+                    body: _status == null
+                        ? l10n.goalsEmptyBody
+                        : l10n.goalsEmptyFilteredBody,
+                    action: _status == null
+                        ? AppButton(
+                            label: l10n.goalsNew,
+                            icon: Icons.add_rounded,
+                            onPressed: () =>
+                                showOrbitComposer(context, ref, initialKind: OrbitKind.goal),
+                          )
+                        : null,
+                  ),
+                ),
+                onRetry: () => ref.invalidate(goalsControllerProvider),
+                scrollableError: true,
+                builder: (state) => ListView.separated(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  itemCount: state.items.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: Space.sm),
+                  itemBuilder: (_, index) =>
+                      _GoalTile(goal: state.items[index]),
+                ),
               ),
             ),
           ),
-        ),
       ],
     );
   }
 }
 
 class _FilterChip extends StatelessWidget {
-  const _FilterChip({required this.label, required this.selected, required this.onTap});
+  const _FilterChip(
+      {required this.label, required this.selected, required this.onTap});
 
   final String label;
   final bool selected;
@@ -132,8 +175,11 @@ class _FilterChip extends StatelessWidget {
         borderRadius: Radii.allMd,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
-          child: Text(label, style: t.label.copyWith(color: selected ? c.accentText : c.textSecondary)),
+          padding: const EdgeInsets.symmetric(
+              horizontal: Space.md, vertical: Space.sm),
+          child: Text(label,
+              style: t.label
+                  .copyWith(color: selected ? c.accentText : c.textSecondary)),
         ),
       ),
     );
@@ -161,31 +207,48 @@ class _GoalTile extends ConsumerWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        hoverColor: c.surfaceHover,
         onTap: () => context.push('/goals/${goal.id}'),
         child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(Space.md, Space.sm, Space.xs, Space.sm),
+          padding: const EdgeInsetsDirectional.fromSTEB(
+              Space.md, Space.sm, Space.xs, Space.sm),
           child: Row(
             children: [
+              Container(width: 3, height: 64, decoration: BoxDecoration(color: c.jewelFor((goal.areaColor ?? '').isEmpty ? goal.title : goal.areaColor!), borderRadius: Radii.allFull)),
+              const SizedBox(width: Space.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(goal.title, style: t.heading, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    Text(goal.title,
+                        style: t.heading,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis),
                     const SizedBox(height: Space.xs),
                     Wrap(
                       spacing: Space.xs,
                       runSpacing: Space.xs,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        AppBadge(label: goalStatusLabel(l10n, goal.status), tone: goalStatusTone(goal.status)),
+                        AppBadge(
+                            label: goalStatusLabel(l10n, goal.status),
+                            tone: goalStatusTone(goal.status)),
                         AppBadge(label: goalTypeLabel(l10n, goal.goalType)),
+                        AreaChip(
+                            areaId: goal.areaId,
+                            areaName: goal.areaName,
+                            areaColor: goal.areaColor),
                         if (goal.targetDate != null)
                           Text(
-                            '${l10n.goalsTargetDateLabel}: ${DateFormat.yMMMd(locale).format(goal.targetDate!)}',
+                            '${l10n.goalsTargetDateLabel}: ${formatAppDate(goal.targetDate!, locale)}',
                             style: t.caption,
                           ),
                       ],
                     ),
+                    if (goal.rollup != null) ...[
+                      const SizedBox(height: Space.sm),
+                      RollupChips(rollup: goal.rollup),
+                    ],
                     if (progress != null) ...[
                       const SizedBox(height: Space.sm),
                       GoalProgressBar(progress: progress),
@@ -201,11 +264,13 @@ class _GoalTile extends ConsumerWidget {
               ),
               PopupMenuButton<String>(
                 tooltip: l10n.goalsActions,
-                icon: Icon(Icons.more_vert_rounded, size: 18, color: c.textSecondary),
+                icon: Icon(Icons.more_vert_rounded,
+                    size: 18, color: c.textSecondary),
                 color: c.surfaceRaised,
                 surfaceTintColor: Colors.transparent,
                 position: PopupMenuPosition.under,
-                onSelected: (action) => handleGoalAction(context, ref, goal, action),
+                onSelected: (action) =>
+                    handleGoalAction(context, ref, goal, action),
                 itemBuilder: (ctx) => goalActionMenu(ctx, goal),
               ),
             ],

@@ -21,7 +21,7 @@ class TaskRepository(BaseRepository):
 
     def for_owner(self, owner, include_deleted: bool = False):
         qs = super().for_owner(owner, include_deleted)
-        return qs.select_related("project", "project_node", "parent_task", "category").prefetch_related("tags")
+        return qs.select_related("project", "project_node", "goal", "parent_task", "category", "area").prefetch_related("tags")
 
     def get_for_date(self, owner, start: datetime, end: datetime) -> List[Task]:
         """Get tasks due or starting in date range."""
@@ -93,23 +93,22 @@ class CalendarEventRepository(BaseRepository):
 
     def for_owner(self, owner, include_deleted: bool = False):
         qs = super().for_owner(owner, include_deleted)
-        return qs.select_related("task").prefetch_related("contacts")
+        return qs.select_related("task", "habit", "area").prefetch_related("contacts")
 
     def get_events_in_range(self, owner_id: uuid.UUID, start: datetime, end: datetime) -> List[CalendarEvent]:
         """Get all events in range including recurring expansions."""
-        # Get non-recurring events
+        # Non-recurring events overlapping the range (an event that
+        # starts before the range but ends inside it still belongs).
         events = list(self.for_owner(owner_id).filter(
-            start__gte=start, end__lte=end,
+            start__lt=end, end__gt=start,
             recurrence_rule__exact=""
         ))
 
-        # Get recurring events and expand
+        # Recurring events that started before the range end; expansion
+        # decides which occurrences fall inside.
         recurring = self.for_owner(owner_id).filter(
             recurrence_rule__gt="",
             start__lte=end,
-        ).exclude(
-            # Exclude events that end before range start
-            models.Q(end__lt=start) & ~models.Q(recurrence_rule__gt="")
         )
 
         for event in recurring:
@@ -126,21 +125,35 @@ class CalendarEventRepository(BaseRepository):
         if not event.recurrence_rule:
             return [event]
 
-        occurrences = get_occurrences_in_range(
-            event.recurrence_rule,
-            event.start,
-            start,
-            end,
-            Timezone(name=event.timezone),
-        )
+        try:
+            tz = Timezone(name=event.timezone)
+        except ValueError:
+            tz = Timezone.UTC()
+        try:
+            occurrences = get_occurrences_in_range(
+                event.recurrence_rule,
+                event.start,
+                start,
+                end,
+                tz,
+            )
+        except Exception:
+            # A malformed stored RRULE must not 500 the whole calendar;
+            # new rules are validated on write.
+            return []
 
+        # Exceptions are stored as ISO strings; compare in that form.
+        exceptions = {
+            str(exc) for exc in (event.recurrence_exceptions or [])
+        }
         expanded = []
         for occ_start in occurrences:
-            # Check if this occurrence is an exception
-            if occ_start in event.recurrence_exceptions:
+            if occ_start.isoformat() in exceptions or str(occ_start) in exceptions:
                 continue
 
-            # Create virtual event for this occurrence
+            # Create virtual event for this occurrence. Copy timestamps
+            # too: the DTO requires created_at/updated_at, and a virtual
+            # instance otherwise has None there (pydantic 500).
             duration = event.end - event.start
             virtual_event = CalendarEvent(
                 id=event.id,
@@ -154,8 +167,14 @@ class CalendarEventRepository(BaseRepository):
                 all_day=event.all_day,
                 location=event.location,
                 status=event.status,
-                recurrence_rule="",  # Don't recurse
+                recurrence_rule=event.recurrence_rule,
+                recurrence_exceptions=event.recurrence_exceptions,
+                reminder_minutes=event.reminder_minutes,
                 task_id=event.task_id,
+                habit_id=event.habit_id,
+                area_id=event.area_id,
+                created_at=event.created_at,
+                updated_at=event.updated_at,
             )
             expanded.append(virtual_event)
 
@@ -183,7 +202,9 @@ class TimeEntryRepository(BaseRepository):
 
     def get_running_timer(self, owner_id: uuid.UUID) -> Optional[TimeEntry]:
         """Get currently running timer for owner."""
-        return self.model.objects.filter(owner_id=owner_id, is_running=True).first()
+        return self.model.objects.filter(
+            owner_id=owner_id, is_running=True, is_deleted=False
+        ).first()
 
     def get_total_time(self, owner_id: uuid.UUID, task_id: uuid.UUID = None,
                        start_date: date = None, end_date: date = None) -> timedelta:

@@ -24,6 +24,14 @@ from modules.planner.infrastructure.models import (
 from modules.planner.domain.enums import (
     TaskStatus, TaskPriority, EventType, DependencyType,
 )
+from shared.domain.value_objects import Timezone
+
+
+def _validate_timezone(value):
+    try:
+        return Timezone(name=value).name
+    except ValueError:
+        raise serializers.ValidationError(f"Invalid timezone: {value}")
 
 
 def _enum_value(value):
@@ -108,10 +116,12 @@ class TaskSerializer(serializers.ModelSerializer):
     project_node = serializers.UUIDField(
         source="project_node_id", read_only=True, allow_null=True
     )
-    # ``goal`` is not a model field (commented out); the DTO carries
-    # ``goal_id``.  Keep the wire key for the frontend, always null
-    # until the relation exists.
     goal = serializers.SerializerMethodField()
+    goal_id = serializers.SerializerMethodField()
+    goal_name = serializers.SerializerMethodField()
+    habit_id = serializers.SerializerMethodField()
+    contact_ids = serializers.SerializerMethodField()
+    note_ids = serializers.SerializerMethodField()
     parent_task = serializers.UUIDField(
         source="parent_task_id", read_only=True, allow_null=True
     )
@@ -120,8 +130,22 @@ class TaskSerializer(serializers.ModelSerializer):
     tag_details = serializers.SerializerMethodField()
     category = serializers.UUIDField(source="category_id", read_only=True, allow_null=True)
     category_name = serializers.SerializerMethodField()
+    area = serializers.SerializerMethodField()
+    area_id = serializers.SerializerMethodField()
+    area_name = serializers.SerializerMethodField()
+    area_color = serializers.SerializerMethodField()
     is_overdue = serializers.SerializerMethodField()
     subtasks_count = serializers.SerializerMethodField()
+    horizon = serializers.SerializerMethodField()
+    rollover_count = serializers.SerializerMethodField()
+    milestone = serializers.SerializerMethodField()
+    milestone_id = serializers.SerializerMethodField()
+    board_order = serializers.SerializerMethodField()
+    is_blocked = serializers.SerializerMethodField()
+    blocked_by = serializers.SerializerMethodField()
+    blocking = serializers.SerializerMethodField()
+    is_next_action = serializers.SerializerMethodField()
+    people = serializers.SerializerMethodField()
 
     class Meta:
         model = Task
@@ -130,9 +154,14 @@ class TaskSerializer(serializers.ModelSerializer):
             "start_date", "due_date", "completed_at", "cancelled_at", "archived_at",
             "estimated_duration", "actual_duration",
             "project", "project_name", "project_node",
-            "goal", "parent_task", "parent_task_title",
+            "goal", "goal_id", "goal_name", "habit_id", "contact_ids",
+            "note_ids", "parent_task", "parent_task_title",
             "tags", "tag_details", "category", "category_name",
+            "area", "area_id", "area_name", "area_color",
             "is_overdue", "subtasks_count",
+            "horizon", "rollover_count", "milestone", "milestone_id",
+            "board_order", "is_blocked", "blocked_by", "blocking",
+            "is_next_action", "people",
             "created_at", "updated_at",
         ]
         read_only_fields = fields
@@ -149,6 +178,32 @@ class TaskSerializer(serializers.ModelSerializer):
     def get_goal(self, obj):
         goal_id = getattr(obj, "goal_id", None)
         return str(goal_id) if goal_id else None
+
+    def get_goal_id(self, obj):
+        return self.get_goal(obj)
+
+    def get_goal_name(self, obj):
+        return getattr(obj, "goal_name", None) or _related_name(
+            obj, "goal", "title")
+
+    def _link_ids(self, obj):
+        habit_id = getattr(obj, "habit_id", None)
+        contact_ids = getattr(obj, "contact_ids", None)
+        note_ids = getattr(obj, "note_ids", None)
+        if contact_ids is None and hasattr(obj, "_meta"):
+            from modules.planner.application.services import _task_link_ids
+            habit_id, contact_ids, note_ids = _task_link_ids(obj.owner_id, obj.id)
+        return habit_id, contact_ids or [], note_ids or []
+
+    def get_habit_id(self, obj):
+        habit_id = self._link_ids(obj)[0]
+        return str(habit_id) if habit_id else None
+
+    def get_contact_ids(self, obj):
+        return [str(i) for i in self._link_ids(obj)[1]]
+
+    def get_note_ids(self, obj):
+        return [str(i) for i in self._link_ids(obj)[2]]
 
     def get_parent_task_title(self, obj):
         return getattr(obj, "parent_task_title", None) or _related_name(
@@ -173,9 +228,72 @@ class TaskSerializer(serializers.ModelSerializer):
     def get_category_name(self, obj):
         return getattr(obj, "category_name", None) or _related_name(obj, "category")
 
+    def get_area_id(self, obj):
+        value = getattr(obj, "area_id", None)
+        return str(value) if value else None
+
+    def get_area(self, obj):
+        return self.get_area_id(obj)
+
+    def get_area_name(self, obj):
+        return getattr(obj, "area_name", None) or _related_name(obj, "area")
+
+    def get_area_color(self, obj):
+        return getattr(obj, "area_color", None) or _related_name(
+            obj, "area", "color")
+
     def get_is_overdue(self, obj):
         value = getattr(obj, "is_overdue", False)
         return bool(value() if callable(value) else value)
+
+    def get_horizon(self, obj):
+        return getattr(obj, "horizon", None) or "inbox"
+
+    def get_rollover_count(self, obj):
+        return getattr(obj, "rollover_count", 0) or 0
+
+    def get_milestone_id(self, obj):
+        value = getattr(obj, "milestone_id", None)
+        return str(value) if value else None
+
+    def get_milestone(self, obj):
+        return self.get_milestone_id(obj)
+
+    def get_board_order(self, obj):
+        return getattr(obj, "board_order", 0) or 0
+
+    def _dependency(self, obj):
+        if hasattr(obj, "is_blocked") and not hasattr(obj, "_meta"):
+            return {"is_blocked": bool(obj.is_blocked),
+                    "blocked_by": getattr(obj, "blocked_by", []) or [],
+                    "blocking": getattr(obj, "blocking", []) or [],
+                    "is_next_action": bool(getattr(obj, "is_next_action", False))}
+        if hasattr(obj, "_meta"):
+            from modules.relations.application.phase2 import dependency_info
+            return dependency_info(obj.owner, obj)
+        return {"is_blocked": False, "blocked_by": [], "blocking": [],
+                "is_next_action": False}
+
+    def get_is_blocked(self, obj):
+        return self._dependency(obj)["is_blocked"]
+
+    def get_blocked_by(self, obj):
+        return self._dependency(obj)["blocked_by"]
+
+    def get_blocking(self, obj):
+        return self._dependency(obj)["blocking"]
+
+    def get_is_next_action(self, obj):
+        return self._dependency(obj)["is_next_action"]
+
+    def get_people(self, obj):
+        owner_id = getattr(obj, "owner_id", None)
+        if not owner_id:
+            return []
+        from django.contrib.auth import get_user_model
+        from modules.relations.application.phase2 import involvements
+        owner = get_user_model().objects.filter(id=owner_id).first()
+        return involvements(owner, "task", obj.id) if owner else []
 
     def get_subtasks_count(self, obj):
         subtasks = getattr(obj, "subtasks", None)
@@ -238,11 +356,16 @@ class CalendarEventSerializer(serializers.ModelSerializer):
     contact_details = serializers.SerializerMethodField()
     task = serializers.UUIDField(source="task_id", read_only=True, allow_null=True)
     task_title = serializers.SerializerMethodField()
-    # ``habit`` is not a model field (commented out); the DTO carries
-    # ``habit_id``.  Keep the wire keys for the frontend.
     habit = serializers.SerializerMethodField()
+    habit_id = serializers.SerializerMethodField()
     habit_title = serializers.SerializerMethodField()
+    area = serializers.SerializerMethodField()
+    area_id = serializers.SerializerMethodField()
+    area_name = serializers.SerializerMethodField()
+    area_color = serializers.SerializerMethodField()
     duration = serializers.SerializerMethodField()
+    source = serializers.SerializerMethodField()
+    source_contact_event_id = serializers.SerializerMethodField()
 
     class Meta:
         model = CalendarEvent
@@ -250,7 +373,9 @@ class CalendarEventSerializer(serializers.ModelSerializer):
             "id", "title", "description", "event_type", "start", "end",
             "timezone", "all_day", "location", "contacts", "contact_details",
             "status", "recurrence_rule", "recurrence_exceptions", "reminder_minutes",
-            "task", "task_title", "habit", "habit_title", "duration",
+            "task", "task_title", "habit", "habit_id", "habit_title", "duration",
+            "area", "area_id", "area_name", "area_color",
+            "source", "source_contact_event_id",
             "created_at", "updated_at",
         ]
         read_only_fields = fields
@@ -283,8 +408,26 @@ class CalendarEventSerializer(serializers.ModelSerializer):
         habit_id = getattr(obj, "habit_id", None)
         return str(habit_id) if habit_id else None
 
+    def get_habit_id(self, obj):
+        return self.get_habit(obj)
+
     def get_habit_title(self, obj):
-        return _related_name(obj, "habit", "title")
+        return getattr(obj, "habit_title", None) or _related_name(
+            obj, "habit", "title")
+
+    def get_area_id(self, obj):
+        value = getattr(obj, "area_id", None)
+        return str(value) if value else None
+
+    def get_area(self, obj):
+        return self.get_area_id(obj)
+
+    def get_area_name(self, obj):
+        return getattr(obj, "area_name", None) or _related_name(obj, "area")
+
+    def get_area_color(self, obj):
+        return getattr(obj, "area_color", None) or _related_name(
+            obj, "area", "color")
 
     def get_duration(self, obj):
         duration = getattr(obj, "duration", None)
@@ -293,6 +436,13 @@ class CalendarEventSerializer(serializers.ModelSerializer):
         if duration is None:
             return None
         return serializers.DurationField().to_representation(duration)
+
+    def get_source(self, obj):
+        return getattr(obj, "source", "") or ""
+
+    def get_source_contact_event_id(self, obj):
+        value = getattr(obj, "source_contact_event_id", None)
+        return str(value) if value else None
 
 
 class CalendarEventCreateSerializer(CalendarEventSerializer):
@@ -326,20 +476,37 @@ class TimeBlockSerializer(serializers.ModelSerializer):
     """Time block read serializer (DTO- and model-compatible)."""
 
     task = serializers.UUIDField(source="task_id", read_only=True, allow_null=True)
+    task_id = serializers.UUIDField(read_only=True, allow_null=True)
     task_title = serializers.SerializerMethodField()
+    title = serializers.SerializerMethodField()
+    kind = serializers.SerializerMethodField()
     duration = serializers.SerializerMethodField()
+    duration_minutes = serializers.SerializerMethodField()
 
     class Meta:
         model = TimeBlock
         fields = [
-            "id", "task", "task_title", "start", "end", "timezone",
-            "is_completed", "is_cancelled", "duration",
+            "id", "task", "task_id", "task_title", "title", "kind",
+            "start", "end", "timezone",
+            "is_completed", "is_cancelled", "duration", "duration_minutes",
             "created_at", "updated_at",
         ]
         read_only_fields = fields
 
     def get_task_title(self, obj):
         return getattr(obj, "task_title", None) or _related_name(obj, "task", "title")
+
+    def get_title(self, obj):
+        return getattr(obj, "title", "") or self.get_task_title(obj) or ""
+
+    def get_kind(self, obj):
+        return getattr(obj, "kind", None) or "task"
+
+    def get_duration_minutes(self, obj):
+        duration = getattr(obj, "duration", None)
+        if duration is None and getattr(obj, "start", None) and getattr(obj, "end", None):
+            duration = obj.end - obj.start
+        return int(duration.total_seconds() // 60) if duration else None
 
     def get_duration(self, obj):
         duration = getattr(obj, "duration", None)
@@ -435,20 +602,43 @@ class TaskInputSerializer(serializers.Serializer):
     parent_task_id = serializers.UUIDField(required=False, allow_null=True)
     category = serializers.UUIDField(required=False, allow_null=True)
     category_id = serializers.UUIDField(required=False, allow_null=True)
+    area = serializers.UUIDField(required=False, allow_null=True)
+    area_id = serializers.UUIDField(required=False, allow_null=True)
     tags = serializers.ListField(
         child=serializers.UUIDField(), required=False, allow_null=True
     )
     tag_ids = serializers.ListField(
         child=serializers.UUIDField(), required=False, allow_null=True
     )
+    habit = serializers.UUIDField(required=False, allow_null=True)
+    habit_id = serializers.UUIDField(required=False, allow_null=True)
+    contacts = serializers.ListField(
+        child=serializers.UUIDField(), required=False, allow_null=True)
+    contact_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False, allow_null=True)
+    notes = serializers.ListField(
+        child=serializers.UUIDField(), required=False, allow_null=True)
+    note_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False, allow_null=True)
+    horizon = serializers.ChoiceField(
+        choices=["inbox", "someday", "anytime", "upcoming", "today",
+                 "evening", "logbook"], required=False, allow_null=True)
+    milestone = serializers.UUIDField(required=False, allow_null=True)
+    milestone_id = serializers.UUIDField(required=False, allow_null=True)
+    board_order = serializers.IntegerField(required=False)
 
     def validate(self, attrs):
         return _normalize_aliases(attrs, {
+            "milestone": "milestone_id",
+            "habit": "habit_id",
+            "contacts": "contact_ids",
+            "notes": "note_ids",
             "project": "project_id",
             "project_node": "project_node_id",
             "goal": "goal_id",
             "parent_task": "parent_task_id",
             "category": "category_id",
+            "area": "area_id",
             "tags": "tag_ids",
         })
 
@@ -481,18 +671,24 @@ class CalendarEventInputSerializer(serializers.Serializer):
         child=serializers.DateTimeField(), required=False
     )
     reminder_minutes = serializers.ListField(
-        child=serializers.IntegerField(), required=False
+        child=serializers.IntegerField(min_value=0), required=False
     )
     task = serializers.UUIDField(required=False, allow_null=True)
     task_id = serializers.UUIDField(required=False, allow_null=True)
     habit = serializers.UUIDField(required=False, allow_null=True)
     habit_id = serializers.UUIDField(required=False, allow_null=True)
+    area = serializers.UUIDField(required=False, allow_null=True)
+    area_id = serializers.UUIDField(required=False, allow_null=True)
+
+    def validate_timezone(self, value):
+        return _validate_timezone(value)
 
     def validate(self, attrs):
         attrs = _normalize_aliases(attrs, {
             "contacts": "contact_ids",
             "task": "task_id",
             "habit": "habit_id",
+            "area": "area_id",
         })
         start, end = attrs.get("start"), attrs.get("end")
         if start is not None and end is not None and end <= start:
@@ -547,11 +743,21 @@ class TimerStartInputSerializer(serializers.Serializer):
 class TimeBlockInputSerializer(serializers.Serializer):
     task = serializers.UUIDField(required=False, allow_null=True)
     task_id = serializers.UUIDField(required=False, allow_null=True)
+    title = serializers.CharField(required=False, allow_blank=True, max_length=500)
+    kind = serializers.ChoiceField(
+        required=False,
+        choices=["task", "focus", "work", "personal", "habit", "event",
+                 "buffer"])
+    force = serializers.BooleanField(required=False)
+    allow_conflict = serializers.BooleanField(required=False)
     start = serializers.DateTimeField(required=False)
     end = serializers.DateTimeField(required=False)
     timezone = serializers.CharField(required=False, max_length=50)
     is_completed = serializers.BooleanField(required=False)
     is_cancelled = serializers.BooleanField(required=False)
+
+    def validate_timezone(self, value):
+        return _validate_timezone(value)
 
     def validate(self, attrs):
         attrs = _normalize_aliases(attrs, {"task": "task_id"})

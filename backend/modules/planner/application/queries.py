@@ -31,10 +31,15 @@ class ListTasksQuery(Query):
     goal_id: Optional[uuid.UUID] = None
     tag_ids: Optional[List[uuid.UUID]] = None
     category_id: Optional[uuid.UUID] = None
+    area_id: Optional[uuid.UUID] = None
     overdue_only: bool = False
     due_before: Optional[datetime] = None
     due_after: Optional[datetime] = None
     search: Optional[str] = None
+    horizon: Optional[List[str]] = None
+    milestone_id: Optional[uuid.UUID] = None
+    blocked: Optional[bool] = None
+    next_action_only: bool = False
     ordering: List[str] = field(default_factory=lambda: ["-priority", "due_date", "-created_at"])
 
 
@@ -54,6 +59,7 @@ class GetCalendarEventsQuery(Query):
     end_date: datetime
     event_types: Optional[List[EventType]] = None
     include_recurring: bool = True
+    area_id: Optional[uuid.UUID] = None
 
 
 @dataclass

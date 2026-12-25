@@ -2,8 +2,10 @@
 Base repository pattern for Personal OS.
 """
 from __future__ import annotations
+import uuid
 from abc import ABC, abstractmethod
 from typing import Generic, TypeVar, Sequence
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models
 from django.db.models import QuerySet, Q
 from shared.database.models import BaseModel
@@ -39,7 +41,8 @@ class BaseRepository(ABC, Generic[T]):
             qs = qs.filter(owner=owner)
         try:
             return qs.get(id=id)
-        except self.model.DoesNotExist:
+        except (self.model.DoesNotExist, DjangoValidationError, ValueError):
+            # A malformed UUID is "not found", not a 500.
             raise NotFoundError(f"{self.model.__name__} not found", entity_id=str(id))
 
     def get_by_id_or_none(self, id: str | uuid.UUID, owner=None, include_deleted: bool = False) -> T | None:
@@ -47,14 +50,20 @@ class BaseRepository(ABC, Generic[T]):
         qs = self.get_queryset(include_deleted)
         if owner:
             qs = qs.filter(owner=owner)
-        return qs.filter(id=id).first()
+        try:
+            return qs.filter(id=id).first()
+        except (DjangoValidationError, ValueError):
+            return None
 
     def exists(self, id: str | uuid.UUID, owner=None) -> bool:
         """Check if entity exists."""
         qs = self.get_queryset()
         if owner:
             qs = qs.filter(owner=owner)
-        return qs.filter(id=id).exists()
+        try:
+            return qs.filter(id=id).exists()
+        except (DjangoValidationError, ValueError):
+            return False
 
     def create(self, entity=None, **kwargs) -> T:
         """Create new entity from kwargs or entity object."""
@@ -145,6 +154,15 @@ class BaseRepository(ABC, Generic[T]):
             return items, total
 
         return list(qs), qs.count()
+
+    def paginate(self, queryset: QuerySet[T], params: PaginationParams) -> tuple[Sequence[T], int]:
+        """Paginate an already-built queryset.
+
+        Services build their own filtered/ordered queryset and call
+        ``repo.paginate(qs, params)``; this is the shared implementation
+        (people/projects list endpoints 500'd without it).
+        """
+        return paginate_queryset(queryset, params)
 
     def paginated_list(
         self,

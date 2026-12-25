@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
@@ -12,10 +11,20 @@ import '../../../core/design_system/tokens.dart';
 import '../../../core/design_system/typography.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/errors/error_copy.dart';
+import '../../boards/domain/boards.dart';
+import '../../boards/presentation/board_widgets.dart';
 import '../domain/contact.dart';
 import 'people_controller.dart';
 import 'people_labels.dart';
 import 'people_page.dart';
+import '../../../core/utils/jalali.dart';
+import '../../../core/design_system/components/app_date_picker.dart';
+import '../../relations/domain/relations.dart';
+import '../../phase3/presentation/phase3_sections.dart';
+import '../../finance/presentation/transactions_section.dart';
+import '../../planner/presentation/tasks_page.dart';
+import '../../relations/presentation/direct_add.dart';
+import '../../relations/presentation/related_panel.dart';
 
 class ContactDetailPage extends ConsumerStatefulWidget {
   const ContactDetailPage({super.key, required this.contactId});
@@ -28,7 +37,8 @@ class ContactDetailPage extends ConsumerStatefulWidget {
 
 class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
   void _snack(String message) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<bool?> _confirmDestructive(String title, String body) {
@@ -73,13 +83,17 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
     if (!mounted) {
       return;
     }
-    final done = archived ? l10n.peopleArchivedToast : l10n.peopleUnarchivedToast;
+    final done =
+        archived ? l10n.peopleArchivedToast : l10n.peopleUnarchivedToast;
     _snack(error == null ? done : localizedErrorMessage(l10n, error));
   }
 
   Future<void> _deleteContact(Contact contact) async {
     final l10n = AppLocalizations.of(context);
-    final ok = await _confirmDestructive(l10n.peopleDeleteTitle, l10n.peopleDeleteBody(contact.name));
+    final ok = await _confirmDestructive(
+      l10n.peopleDeleteTitle,
+      l10n.peopleDeleteBody(contact.name),
+    );
     if (ok != true || !mounted) {
       return;
     }
@@ -89,7 +103,9 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
     }
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (error != null) {
-      messenger?.showSnackBar(SnackBar(content: Text(localizedErrorMessage(l10n, error))));
+      messenger?.showSnackBar(
+        SnackBar(content: Text(localizedErrorMessage(l10n, error))),
+      );
       return;
     }
     context.go('/people');
@@ -105,37 +121,67 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
     if (ok != true || !mounted) {
       return;
     }
-    final error = await deleteInteraction(ref, contactId: widget.contactId, interactionId: interaction.id);
+    final error = await deleteInteraction(
+      ref,
+      contactId: widget.contactId,
+      interactionId: interaction.id,
+    );
     if (!mounted) {
       return;
     }
-    _snack(error == null ? l10n.peopleInteractionDeleted : localizedErrorMessage(l10n, error));
+    _snack(
+      error == null
+          ? l10n.peopleInteractionDeleted
+          : localizedErrorMessage(l10n, error),
+    );
   }
 
   Future<void> _deleteEvent(ContactEvent event) async {
     final l10n = AppLocalizations.of(context);
-    final ok = await _confirmDestructive(l10n.peopleEventDeleteTitle, l10n.peopleEventDeleteBody(event.title));
+    final ok = await _confirmDestructive(
+      l10n.peopleEventDeleteTitle,
+      l10n.peopleEventDeleteBody(event.title),
+    );
     if (ok != true || !mounted) {
       return;
     }
-    final error = await deleteContactEvent(ref, contactId: widget.contactId, eventId: event.id);
+    final error = await deleteContactEvent(
+      ref,
+      contactId: widget.contactId,
+      eventId: event.id,
+    );
     if (!mounted) {
       return;
     }
-    _snack(error == null ? l10n.peopleEventDeleted : localizedErrorMessage(l10n, error));
+    _snack(
+      error == null
+          ? l10n.peopleEventDeleted
+          : localizedErrorMessage(l10n, error),
+    );
   }
 
   Future<void> _deleteRule(AvailabilityRule rule) async {
     final l10n = AppLocalizations.of(context);
-    final ok = await _confirmDestructive(l10n.peopleAvailabilityDeleteTitle, l10n.peopleAvailabilityDeleteBody);
+    final ok = await _confirmDestructive(
+      l10n.peopleAvailabilityDeleteTitle,
+      l10n.peopleAvailabilityDeleteBody,
+    );
     if (ok != true || !mounted) {
       return;
     }
-    final error = await deleteAvailabilityRule(ref, contactId: widget.contactId, ruleId: rule.id);
+    final error = await deleteAvailabilityRule(
+      ref,
+      contactId: widget.contactId,
+      ruleId: rule.id,
+    );
     if (!mounted) {
       return;
     }
-    _snack(error == null ? l10n.peopleAvailabilityRuleDeleted : localizedErrorMessage(l10n, error));
+    _snack(
+      error == null
+          ? l10n.peopleAvailabilityRuleDeleted
+          : localizedErrorMessage(l10n, error),
+    );
   }
 
   @override
@@ -159,7 +205,8 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
           child: AsyncRegion<ContactDetailData>(
             value: detail,
             loading: const SkeletonRows(rows: 8),
-            onRetry: () => ref.invalidate(contactDetailProvider(widget.contactId)),
+            onRetry: () =>
+                ref.invalidate(contactDetailProvider(widget.contactId)),
             builder: (data) => _buildContent(context, l10n, data),
           ),
         ),
@@ -167,11 +214,18 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
     );
   }
 
-  Widget _buildContent(BuildContext context, AppLocalizations l10n, ContactDetailData data) {
+  Widget _buildContent(
+    BuildContext context,
+    AppLocalizations l10n,
+    ContactDetailData data,
+  ) {
     final contact = data.contact;
     final locale = Localizations.localeOf(context).toLanguageTag();
     final name = contact.name.isEmpty ? l10n.peopleUnnamed : contact.name;
-    final reach = [contact.email, contact.phone].where((v) => v.trim().isNotEmpty).join(' · ');
+    final reach = [
+      contact.email,
+      contact.phone,
+    ].where((v) => v.trim().isNotEmpty).join(' · ');
 
     final header = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -182,8 +236,12 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
           leading: AppAvatar(name: name, id: contact.id, size: 44),
           actions: [
             AppIconButton(
-              icon: contact.isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
-              tooltip: contact.isFavorite ? l10n.peopleUnfavoriteTooltip : l10n.peopleFavoriteTooltip,
+              icon: contact.isFavorite
+                  ? Icons.star_rounded
+                  : Icons.star_outline_rounded,
+              tooltip: contact.isFavorite
+                  ? l10n.peopleUnfavoriteTooltip
+                  : l10n.peopleFavoriteTooltip,
               selected: contact.isFavorite,
               onPressed: () => _toggleFavorite(contact),
             ),
@@ -191,13 +249,19 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
               label: l10n.peopleEdit,
               icon: Icons.edit_outlined,
               variant: AppButtonVariant.secondary,
-              onPressed: () => showContactEditor(context, ref, contact: contact),
+              onPressed: () =>
+                  showContactEditor(context, ref, contact: contact),
             ),
             AppButton(
-              label: contact.isArchived ? l10n.peopleUnarchiveAction : l10n.peopleArchiveAction,
-              icon: contact.isArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
+              label: contact.isArchived
+                  ? l10n.peopleUnarchiveAction
+                  : l10n.peopleArchiveAction,
+              icon: contact.isArchived
+                  ? Icons.unarchive_outlined
+                  : Icons.archive_outlined,
               variant: AppButtonVariant.secondary,
-              onPressed: () => _setArchived(contact, archived: !contact.isArchived),
+              onPressed: () =>
+                  _setArchived(contact, archived: !contact.isArchived),
             ),
             AppButton(
               label: l10n.delete,
@@ -218,14 +282,56 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
               tone: relationshipTypeTone(contact.relationshipType),
             ),
             if (contact.isFavorite)
-              AppBadge(label: l10n.peopleFavoriteLabel, tone: BadgeTone.warning, icon: Icons.star_rounded),
+              AppBadge(
+                label: l10n.peopleFavoriteLabel,
+                tone: BadgeTone.warning,
+                icon: Icons.star_rounded,
+              ),
             if (contact.isArchived)
-              AppBadge(label: l10n.peopleArchivedBadge, tone: BadgeTone.neutral, icon: Icons.archive_outlined),
+              AppBadge(
+                label: l10n.peopleArchivedBadge,
+                tone: BadgeTone.neutral,
+                icon: Icons.archive_outlined,
+              ),
             if (contact.birthday != null)
               AppBadge(
-                label: '${l10n.peopleBirthdayLabel}: ${DateFormat.yMMMd(locale).format(contact.birthday!)}',
+                label:
+                    '${l10n.peopleBirthdayLabel}: ${formatAppDate(contact.birthday!, locale)}',
                 tone: BadgeTone.info,
                 icon: Icons.cake_outlined,
+              ),
+            AreaChip(
+              areaId: contact.areaId,
+              areaName: contact.areaName,
+              areaColor: contact.areaColor,
+            ),
+            if (contact.rollup != null) RollupChips(rollup: contact.rollup),
+            AppBadge(
+              label: cadenceLabel(
+                l10n,
+                contact.cadenceStatus != null
+                    ? cadenceStatusFromWire(contact.cadenceStatus)
+                    : deriveCadence(
+                        cadenceDays: contact.cadenceDays,
+                        lastTouch:
+                            contact.lastTouch ?? contact.rollup?.lastContactAt,
+                        nextDue: contact.nextDue,
+                        archived: contact.isArchived,
+                      ),
+              ),
+              tone: BadgeTone.info,
+              icon: Icons.schedule_rounded,
+            ),
+            if (contact.nextDue != null)
+              AppBadge(
+                label:
+                    '${l10n.p2NextDue}: ${formatAppDate(contact.nextDue!, locale)}',
+                tone: BadgeTone.warning,
+              ),
+            if (contact.openPromise.isNotEmpty)
+              AppBadge(
+                label: '${l10n.p2OpenPromise}: ${contact.openPromise}',
+                tone: BadgeTone.accent,
               ),
           ],
         ),
@@ -233,9 +339,26 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
     );
 
     final overview = _overviewPanel(context, l10n, contact);
+    final directAdd = _PersonDirectAdd(contact: contact);
     final interactions = _interactionsPanel(context, l10n, data);
     final events = _eventsPanel(context, l10n, data);
     final availability = _availabilityPanel(context, l10n, data);
+    final timeline = _relationshipTimelinePanel(context, l10n, data);
+    final personEvents = PersonEventsSection(
+      contactId: contact.id,
+      birthday: contact.birthday,
+    );
+    final relations = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        personEvents,
+        const SizedBox(height: Space.lg),
+        RelationsSection(
+          entityType: EntityTypes.contact,
+          entityId: contact.id,
+        ),
+      ],
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -254,6 +377,10 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
                         children: [
                           overview,
                           const SizedBox(height: Space.lg),
+                          directAdd,
+                          const SizedBox(height: Space.lg),
+                          timeline,
+                          const SizedBox(height: Space.lg),
                           availability,
                         ],
                       ),
@@ -265,6 +392,8 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
                           interactions,
                           const SizedBox(height: Space.lg),
                           events,
+                          const SizedBox(height: Space.lg),
+                          relations,
                         ],
                       ),
                     ),
@@ -275,11 +404,17 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
                 children: [
                   overview,
                   const SizedBox(height: Space.lg),
+                  directAdd,
+                  const SizedBox(height: Space.lg),
+                  timeline,
+                  const SizedBox(height: Space.lg),
                   interactions,
                   const SizedBox(height: Space.lg),
                   events,
                   const SizedBox(height: Space.lg),
                   availability,
+                  const SizedBox(height: Space.lg),
+                  relations,
                 ],
               );
             },
@@ -289,15 +424,95 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
     );
   }
 
-  Widget _overviewPanel(BuildContext context, AppLocalizations l10n, Contact contact) {
+  /// Unified relationship timeline (47): interactions + contact events
+  /// merged chronologically (ContactEvent/CalendarEvent unification is
+  /// backend-side; both shapes render in one stream here).
+  Widget _relationshipTimelinePanel(
+    BuildContext context,
+    AppLocalizations l10n,
+    ContactDetailData data,
+  ) {
+    final t = context.type;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final entries = <(DateTime?, String, String, IconData)>[
+      for (final interaction in data.interactions)
+        (
+          interaction.occurredAt ?? interaction.createdAt,
+          interaction.title.isEmpty
+              ? interactionTypeLabel(l10n, interaction.interactionType)
+              : interaction.title,
+          interaction.description,
+          Icons.forum_outlined,
+        ),
+      for (final event in data.events)
+        (
+          event.start ?? event.createdAt,
+          event.title,
+          event.description,
+          Icons.event_outlined,
+        ),
+    ]..sort((a, b) {
+        final ad = a.$1, bd = b.$1;
+        if (ad == null && bd == null) return 0;
+        if (ad == null) return 1;
+        if (bd == null) return -1;
+        return bd.compareTo(ad);
+      });
+    return AppPanel(
+      title: l10n.p2RelationshipTimeline,
+      child: entries.isEmpty
+          ? Text(l10n.p2NeverContacted, style: t.bodySecondary)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (date, title, body, icon) in entries.take(20))
+                  Material(
+                      color: Colors.transparent,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(icon, size: 17),
+                        title: Text(title, style: t.body),
+                        subtitle: Text(
+                          [
+                            if (date != null) formatAppDate(date, locale),
+                            if (body.isNotEmpty) body,
+                          ].join(' · '),
+                          style: t.caption,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      )),
+                const SizedBox(height: Space.sm),
+                MoneyStrip(
+                  spent:
+                      data.contact.amount ?? data.contact.rollup?.spentAmount,
+                  currency: data.contact.currencyCode ??
+                      data.contact.rollup?.currencyCode,
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _overviewPanel(
+    BuildContext context,
+    AppLocalizations l10n,
+    Contact contact,
+  ) {
     final locale = Localizations.localeOf(context).toLanguageTag();
     final info = <(String, String)>[
-      if (contact.email.trim().isNotEmpty) (l10n.peopleEmailLabel, contact.email),
-      if (contact.phone.trim().isNotEmpty) (l10n.peoplePhoneLabel, contact.phone),
-      if (contact.address.trim().isNotEmpty) (l10n.peopleAddressLabel, contact.address),
+      if (contact.email.trim().isNotEmpty)
+        (l10n.peopleEmailLabel, contact.email),
+      if (contact.phone.trim().isNotEmpty)
+        (l10n.peoplePhoneLabel, contact.phone),
+      if (contact.address.trim().isNotEmpty)
+        (l10n.peopleAddressLabel, contact.address),
       if (contact.birthday != null)
-        (l10n.peopleBirthdayLabel, DateFormat.yMMMd(locale).format(contact.birthday!)),
-      if (contact.timezone.trim().isNotEmpty) (l10n.peopleTimezoneLabel, contact.timezone),
+        (l10n.peopleBirthdayLabel, formatAppDate(contact.birthday!, locale)),
+      if (contact.timezone.trim().isNotEmpty)
+        (l10n.peopleTimezoneLabel, contact.timezone),
     ];
     final hasDescription = contact.description.trim().isNotEmpty;
     final hasNotes = contact.notes.trim().isNotEmpty;
@@ -316,14 +531,26 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
               children: [
                 for (final (label, value) in info)
                   _InfoBlock(label: label, value: value),
-                if (hasDescription) _InfoBlock(label: l10n.peopleDescriptionLabel, value: contact.description),
-                if (hasNotes) _InfoBlock(label: l10n.peopleNotesLabel, value: contact.notes),
+                if (hasDescription)
+                  _InfoBlock(
+                    label: l10n.peopleDescriptionLabel,
+                    value: contact.description,
+                  ),
+                if (hasNotes)
+                  _InfoBlock(
+                    label: l10n.peopleNotesLabel,
+                    value: contact.notes,
+                  ),
               ],
             ),
     );
   }
 
-  Widget _interactionsPanel(BuildContext context, AppLocalizations l10n, ContactDetailData data) {
+  Widget _interactionsPanel(
+    BuildContext context,
+    AppLocalizations l10n,
+    ContactDetailData data,
+  ) {
     final colors = context.colors;
     return AppPanel(
       title: l10n.peopleInteractionsTitle,
@@ -332,7 +559,8 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
         AppIconButton(
           icon: Icons.add_rounded,
           tooltip: l10n.peopleAddInteraction,
-          onPressed: () => _showInteractionEditor(context, contactId: data.contact.id),
+          onPressed: () =>
+              _showInteractionEditor(context, contactId: data.contact.id),
         ),
       ],
       child: data.interactions.isEmpty
@@ -361,7 +589,11 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
     );
   }
 
-  Widget _eventsPanel(BuildContext context, AppLocalizations l10n, ContactDetailData data) {
+  Widget _eventsPanel(
+    BuildContext context,
+    AppLocalizations l10n,
+    ContactDetailData data,
+  ) {
     final colors = context.colors;
     return AppPanel(
       title: l10n.peopleEventsTitle,
@@ -370,7 +602,8 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
         AppIconButton(
           icon: Icons.add_rounded,
           tooltip: l10n.peopleAddEvent,
-          onPressed: () => _showEventEditor(context, contactId: data.contact.id),
+          onPressed: () =>
+              _showEventEditor(context, contactId: data.contact.id),
         ),
       ],
       child: data.events.isEmpty
@@ -394,7 +627,11 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
     );
   }
 
-  Widget _availabilityPanel(BuildContext context, AppLocalizations l10n, ContactDetailData data) {
+  Widget _availabilityPanel(
+    BuildContext context,
+    AppLocalizations l10n,
+    ContactDetailData data,
+  ) {
     final colors = context.colors;
     return AppPanel(
       title: l10n.peopleAvailabilityTitle,
@@ -403,7 +640,8 @@ class _ContactDetailPageState extends ConsumerState<ContactDetailPage> {
         AppIconButton(
           icon: Icons.add_rounded,
           tooltip: l10n.peopleAddAvailabilityRule,
-          onPressed: () => _showAvailabilityEditor(context, contactId: data.contact.id),
+          onPressed: () =>
+              _showAvailabilityEditor(context, contactId: data.contact.id),
         ),
       ],
       child: data.rules.isEmpty
@@ -452,7 +690,11 @@ class _InfoBlock extends StatelessWidget {
 }
 
 class _InteractionRow extends StatelessWidget {
-  const _InteractionRow({required this.interaction, required this.onEdit, required this.onDelete});
+  const _InteractionRow({
+    required this.interaction,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   final Interaction interaction;
   final VoidCallback onEdit;
@@ -469,11 +711,14 @@ class _InteractionRow extends StatelessWidget {
     final followUpLabel = followUp == null
         ? null
         : i.isFollowUpDue
-            ? '${l10n.peopleInteractionFollowUpDue} · ${DateFormat.yMMMd(locale).format(followUp)}'
-            : l10n.peopleInteractionFollowUpOn(DateFormat.yMMMd(locale).format(followUp));
+            ? '${l10n.peopleInteractionFollowUpDue} · ${formatAppDate(followUp, locale)}'
+            : l10n.peopleInteractionFollowUpOn(formatAppDate(followUp, locale));
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.lg,
+        vertical: Space.md,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -482,7 +727,9 @@ class _InteractionRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  i.title.isEmpty ? interactionTypeLabel(l10n, i.interactionType) : i.title,
+                  i.title.isEmpty
+                      ? interactionTypeLabel(l10n, i.interactionType)
+                      : i.title,
                   style: t.heading,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -498,14 +745,17 @@ class _InteractionRow extends StatelessWidget {
                     ),
                     if (i.occurredAt != null)
                       AppBadge(
-                        label: '${l10n.peopleInteractionOccurredLabel}: ${DateFormat.yMMMd(locale).format(i.occurredAt!)}',
+                        label:
+                            '${l10n.peopleInteractionOccurredLabel}: ${formatAppDate(i.occurredAt!, locale)}',
                         tone: BadgeTone.neutral,
                         icon: Icons.schedule_rounded,
                       ),
                     if (followUpLabel != null)
                       AppBadge(
                         label: followUpLabel,
-                        tone: i.isFollowUpDue ? BadgeTone.warning : BadgeTone.info,
+                        tone: i.isFollowUpDue
+                            ? BadgeTone.warning
+                            : BadgeTone.info,
                         icon: Icons.event_repeat_rounded,
                       ),
                   ],
@@ -516,7 +766,10 @@ class _InteractionRow extends StatelessWidget {
                 ],
                 if (i.followUpNotes.trim().isNotEmpty) ...[
                   const SizedBox(height: Space.xs),
-                  Text('${l10n.peopleInteractionFollowUpNotesLabel}: ${i.followUpNotes}', style: t.caption),
+                  Text(
+                    '${l10n.peopleInteractionFollowUpNotesLabel}: ${i.followUpNotes}',
+                    style: t.caption,
+                  ),
                 ],
               ],
             ),
@@ -527,7 +780,11 @@ class _InteractionRow extends StatelessWidget {
             color: c.surfaceRaised,
             surfaceTintColor: Colors.transparent,
             position: PopupMenuPosition.under,
-            icon: Icon(Icons.more_horiz_rounded, size: 18, color: c.textTertiary),
+            icon: Icon(
+              Icons.more_horiz_rounded,
+              size: 18,
+              color: c.textTertiary,
+            ),
             onSelected: (v) {
               if (v == 'edit') {
                 onEdit();
@@ -537,7 +794,13 @@ class _InteractionRow extends StatelessWidget {
             },
             itemBuilder: (ctx) => [
               _menuItem(ctx, 'edit', Icons.edit_outlined, l10n.peopleEdit),
-              _menuItem(ctx, 'delete', Icons.delete_outline_rounded, l10n.delete, danger: true),
+              _menuItem(
+                ctx,
+                'delete',
+                Icons.delete_outline_rounded,
+                l10n.delete,
+                danger: true,
+              ),
             ],
           ),
         ],
@@ -561,7 +824,10 @@ class _EventRow extends StatelessWidget {
     final range = _formatDateTimeRange(locale, e.start, e.end);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.lg,
+        vertical: Space.md,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -570,7 +836,9 @@ class _EventRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  e.title.isEmpty ? contactEventTypeLabel(l10n, e.eventType) : e.title,
+                  e.title.isEmpty
+                      ? contactEventTypeLabel(l10n, e.eventType)
+                      : e.title,
                   style: t.heading,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -584,8 +852,15 @@ class _EventRow extends StatelessWidget {
                       label: contactEventTypeLabel(l10n, e.eventType),
                       tone: contactEventTypeTone(e.eventType),
                     ),
-                    if (e.allDay) AppBadge(label: l10n.peopleEventAllDay, tone: BadgeTone.info),
-                    AppBadge(label: eventSourceLabel(l10n, e.source), tone: eventSourceTone(e.source)),
+                    if (e.allDay)
+                      AppBadge(
+                        label: l10n.peopleEventAllDay,
+                        tone: BadgeTone.info,
+                      ),
+                    AppBadge(
+                      label: eventSourceLabel(l10n, e.source),
+                      tone: eventSourceTone(e.source),
+                    ),
                   ],
                 ),
                 if (range.isNotEmpty) ...[
@@ -595,7 +870,11 @@ class _EventRow extends StatelessWidget {
                     children: [
                       Padding(
                         padding: const EdgeInsets.only(top: 1),
-                        child: Icon(Icons.schedule_rounded, size: 13, color: context.colors.textTertiary),
+                        child: Icon(
+                          Icons.schedule_rounded,
+                          size: 13,
+                          color: context.colors.textTertiary,
+                        ),
                       ),
                       const SizedBox(width: Space.xs),
                       Expanded(child: Text(range, style: t.caption)),
@@ -609,7 +888,11 @@ class _EventRow extends StatelessWidget {
                     children: [
                       Padding(
                         padding: const EdgeInsets.only(top: 1),
-                        child: Icon(Icons.place_outlined, size: 13, color: context.colors.textTertiary),
+                        child: Icon(
+                          Icons.place_outlined,
+                          size: 13,
+                          color: context.colors.textTertiary,
+                        ),
                       ),
                       const SizedBox(width: Space.xs),
                       Expanded(child: Text(e.location, style: t.bodySecondary)),
@@ -650,7 +933,10 @@ class _AvailabilityRow extends StatelessWidget {
     final r = rule;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.lg,
+        vertical: Space.md,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -662,25 +948,38 @@ class _AvailabilityRow extends StatelessWidget {
                   spacing: Space.xs,
                   runSpacing: Space.xs,
                   children: [
-                    AppBadge(label: weekdayLabel(l10n, r.weekday), tone: BadgeTone.accent),
+                    AppBadge(
+                      label: weekdayLabel(l10n, r.weekday),
+                      tone: BadgeTone.accent,
+                    ),
                     AppBadge(
                       label: availabilityTypeLabel(l10n, r.availabilityType),
                       tone: availabilityTypeTone(r.availabilityType),
                       dot: true,
                     ),
-                    AppBadge(label: eventSourceLabel(l10n, r.source), tone: eventSourceTone(r.source)),
+                    AppBadge(
+                      label: eventSourceLabel(l10n, r.source),
+                      tone: eventSourceTone(r.source),
+                    ),
                   ],
                 ),
                 const SizedBox(height: Space.xs),
-                Text('${_shortTime(r.startTime)} – ${_shortTime(r.endTime)}', style: t.numeric),
+                Text(
+                  '${_shortTime(r.startTime)} – ${_shortTime(r.endTime)}',
+                  style: t.numeric,
+                ),
                 if (r.validFrom != null)
                   Text(
-                    l10n.peopleAvailabilityValidFrom(DateFormat.yMMMd(locale).format(r.validFrom!)),
+                    l10n.peopleAvailabilityValidFrom(
+                      formatAppDate(r.validFrom!, locale),
+                    ),
                     style: t.caption,
                   ),
                 if (r.validUntil != null)
                   Text(
-                    l10n.peopleAvailabilityValidUntil(DateFormat.yMMMd(locale).format(r.validUntil!)),
+                    l10n.peopleAvailabilityValidUntil(
+                      formatAppDate(r.validUntil!, locale),
+                    ),
                     style: t.caption,
                   ),
               ],
@@ -714,7 +1013,10 @@ PopupMenuItem<String> _menuItem(
       children: [
         Icon(icon, size: 15, color: danger ? c.error : c.textSecondary),
         const SizedBox(width: Space.sm),
-        Text(label, style: context.type.body.copyWith(color: danger ? c.error : null)),
+        Text(
+          label,
+          style: context.type.body.copyWith(color: danger ? c.error : null),
+        ),
       ],
     ),
   );
@@ -734,15 +1036,14 @@ String _formatTimeOfDay(TimeOfDay value) {
 }
 
 String _formatDateTimeRange(String locale, DateTime? start, DateTime? end) {
-  final format = DateFormat.yMMMd(locale).add_jm();
   if (start != null && end != null) {
-    return '${format.format(start)} – ${format.format(end)}';
+    return '${formatAppDateTimeJm(start, locale)} – ${formatAppDateTimeJm(end, locale)}';
   }
   if (start != null) {
-    return format.format(start);
+    return formatAppDateTimeJm(start, locale);
   }
   if (end != null) {
-    return format.format(end);
+    return formatAppDateTimeJm(end, locale);
   }
   return '';
 }
@@ -762,7 +1063,10 @@ Future<void> _showEditor(BuildContext context, Widget body) {
             color: ctx.colors.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
           ),
-          child: SafeArea(top: false, child: SingleChildScrollView(child: body)),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(child: body),
+          ),
         ),
       ),
     );
@@ -781,15 +1085,28 @@ Future<void> _showEditor(BuildContext context, Widget body) {
   );
 }
 
-Future<void> _showInteractionEditor(BuildContext context, {required String contactId, Interaction? existing}) {
-  return _showEditor(context, _InteractionEditor(contactId: contactId, existing: existing));
+Future<void> _showInteractionEditor(
+  BuildContext context, {
+  required String contactId,
+  Interaction? existing,
+}) {
+  return _showEditor(
+    context,
+    _InteractionEditor(contactId: contactId, existing: existing),
+  );
 }
 
-Future<void> _showEventEditor(BuildContext context, {required String contactId}) {
+Future<void> _showEventEditor(
+  BuildContext context, {
+  required String contactId,
+}) {
   return _showEditor(context, _EventEditor(contactId: contactId));
 }
 
-Future<void> _showAvailabilityEditor(BuildContext context, {required String contactId}) {
+Future<void> _showAvailabilityEditor(
+  BuildContext context, {
+  required String contactId,
+}) {
   return _showEditor(context, _AvailabilityEditor(contactId: contactId));
 }
 
@@ -850,7 +1167,7 @@ class _InteractionEditorState extends ConsumerState<_InteractionEditor> {
 
   Future<void> _pickFollowUp() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showAppDatePicker(
       context: context,
       initialDate: _followUpDate ?? now,
       firstDate: DateTime(now.year - 1),
@@ -866,9 +1183,11 @@ class _InteractionEditorState extends ConsumerState<_InteractionEditor> {
     final l10n = AppLocalizations.of(context);
     if (_title.text.trim().isEmpty) {
       setState(() {
-        _error = ValidationError(fieldErrors: {
-          'title': [l10n.peopleInteractionTitleRequired],
-        });
+        _error = ValidationError(
+          fieldErrors: {
+            'title': [l10n.peopleInteractionTitleRequired],
+          },
+        );
       });
       return;
     }
@@ -898,7 +1217,13 @@ class _InteractionEditorState extends ConsumerState<_InteractionEditor> {
       final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.of(context).pop();
       messenger?.showSnackBar(
-        SnackBar(content: Text(existing == null ? l10n.peopleInteractionAdded : l10n.peopleInteractionSaved)),
+        SnackBar(
+          content: Text(
+            existing == null
+                ? l10n.peopleInteractionAdded
+                : l10n.peopleInteractionSaved,
+          ),
+        ),
       );
     } else {
       setState(() {
@@ -925,7 +1250,9 @@ class _InteractionEditorState extends ConsumerState<_InteractionEditor> {
             children: [
               Expanded(
                 child: Text(
-                  isEdit ? l10n.peopleEditInteraction : l10n.peopleAddInteraction,
+                  isEdit
+                      ? l10n.peopleEditInteraction
+                      : l10n.peopleAddInteraction,
                   style: t.sectionTitle,
                 ),
               ),
@@ -938,7 +1265,10 @@ class _InteractionEditorState extends ConsumerState<_InteractionEditor> {
           ),
           const SizedBox(height: Space.md),
           if (_error != null) ...[
-            AppNotice(message: _errorMessageOf(l10n, _error!), tone: BadgeTone.error),
+            AppNotice(
+              message: _errorMessageOf(l10n, _error!),
+              tone: BadgeTone.error,
+            ),
             const SizedBox(height: Space.md),
           ],
           AppTextField(
@@ -948,7 +1278,11 @@ class _InteractionEditorState extends ConsumerState<_InteractionEditor> {
             errorText: _fieldErrorOf(_error, 'title'),
           ),
           const SizedBox(height: Space.md),
-          AppTextField(label: l10n.peopleDescriptionLabel, controller: _description, maxLines: 2),
+          AppTextField(
+            label: l10n.peopleDescriptionLabel,
+            controller: _description,
+            maxLines: 2,
+          ),
           const SizedBox(height: Space.md),
           Text(l10n.peopleInteractionTypeLabel, style: t.label),
           const SizedBox(height: Space.labelGap),
@@ -959,9 +1293,13 @@ class _InteractionEditorState extends ConsumerState<_InteractionEditor> {
             style: t.body.copyWith(color: c.textPrimary),
             items: [
               for (final value in InteractionType.values)
-                DropdownMenuItem(value: value, child: Text(interactionTypeLabel(l10n, value))),
+                DropdownMenuItem(
+                  value: value,
+                  child: Text(interactionTypeLabel(l10n, value)),
+                ),
             ],
-            onChanged: _saving ? null : (v) => setState(() => _type = v ?? _type),
+            onChanged:
+                _saving ? null : (v) => setState(() => _type = v ?? _type),
           ),
           const SizedBox(height: Space.md),
           _DateField(
@@ -971,7 +1309,11 @@ class _InteractionEditorState extends ConsumerState<_InteractionEditor> {
             onClear: () => setState(() => _followUpDate = null),
           ),
           const SizedBox(height: Space.md),
-          AppTextField(label: l10n.peopleInteractionFollowUpNotesLabel, controller: _followUpNotes, maxLines: 2),
+          AppTextField(
+            label: l10n.peopleInteractionFollowUpNotesLabel,
+            controller: _followUpNotes,
+            maxLines: 2,
+          ),
           const SizedBox(height: Space.lg),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
@@ -979,10 +1321,15 @@ class _InteractionEditorState extends ConsumerState<_InteractionEditor> {
               AppButton(
                 label: l10n.cancel,
                 variant: AppButtonVariant.ghost,
-                onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
+                onPressed:
+                    _saving ? null : () => Navigator.of(context).maybePop(),
               ),
               const SizedBox(width: Space.sm),
-              AppButton(label: l10n.save, loading: _saving, onPressed: _saving ? null : _save),
+              AppButton(
+                label: l10n.save,
+                loading: _saving,
+                onPressed: _saving ? null : _save,
+              ),
             ],
           ),
         ],
@@ -1015,7 +1362,12 @@ class _EventEditorState extends ConsumerState<_EventEditor> {
   void initState() {
     super.initState();
     final now = DateTime.now();
-    final nextHour = DateTime(now.year, now.month, now.day, now.hour).add(const Duration(hours: 1));
+    final nextHour = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      now.hour,
+    ).add(const Duration(hours: 1));
     _start = nextHour;
     _end = nextHour.add(const Duration(hours: 1));
     _title = TextEditingController();
@@ -1035,7 +1387,7 @@ class _EventEditorState extends ConsumerState<_EventEditor> {
   Future<void> _pickDate({required bool start}) async {
     final current = start ? _start : _end;
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showAppDatePicker(
       context: context,
       initialDate: current,
       firstDate: DateTime(now.year - 1),
@@ -1046,9 +1398,21 @@ class _EventEditorState extends ConsumerState<_EventEditor> {
     }
     setState(() {
       if (start) {
-        _start = DateTime(picked.year, picked.month, picked.day, _start.hour, _start.minute);
+        _start = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          _start.hour,
+          _start.minute,
+        );
       } else {
-        _end = DateTime(picked.year, picked.month, picked.day, _end.hour, _end.minute);
+        _end = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          _end.hour,
+          _end.minute,
+        );
       }
     });
   }
@@ -1064,9 +1428,21 @@ class _EventEditorState extends ConsumerState<_EventEditor> {
     }
     setState(() {
       if (start) {
-        _start = DateTime(_start.year, _start.month, _start.day, picked.hour, picked.minute);
+        _start = DateTime(
+          _start.year,
+          _start.month,
+          _start.day,
+          picked.hour,
+          picked.minute,
+        );
       } else {
-        _end = DateTime(_end.year, _end.month, _end.day, picked.hour, picked.minute);
+        _end = DateTime(
+          _end.year,
+          _end.month,
+          _end.day,
+          picked.hour,
+          picked.minute,
+        );
       }
     });
   }
@@ -1141,7 +1517,10 @@ class _EventEditorState extends ConsumerState<_EventEditor> {
           ),
           const SizedBox(height: Space.md),
           if (_error != null) ...[
-            AppNotice(message: _errorMessageOf(l10n, _error!), tone: BadgeTone.error),
+            AppNotice(
+              message: _errorMessageOf(l10n, _error!),
+              tone: BadgeTone.error,
+            ),
             const SizedBox(height: Space.md),
           ],
           AppTextField(
@@ -1151,7 +1530,11 @@ class _EventEditorState extends ConsumerState<_EventEditor> {
             errorText: _fieldErrorOf(_error, 'title'),
           ),
           const SizedBox(height: Space.md),
-          AppTextField(label: l10n.peopleDescriptionLabel, controller: _description, maxLines: 2),
+          AppTextField(
+            label: l10n.peopleDescriptionLabel,
+            controller: _description,
+            maxLines: 2,
+          ),
           const SizedBox(height: Space.md),
           Text(l10n.peopleEventTypeLabel, style: t.label),
           const SizedBox(height: Space.labelGap),
@@ -1162,9 +1545,13 @@ class _EventEditorState extends ConsumerState<_EventEditor> {
             style: t.body.copyWith(color: c.textPrimary),
             items: [
               for (final value in ContactEventType.values)
-                DropdownMenuItem(value: value, child: Text(contactEventTypeLabel(l10n, value))),
+                DropdownMenuItem(
+                  value: value,
+                  child: Text(contactEventTypeLabel(l10n, value)),
+                ),
             ],
-            onChanged: _saving ? null : (v) => setState(() => _type = v ?? _type),
+            onChanged:
+                _saving ? null : (v) => setState(() => _type = v ?? _type),
           ),
           const SizedBox(height: Space.md),
           _DateTimeField(
@@ -1181,14 +1568,19 @@ class _EventEditorState extends ConsumerState<_EventEditor> {
             onPickTime: () => _pickTime(start: false),
           ),
           const SizedBox(height: Space.md),
-          AppTextField(label: l10n.peopleEventLocationLabel, controller: _location),
+          AppTextField(
+            label: l10n.peopleEventLocationLabel,
+            controller: _location,
+          ),
           const SizedBox(height: Space.sm),
           Row(
             children: [
               Checkbox(
                 value: _allDay,
                 activeColor: c.accent,
-                onChanged: _saving ? null : (v) => setState(() => _allDay = v ?? false),
+                onChanged: _saving
+                    ? null
+                    : (v) => setState(() => _allDay = v ?? false),
               ),
               const SizedBox(width: Space.xs),
               Text(l10n.peopleEventAllDay, style: t.body),
@@ -1201,10 +1593,15 @@ class _EventEditorState extends ConsumerState<_EventEditor> {
               AppButton(
                 label: l10n.cancel,
                 variant: AppButtonVariant.ghost,
-                onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
+                onPressed:
+                    _saving ? null : () => Navigator.of(context).maybePop(),
               ),
               const SizedBox(width: Space.sm),
-              AppButton(label: l10n.save, loading: _saving, onPressed: _saving ? null : _save),
+              AppButton(
+                label: l10n.save,
+                loading: _saving,
+                onPressed: _saving ? null : _save,
+              ),
             ],
           ),
         ],
@@ -1219,7 +1616,8 @@ class _AvailabilityEditor extends ConsumerStatefulWidget {
   final String contactId;
 
   @override
-  ConsumerState<_AvailabilityEditor> createState() => _AvailabilityEditorState();
+  ConsumerState<_AvailabilityEditor> createState() =>
+      _AvailabilityEditorState();
 }
 
 class _AvailabilityEditorState extends ConsumerState<_AvailabilityEditor> {
@@ -1252,9 +1650,11 @@ class _AvailabilityEditorState extends ConsumerState<_AvailabilityEditor> {
     final endMinutes = _end.hour * 60 + _end.minute;
     if (startMinutes >= endMinutes) {
       setState(() {
-        _error = ValidationError(fieldErrors: {
-          'start_time': [l10n.peopleAvailabilityStartBeforeEnd],
-        });
+        _error = ValidationError(
+          fieldErrors: {
+            'start_time': [l10n.peopleAvailabilityStartBeforeEnd],
+          },
+        );
       });
       return;
     }
@@ -1280,7 +1680,9 @@ class _AvailabilityEditorState extends ConsumerState<_AvailabilityEditor> {
     if (error == null) {
       final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.of(context).pop();
-      messenger?.showSnackBar(SnackBar(content: Text(l10n.peopleAvailabilityRuleAdded)));
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.peopleAvailabilityRuleAdded)),
+      );
     } else {
       setState(() {
         _saving = false;
@@ -1303,7 +1705,12 @@ class _AvailabilityEditorState extends ConsumerState<_AvailabilityEditor> {
         children: [
           Row(
             children: [
-              Expanded(child: Text(l10n.peopleAddAvailabilityRule, style: t.sectionTitle)),
+              Expanded(
+                child: Text(
+                  l10n.peopleAddAvailabilityRule,
+                  style: t.sectionTitle,
+                ),
+              ),
               AppIconButton(
                 icon: Icons.close_rounded,
                 tooltip: l10n.close,
@@ -1313,7 +1720,10 @@ class _AvailabilityEditorState extends ConsumerState<_AvailabilityEditor> {
           ),
           const SizedBox(height: Space.md),
           if (_error != null) ...[
-            AppNotice(message: _errorMessageOf(l10n, _error!), tone: BadgeTone.error),
+            AppNotice(
+              message: _errorMessageOf(l10n, _error!),
+              tone: BadgeTone.error,
+            ),
             const SizedBox(height: Space.md),
           ],
           Text(l10n.peopleAvailabilityWeekdayLabel, style: t.label),
@@ -1324,10 +1734,16 @@ class _AvailabilityEditorState extends ConsumerState<_AvailabilityEditor> {
             dropdownColor: c.surfaceRaised,
             style: t.body.copyWith(color: c.textPrimary),
             items: [
-              for (var day = 0; day < 7; day++)
-                DropdownMenuItem(value: day, child: Text(weekdayLabel(l10n, day))),
+              // Saturday-first display order; values stay 0=Monday..6=Sunday.
+              for (final day in const [5, 6, 0, 1, 2, 3, 4])
+                DropdownMenuItem(
+                  value: day,
+                  child: Text(weekdayLabel(l10n, day)),
+                ),
             ],
-            onChanged: _saving ? null : (v) => setState(() => _weekday = v ?? _weekday),
+            onChanged: _saving
+                ? null
+                : (v) => setState(() => _weekday = v ?? _weekday),
           ),
           const SizedBox(height: Space.md),
           Row(
@@ -1360,9 +1776,13 @@ class _AvailabilityEditorState extends ConsumerState<_AvailabilityEditor> {
             style: t.body.copyWith(color: c.textPrimary),
             items: [
               for (final value in AvailabilityType.values)
-                DropdownMenuItem(value: value, child: Text(availabilityTypeLabel(l10n, value))),
+                DropdownMenuItem(
+                  value: value,
+                  child: Text(availabilityTypeLabel(l10n, value)),
+                ),
             ],
-            onChanged: _saving ? null : (v) => setState(() => _type = v ?? _type),
+            onChanged:
+                _saving ? null : (v) => setState(() => _type = v ?? _type),
           ),
           const SizedBox(height: Space.md),
           Text(l10n.peopleAvailabilitySourceLabel, style: t.label),
@@ -1374,9 +1794,13 @@ class _AvailabilityEditorState extends ConsumerState<_AvailabilityEditor> {
             style: t.body.copyWith(color: c.textPrimary),
             items: [
               for (final value in ContactEventSource.values)
-                DropdownMenuItem(value: value, child: Text(eventSourceLabel(l10n, value))),
+                DropdownMenuItem(
+                  value: value,
+                  child: Text(eventSourceLabel(l10n, value)),
+                ),
             ],
-            onChanged: _saving ? null : (v) => setState(() => _source = v ?? _source),
+            onChanged:
+                _saving ? null : (v) => setState(() => _source = v ?? _source),
           ),
           const SizedBox(height: Space.lg),
           Row(
@@ -1385,10 +1809,15 @@ class _AvailabilityEditorState extends ConsumerState<_AvailabilityEditor> {
               AppButton(
                 label: l10n.cancel,
                 variant: AppButtonVariant.ghost,
-                onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
+                onPressed:
+                    _saving ? null : () => Navigator.of(context).maybePop(),
               ),
               const SizedBox(width: Space.sm),
-              AppButton(label: l10n.save, loading: _saving, onPressed: _saving ? null : _save),
+              AppButton(
+                label: l10n.save,
+                loading: _saving,
+                onPressed: _saving ? null : _save,
+              ),
             ],
           ),
         ],
@@ -1398,7 +1827,11 @@ class _AvailabilityEditorState extends ConsumerState<_AvailabilityEditor> {
 }
 
 class _PickerButton extends StatelessWidget {
-  const _PickerButton({required this.icon, required this.label, required this.onPressed});
+  const _PickerButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
 
   final IconData icon;
   final String label;
@@ -1425,7 +1858,12 @@ class _PickerButton extends StatelessWidget {
 }
 
 class _DateField extends StatelessWidget {
-  const _DateField({required this.label, required this.value, required this.onPick, required this.onClear});
+  const _DateField({
+    required this.label,
+    required this.value,
+    required this.onPick,
+    required this.onClear,
+  });
 
   final String label;
   final DateTime? value;
@@ -1447,7 +1885,9 @@ class _DateField extends StatelessWidget {
             Expanded(
               child: _PickerButton(
                 icon: Icons.calendar_today_rounded,
-                label: value == null ? l10n.peopleNoDate : DateFormat.yMMMd(locale).format(value!),
+                label: value == null
+                    ? l10n.peopleNoDate
+                    : formatAppDate(value!, locale),
                 onPressed: onPick,
               ),
             ),
@@ -1492,14 +1932,14 @@ class _DateTimeField extends StatelessWidget {
             Expanded(
               child: _PickerButton(
                 icon: Icons.calendar_today_rounded,
-                label: DateFormat.yMMMd(locale).format(value),
+                label: formatAppDate(value, locale),
                 onPressed: onPickDate,
               ),
             ),
             const SizedBox(width: Space.sm),
             _PickerButton(
               icon: Icons.schedule_rounded,
-              label: DateFormat.jm(locale).format(value),
+              label: formatAppTime(value, locale),
               onPressed: onPickTime,
             ),
           ],
@@ -1510,7 +1950,11 @@ class _DateTimeField extends StatelessWidget {
 }
 
 class _TimeField extends StatelessWidget {
-  const _TimeField({required this.label, required this.value, required this.onPick});
+  const _TimeField({
+    required this.label,
+    required this.value,
+    required this.onPick,
+  });
 
   final String label;
   final TimeOfDay value;
@@ -1533,6 +1977,54 @@ class _TimeField extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Direct-add from the person: task / note / transaction prefilled
+/// and linked to this contact (and their area).
+class _PersonDirectAdd extends ConsumerWidget {
+  const _PersonDirectAdd({required this.contact});
+
+  final Contact contact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final personRef = EntityRef(
+        type: EntityTypes.contact, id: contact.id, title: contact.name);
+    return AppPanel(
+      title: l10n.hubQuickAdd,
+      child: Wrap(
+        spacing: Space.sm,
+        runSpacing: Space.sm,
+        children: [
+          AppButton(
+            label: l10n.directAddTask,
+            icon: Icons.add_task_rounded,
+            variant: AppButtonVariant.secondary,
+            onPressed: () => showTaskEditor(context, ref,
+                initialAreaId: contact.areaId, initialPeople: [personRef]),
+          ),
+          AppButton(
+            label: l10n.directAddNote,
+            icon: Icons.note_add_outlined,
+            variant: AppButtonVariant.secondary,
+            onPressed: () => showDirectAddNote(context, ref,
+                areaId: contact.areaId,
+                contactId: contact.id,
+                parentType: EntityTypes.contact,
+                parentId: contact.id),
+          ),
+          AppButton(
+            label: l10n.directAddTransaction,
+            icon: Icons.account_balance_wallet_outlined,
+            variant: AppButtonVariant.secondary,
+            onPressed: () => showTransactionEditor(context, ref,
+                initialAreaId: contact.areaId, initialPerson: personRef),
+          ),
+        ],
+      ),
     );
   }
 }

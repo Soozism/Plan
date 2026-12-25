@@ -290,12 +290,13 @@ class TestTimeTrackingService:
         service = TimeTrackingService()
         task = Task.objects.create(owner=user, title="Tracked Task")
 
+        base = timezone.now()
         command = CreateTimeEntryCommand(
             owner_id=user.id,
             task_id=task.id,
             description="Manual entry",
-            start_time=timezone.now() - timedelta(hours=2),
-            end_time=timezone.now() - timedelta(hours=1),
+            start_time=base - timedelta(hours=2),
+            end_time=base - timedelta(hours=1),
         )
 
         entry = service.create_time_entry(command)
@@ -900,3 +901,140 @@ class TestPlannerScheduleAPI:
         assert response.status_code == 200, response.content
         assert len(response.data) >= 1
         assert response.data[0]["duration_minutes"] == 60
+
+
+@pytest.mark.django_db
+class TestPlannerAuditRegression:
+    """Regression tests from the Slice A audit (500 families + isolation)."""
+
+    def _client(self, user):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client
+
+    def _other_user(self):
+        from django.contrib.auth import get_user_model
+
+        return get_user_model().objects.create_user(
+            email="other@example.com", password="password123"
+        )
+
+    def test_tasks_list_invalid_ordering_and_filters_are_400(self, user):
+        client = self._client(user)
+        for url in (
+            "/api/v1/planner/tasks/?ordering=nope",
+            "/api/v1/planner/tasks/?project_id=not-a-uuid",
+            "/api/v1/planner/tasks/?status=bogus",
+            "/api/v1/planner/tasks/?page=abc",
+        ):
+            response = client.get(url)
+            assert response.status_code == 400, (url, response.content)
+
+    def test_task_create_with_other_owner_relations_is_404(self, user):
+        from modules.core.infrastructure.models import (
+            Category as CoreCategory, Tag as CoreTag,
+        )
+        from modules.projects.infrastructure.models import Project
+
+        other = self._other_user()
+        project = Project.objects.create(owner=other, name="Theirs")
+        category = CoreCategory.objects.create(owner=other, name="Theirs")
+        tag = CoreTag.objects.create(owner=other, name="theirs")
+        client = self._client(user)
+        for payload in (
+            {"title": "T", "project": str(project.id)},
+            {"title": "T", "category": str(category.id)},
+            {"title": "T", "tags": [str(tag.id)]},
+        ):
+            response = client.post("/api/v1/planner/tasks/", payload, format="json")
+            assert response.status_code == 404, (payload, response.content)
+
+    def test_calendar_recurring_event_expands_and_invalid_rrule_is_400(self, user):
+        client = self._client(user)
+        start = timezone.now().replace(hour=9, minute=0, second=0, microsecond=0)
+        response = client.post(
+            "/api/v1/planner/calendar/",
+            {
+                "title": "Standup",
+                "start": start.isoformat(),
+                "end": (start + timedelta(minutes=30)).isoformat(),
+                "recurrence_rule": "FREQ=DAILY;COUNT=3",
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        range_start = (start - timedelta(days=1)).isoformat().replace("+00:00", "Z")
+        range_end = (start + timedelta(days=7)).isoformat().replace("+00:00", "Z")
+        response = client.get(
+            "/api/v1/planner/calendar/"
+            f"?start={range_start}&end={range_end}"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["total"] == 3
+
+        response = client.post(
+            "/api/v1/planner/calendar/",
+            {
+                "title": "Broken",
+                "start": start.isoformat(),
+                "end": (start + timedelta(minutes=30)).isoformat(),
+                "recurrence_rule": "FREQ=NOPE;;;",
+            },
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+
+    def test_calendar_event_other_owner_task_is_404(self, user):
+        other = self._other_user()
+        task = Task.objects.create(owner=other, title="Theirs")
+        start = timezone.now()
+        response = self._client(user).post(
+            "/api/v1/planner/calendar/",
+            {
+                "title": "Event",
+                "start": start.isoformat(),
+                "end": (start + timedelta(hours=1)).isoformat(),
+                "task": str(task.id),
+            },
+            format="json",
+        )
+        assert response.status_code == 404, response.content
+
+    def test_timer_already_running_and_dependency_duplicate_are_409(self, user):
+        client = self._client(user)
+        response = client.post(
+            "/api/v1/planner/time-entries/start_timer/", {}, format="json"
+        )
+        assert response.status_code == 201, response.content
+        response = client.post(
+            "/api/v1/planner/time-entries/start_timer/", {}, format="json"
+        )
+        assert response.status_code == 409, response.content
+
+        first = Task.objects.create(owner=user, title="First")
+        second = Task.objects.create(owner=user, title="Second")
+        payload = {
+            "predecessor": str(first.id),
+            "successor": str(second.id),
+        }
+        response = client.post(
+            "/api/v1/planner/task-dependencies/", payload, format="json"
+        )
+        assert response.status_code == 201, response.content
+        response = client.post(
+            "/api/v1/planner/task-dependencies/", payload, format="json"
+        )
+        assert response.status_code == 409, response.content
+
+    def test_schedule_invalid_timezone_and_duration_are_400(self, user):
+        client = self._client(user)
+        response = client.get("/api/v1/planner/schedule/today/?timezone=Nope/Zone")
+        assert response.status_code == 400, response.content
+        start = timezone.now().isoformat()
+        end = (timezone.now() + timedelta(days=1)).isoformat()
+        response = client.get(
+            f"/api/v1/planner/schedule/available/?duration=0&start={start}&end={end}"
+        )
+        assert response.status_code == 400, response.content

@@ -44,7 +44,8 @@ final class NotFoundError extends AppError {
 }
 
 final class ValidationError extends AppError {
-  const ValidationError({required this.fieldErrors, super.details, super.requestId})
+  const ValidationError(
+      {required this.fieldErrors, super.details, super.requestId})
       : super(code: 'VALIDATION_ERROR');
   final Map<String, List<String>> fieldErrors;
 
@@ -78,7 +79,8 @@ final class ServerError extends AppError {
 /// A domain/business rule rejection from the backend (e.g. INSUFFICIENT_FUNDS,
 /// IMMUTABLE_LEDGER). `reason` is the backend's human message.
 final class BackendBusinessError extends AppError {
-  const BackendBusinessError({required this.reason, super.code, super.requestId, super.details});
+  const BackendBusinessError(
+      {required this.reason, super.code, super.requestId, super.details});
   final String reason;
   @override
   String get userMessageKey => 'businessRule';
@@ -100,6 +102,7 @@ final class UnknownError extends AppError {
 
 /// Field-level errors for forms; empty map when not a validation error.
 extension AppErrorFields on AppError {
-  Map<String, List<String>> get fieldErrors =>
-      this is ValidationError ? (this as ValidationError).fieldErrors : const {};
+  Map<String, List<String>> get fieldErrors => this is ValidationError
+      ? (this as ValidationError).fieldErrors
+      : const {};
 }

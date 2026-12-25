@@ -29,14 +29,49 @@ from modules.finance.domain.enums import (
 )
 
 
-class AccountSerializer(serializers.Serializer):
+class EnumChoiceField(serializers.ChoiceField):
+    """ChoiceField that also serializes DTO enum members as their value.
+
+    Finance DTOs keep enum instances (``use_enum_values=False``) while
+    model instances carry the raw string; plain ChoiceField returns the
+    enum object untouched. Same pattern as goals serializers.
+    """
+
+    def to_representation(self, value):
+        return super().to_representation(getattr(value, "value", value))
+
+
+class _AreaAliasMixin(serializers.Serializer):
+    """Accept ``area`` as alias of ``area_id`` on write payloads."""
+    area = serializers.UUIDField(required=False, allow_null=True)
+    area_id = serializers.UUIDField(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs) if hasattr(super(), "validate") else attrs
+        if "area" in attrs:
+            area = attrs.pop("area")
+            attrs.setdefault("area_id", area)
+        return attrs
+
+
+class _AreaReadMixin(serializers.Serializer):
+    area = serializers.UUIDField(source="area_id", read_only=True,
+                                 allow_null=True)
+    area_id = serializers.UUIDField(required=False, allow_null=True)
+    area_name = serializers.CharField(read_only=True, required=False,
+                                      allow_null=True)
+    area_color = serializers.CharField(read_only=True, required=False,
+                                       allow_null=True)
+
+
+class AccountSerializer(_AreaReadMixin):
     id = serializers.UUIDField(read_only=True)
     owner_id = serializers.UUIDField(read_only=True)
     name = serializers.CharField(max_length=200)
-    account_type = serializers.ChoiceField(choices=AccountType.choices())
-    currency_code = serializers.CharField(max_length=3, default="USD")
+    account_type = EnumChoiceField(choices=AccountType.choices())
+    currency_code = serializers.CharField(max_length=3, default="IRR")
     current_balance = serializers.DecimalField(max_digits=20, decimal_places=2, read_only=True)
-    functional_currency_code = serializers.CharField(max_length=3, default="USD")
+    functional_currency_code = serializers.CharField(max_length=3, default="IRR")
     functional_balance = serializers.DecimalField(max_digits=20, decimal_places=2, read_only=True)
     institution = serializers.CharField(max_length=200, required=False, allow_blank=True)
     account_number = serializers.CharField(max_length=50, required=False, allow_blank=True)
@@ -49,20 +84,20 @@ class AccountSerializer(serializers.Serializer):
     updated_at = serializers.DateTimeField(read_only=True)
 
 
-class CreateAccountSerializer(serializers.Serializer):
+class CreateAccountSerializer(_AreaAliasMixin):
     name = serializers.CharField(max_length=200)
-    account_type = serializers.ChoiceField(choices=AccountType.choices())
-    currency_code = serializers.CharField(max_length=3, default="USD")
+    account_type = EnumChoiceField(choices=AccountType.choices())
+    currency_code = serializers.CharField(max_length=3, default="IRR")
     initial_balance = serializers.DecimalField(max_digits=20, decimal_places=2, default=Decimal("0"))
     institution = serializers.CharField(max_length=200, required=False, allow_blank=True)
     account_number = serializers.CharField(max_length=50, required=False, allow_blank=True)
     description = serializers.CharField(required=False, allow_blank=True)
-    functional_currency_code = serializers.CharField(max_length=3, default="USD")
+    functional_currency_code = serializers.CharField(max_length=3, default="IRR")
 
 
-class UpdateAccountSerializer(serializers.Serializer):
+class UpdateAccountSerializer(_AreaAliasMixin):
     name = serializers.CharField(max_length=200, required=False)
-    account_type = serializers.ChoiceField(choices=AccountType.choices(), required=False)
+    account_type = EnumChoiceField(choices=AccountType.choices(), required=False)
     institution = serializers.CharField(max_length=200, required=False, allow_blank=True)
     account_number = serializers.CharField(max_length=50, required=False, allow_blank=True)
     description = serializers.CharField(required=False, allow_blank=True)
@@ -80,19 +115,22 @@ class PayeeSerializer(serializers.Serializer):
     address = serializers.CharField(required=False, allow_blank=True)
     notes = serializers.CharField(required=False, allow_blank=True)
     is_active = serializers.BooleanField(default=True)
+    contact_id = serializers.UUIDField(required=False, allow_null=True)
     created_at = serializers.DateTimeField(read_only=True)
     updated_at = serializers.DateTimeField(read_only=True)
 
 
 class CreatePayeeSerializer(serializers.Serializer):
-    name = serializers.CharField(max_length=200)
+    # Payee = Contact (10): {contact_id} alone derives name/email/phone.
+    name = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+    contact_id = serializers.UUIDField(required=False, allow_null=True)
     email = serializers.EmailField(required=False, allow_blank=True)
     phone = serializers.CharField(max_length=50, required=False, allow_blank=True)
     address = serializers.CharField(required=False, allow_blank=True)
     notes = serializers.CharField(required=False, allow_blank=True)
 
 
-class CategorySerializer(serializers.Serializer):
+class CategorySerializer(_AreaReadMixin):
     # List/create/update serialize CategoryDTOs (``parent_id`` plus a
     # nested ``children`` list of DTOs) while retrieve serializes the
     # model instance (``parent`` FK, ``children`` related manager).
@@ -104,7 +142,7 @@ class CategorySerializer(serializers.Serializer):
     id = serializers.UUIDField(read_only=True)
     owner_id = serializers.UUIDField(read_only=True)
     name = serializers.CharField(max_length=100)
-    category_type = serializers.ChoiceField(choices=TransactionCategory.choices())
+    category_type = EnumChoiceField(choices=TransactionCategory.choices())
     parent = serializers.UUIDField(
         source="parent_id", read_only=True, allow_null=True
     )
@@ -130,9 +168,9 @@ class CategorySerializer(serializers.Serializer):
         ]
 
 
-class CreateCategorySerializer(serializers.Serializer):
+class CreateCategorySerializer(_AreaAliasMixin):
     name = serializers.CharField(max_length=100)
-    category_type = serializers.ChoiceField(choices=TransactionCategory.choices())
+    category_type = EnumChoiceField(choices=TransactionCategory.choices())
     parent_id = serializers.UUIDField(required=False, allow_null=True)
     color = serializers.CharField(max_length=7, default="#6366f1")
     icon = serializers.CharField(max_length=50, required=False, allow_blank=True)
@@ -155,8 +193,8 @@ class JournalEntrySerializer(serializers.Serializer):
     entry_number = serializers.CharField(max_length=50, read_only=True)
     date = serializers.DateField()
     description = serializers.CharField(max_length=500)
-    status = serializers.ChoiceField(choices=JournalEntryStatus.choices())
-    functional_currency_code = serializers.CharField(max_length=3, default="USD")
+    status = EnumChoiceField(choices=JournalEntryStatus.choices())
+    functional_currency_code = serializers.CharField(max_length=3, default="IRR")
     reference_id = serializers.UUIDField(required=False, allow_null=True)
     reference_type = serializers.CharField(max_length=50, required=False, allow_blank=True)
     posted_at = serializers.DateTimeField(read_only=True)
@@ -174,7 +212,7 @@ class CreateJournalEntrySerializer(serializers.Serializer):
     entry_number = serializers.CharField(max_length=50, required=False)
     date = serializers.DateField()
     description = serializers.CharField(max_length=500)
-    functional_currency_code = serializers.CharField(max_length=3, default="USD")
+    functional_currency_code = serializers.CharField(max_length=3, default="IRR")
     lines = JournalEntryLineSerializer(many=True)
     reference_id = serializers.UUIDField(required=False, allow_null=True)
     reference_type = serializers.CharField(max_length=50, required=False, allow_blank=True)
@@ -185,12 +223,12 @@ class PostJournalEntrySerializer(serializers.Serializer):
 
 
 class ReverseJournalEntrySerializer(serializers.Serializer):
-    entry_id = serializers.UUIDField()
+    entry_id = serializers.UUIDField(required=False)
     reason = serializers.CharField(max_length=500)
     reversal_date = serializers.DateField(required=False, allow_null=True)
 
 
-class TransactionSerializer(serializers.Serializer):
+class TransactionSerializer(_AreaReadMixin):
     id = serializers.UUIDField(read_only=True)
     owner_id = serializers.UUIDField(read_only=True)
     account_id = serializers.UUIDField()
@@ -200,8 +238,8 @@ class TransactionSerializer(serializers.Serializer):
     payee_id = serializers.UUIDField(required=False, allow_null=True)
     payee_name = serializers.CharField(read_only=True)
     amount = serializers.DecimalField(max_digits=20, decimal_places=2)
-    currency_code = serializers.CharField(max_length=3, default="USD")
-    transaction_type = serializers.ChoiceField(choices=TransactionCategory.choices())
+    currency_code = serializers.CharField(max_length=3, default="IRR")
+    transaction_type = EnumChoiceField(choices=TransactionCategory.choices())
     date = serializers.DateField()
     description = serializers.CharField(max_length=500, required=False, allow_blank=True)
     notes = serializers.CharField(required=False, allow_blank=True)
@@ -211,15 +249,20 @@ class TransactionSerializer(serializers.Serializer):
     is_reconciled = serializers.BooleanField(read_only=True)
     reconciled_at = serializers.DateTimeField(read_only=True)
     paired_transaction_id = serializers.UUIDField(read_only=True)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
+    goal_id = serializers.UUIDField(required=False, allow_null=True)
+    contact_id = serializers.UUIDField(required=False, allow_null=True)
+    recurring_template_id = serializers.UUIDField(required=False, allow_null=True)
+    payee_contact_id = serializers.UUIDField(required=False, allow_null=True)
     created_at = serializers.DateTimeField(read_only=True)
     updated_at = serializers.DateTimeField(read_only=True)
 
 
-class CreateTransactionSerializer(serializers.Serializer):
+class CreateTransactionSerializer(_AreaAliasMixin):
     account_id = serializers.UUIDField()
     amount = serializers.DecimalField(max_digits=20, decimal_places=2)
-    currency_code = serializers.CharField(max_length=3, default="USD")
-    transaction_type = serializers.ChoiceField(choices=TransactionCategory.choices())
+    currency_code = serializers.CharField(max_length=3, default="IRR")
+    transaction_type = EnumChoiceField(choices=TransactionCategory.choices())
     date = serializers.DateField()
     category_id = serializers.UUIDField(required=False, allow_null=True)
     payee_id = serializers.UUIDField(required=False, allow_null=True)
@@ -227,33 +270,42 @@ class CreateTransactionSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True)
     reference_id = serializers.UUIDField(required=False, allow_null=True)
     reference_type = serializers.CharField(max_length=50, required=False, allow_blank=True)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
+    goal_id = serializers.UUIDField(required=False, allow_null=True)
+    contact_id = serializers.UUIDField(required=False, allow_null=True)
 
 
-class CreateIncomeSerializer(serializers.Serializer):
+class CreateIncomeSerializer(_AreaAliasMixin):
     account_id = serializers.UUIDField()
     amount = serializers.DecimalField(max_digits=20, decimal_places=2)
-    currency_code = serializers.CharField(max_length=3, default="USD")
+    currency_code = serializers.CharField(max_length=3, default="IRR")
     date = serializers.DateField()
     category_id = serializers.UUIDField(required=False, allow_null=True)
     payee_id = serializers.UUIDField(required=False, allow_null=True)
     description = serializers.CharField(max_length=500, required=False, allow_blank=True)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
+    goal_id = serializers.UUIDField(required=False, allow_null=True)
+    contact_id = serializers.UUIDField(required=False, allow_null=True)
 
 
-class CreateExpenseSerializer(serializers.Serializer):
+class CreateExpenseSerializer(_AreaAliasMixin):
     account_id = serializers.UUIDField()
     amount = serializers.DecimalField(max_digits=20, decimal_places=2)
-    currency_code = serializers.CharField(max_length=3, default="USD")
+    currency_code = serializers.CharField(max_length=3, default="IRR")
     date = serializers.DateField()
     category_id = serializers.UUIDField(required=False, allow_null=True)
     payee_id = serializers.UUIDField(required=False, allow_null=True)
     description = serializers.CharField(max_length=500, required=False, allow_blank=True)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
+    goal_id = serializers.UUIDField(required=False, allow_null=True)
+    contact_id = serializers.UUIDField(required=False, allow_null=True)
 
 
 class CreateTransferSerializer(serializers.Serializer):
     from_account_id = serializers.UUIDField()
     to_account_id = serializers.UUIDField()
     amount = serializers.DecimalField(max_digits=20, decimal_places=2)
-    currency_code = serializers.CharField(max_length=3, default="USD")
+    currency_code = serializers.CharField(max_length=3, default="IRR")
     date = serializers.DateField()
     description = serializers.CharField(max_length=500, required=False, allow_blank=True)
     fee = serializers.DecimalField(max_digits=20, decimal_places=2, default=Decimal("0"))
@@ -270,7 +322,7 @@ class ExchangeRateSerializer(serializers.Serializer):
     from_currency_code = serializers.CharField(max_length=3)
     to_currency_code = serializers.CharField(max_length=3)
     rate = serializers.DecimalField(max_digits=20, decimal_places=6)
-    provider = serializers.ChoiceField(choices=ExchangeRateProvider.choices())
+    provider = EnumChoiceField(choices=ExchangeRateProvider.choices())
     date = serializers.DateField()
     is_active = serializers.BooleanField(default=True)
     created_at = serializers.DateTimeField(read_only=True)
@@ -282,33 +334,40 @@ class CreateExchangeRateSerializer(serializers.Serializer):
     to_currency_code = serializers.CharField(max_length=3)
     rate = serializers.DecimalField(max_digits=20, decimal_places=6)
     date = serializers.DateField()
-    provider = serializers.ChoiceField(choices=ExchangeRateProvider.choices(), default=ExchangeRateProvider.MANUAL)
+    provider = EnumChoiceField(choices=ExchangeRateProvider.choices(), default=ExchangeRateProvider.MANUAL.value)
 
 
-class BudgetSerializer(serializers.Serializer):
+class BudgetSerializer(_AreaReadMixin):
     id = serializers.UUIDField(read_only=True)
     owner_id = serializers.UUIDField(read_only=True)
     name = serializers.CharField(max_length=200)
     category_id = serializers.UUIDField(required=False, allow_null=True)
     category_name = serializers.CharField(read_only=True)
     amount = serializers.DecimalField(max_digits=20, decimal_places=2)
-    currency_code = serializers.CharField(max_length=3, default="USD")
-    period = serializers.ChoiceField(choices=BudgetPeriod.choices())
+    currency_code = serializers.CharField(max_length=3, default="IRR")
+    period = EnumChoiceField(choices=BudgetPeriod.choices())
     period_start = serializers.DateField()
     period_end = serializers.DateField()
     is_active = serializers.BooleanField(default=True)
     rollover = serializers.BooleanField(default=False)
     alert_threshold = serializers.DecimalField(max_digits=3, decimal_places=2, default=Decimal("0.80"))
     description = serializers.CharField(required=False, allow_blank=True)
+    goal_id = serializers.UUIDField(required=False, allow_null=True)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
+    spent = serializers.DecimalField(max_digits=20, decimal_places=2, required=False, allow_null=True)
+    remaining = serializers.DecimalField(max_digits=20, decimal_places=2, required=False, allow_null=True)
+    percent_used = serializers.FloatField(required=False, allow_null=True)
+    funding_status = serializers.CharField(read_only=True, required=False)
+    alert = serializers.BooleanField(read_only=True, required=False)
     created_at = serializers.DateTimeField(read_only=True)
     updated_at = serializers.DateTimeField(read_only=True)
 
 
-class CreateBudgetSerializer(serializers.Serializer):
+class CreateBudgetSerializer(_AreaAliasMixin):
     name = serializers.CharField(max_length=200)
     amount = serializers.DecimalField(max_digits=20, decimal_places=2)
-    currency_code = serializers.CharField(max_length=3, default="USD")
-    period = serializers.ChoiceField(choices=BudgetPeriod.choices(), default=BudgetPeriod.MONTHLY)
+    currency_code = serializers.CharField(max_length=3, default="IRR")
+    period = EnumChoiceField(choices=BudgetPeriod.choices(), default=BudgetPeriod.MONTHLY.value)
     period_start = serializers.DateField()
     period_end = serializers.DateField()
     category_id = serializers.UUIDField(required=False, allow_null=True)
@@ -316,6 +375,8 @@ class CreateBudgetSerializer(serializers.Serializer):
     rollover = serializers.BooleanField(default=False)
     alert_threshold = serializers.DecimalField(max_digits=3, decimal_places=2, default=Decimal("0.80"))
     description = serializers.CharField(required=False, allow_blank=True)
+    goal_id = serializers.UUIDField(required=False, allow_null=True)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
 
 
 class BudgetPerformanceSerializer(serializers.Serializer):
@@ -337,15 +398,18 @@ class RecurringTransactionSerializer(serializers.Serializer):
     category_id = serializers.UUIDField(required=False, allow_null=True)
     payee_id = serializers.UUIDField(required=False, allow_null=True)
     amount = serializers.DecimalField(max_digits=20, decimal_places=2)
-    currency_code = serializers.CharField(max_length=3, default="USD")
-    transaction_type = serializers.ChoiceField(choices=TransactionCategory.choices())
+    currency_code = serializers.CharField(max_length=3, default="IRR")
+    transaction_type = EnumChoiceField(choices=TransactionCategory.choices())
     frequency = serializers.CharField(max_length=100)
     next_date = serializers.DateField()
     end_date = serializers.DateField(required=False, allow_null=True)
     description = serializers.CharField(max_length=500, required=False, allow_blank=True)
-    status = serializers.ChoiceField(choices=RecurringTransactionStatus.choices())
+    status = EnumChoiceField(choices=RecurringTransactionStatus.choices())
     last_generated = serializers.DateField(required=False, allow_null=True)
     last_error = serializers.CharField(read_only=True)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
+    goal_id = serializers.UUIDField(required=False, allow_null=True)
+    contact_id = serializers.UUIDField(required=False, allow_null=True)
     created_at = serializers.DateTimeField(read_only=True)
     updated_at = serializers.DateTimeField(read_only=True)
 
@@ -354,15 +418,18 @@ class CreateRecurringTransactionSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=200)
     account_id = serializers.UUIDField()
     amount = serializers.DecimalField(max_digits=20, decimal_places=2)
-    currency_code = serializers.CharField(max_length=3, default="USD")
-    transaction_type = serializers.ChoiceField(choices=TransactionCategory.choices())
+    currency_code = serializers.CharField(max_length=3, default="IRR")
+    transaction_type = EnumChoiceField(choices=TransactionCategory.choices())
     frequency = serializers.CharField(max_length=100)
     next_date = serializers.DateField()
     category_id = serializers.UUIDField(required=False, allow_null=True)
     payee_id = serializers.UUIDField(required=False, allow_null=True)
     end_date = serializers.DateField(required=False, allow_null=True)
     description = serializers.CharField(max_length=500, required=False, allow_blank=True)
-    status = serializers.ChoiceField(choices=RecurringTransactionStatus.choices(), default=RecurringTransactionStatus.ACTIVE)
+    status = EnumChoiceField(choices=RecurringTransactionStatus.choices(), default=RecurringTransactionStatus.ACTIVE.value)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
+    goal_id = serializers.UUIDField(required=False, allow_null=True)
+    contact_id = serializers.UUIDField(required=False, allow_null=True)
 
 
 class ReconciliationSerializer(serializers.Serializer):
@@ -374,7 +441,7 @@ class ReconciliationSerializer(serializers.Serializer):
     statement_balance = serializers.DecimalField(max_digits=20, decimal_places=2)
     calculated_balance = serializers.DecimalField(max_digits=20, decimal_places=2)
     difference = serializers.DecimalField(max_digits=20, decimal_places=2)
-    status = serializers.ChoiceField(choices=ReconciliationStatus.choices())
+    status = EnumChoiceField(choices=ReconciliationStatus.choices())
     reconciled_at = serializers.DateTimeField(read_only=True)
     notes = serializers.CharField(required=False, allow_blank=True)
     is_balanced = serializers.BooleanField(read_only=True)
@@ -422,7 +489,7 @@ class CashFlowSerializer(serializers.Serializer):
 class CategorySpendingSerializer(serializers.Serializer):
     category_id = serializers.UUIDField()
     category_name = serializers.CharField()
-    category_type = serializers.ChoiceField(choices=TransactionCategory.choices())
+    category_type = EnumChoiceField(choices=TransactionCategory.choices())
     amount = serializers.DecimalField(max_digits=20, decimal_places=2)
     currency_code = serializers.CharField(max_length=3)
     transaction_count = serializers.IntegerField()
@@ -436,3 +503,38 @@ class SpendingByCategorySerializer(serializers.Serializer):
     items = CategorySpendingSerializer(many=True)
     total = serializers.DecimalField(max_digits=20, decimal_places=2)
     currency_code = serializers.CharField(max_length=3)
+
+class UpdateTransactionSerializer(_AreaAliasMixin):
+    """Writable fields for PATCH/PUT transactions (UpdateTransactionCommand).
+
+    Reusing CreateTransactionSerializer here fed account_id/currency_code/
+    reference_* into a command that does not accept them (TypeError 500).
+    """
+
+    amount = serializers.DecimalField(max_digits=20, decimal_places=2, required=False)
+    transaction_type = EnumChoiceField(choices=TransactionCategory.choices(), required=False)
+    date = serializers.DateField(required=False)
+    category_id = serializers.UUIDField(required=False, allow_null=True)
+    payee_id = serializers.UUIDField(required=False, allow_null=True)
+    description = serializers.CharField(max_length=500, required=False, allow_blank=True)
+    notes = serializers.CharField(required=False, allow_blank=True)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
+    goal_id = serializers.UUIDField(required=False, allow_null=True)
+    contact_id = serializers.UUIDField(required=False, allow_null=True)
+
+
+class UpdateJournalEntrySerializer(serializers.Serializer):
+    date = serializers.DateField(required=False)
+    description = serializers.CharField(max_length=500, required=False)
+    functional_currency_code = serializers.CharField(max_length=3, required=False)
+    reference_id = serializers.UUIDField(required=False, allow_null=True)
+    reference_type = serializers.CharField(max_length=50, required=False, allow_blank=True)
+
+
+class UpdateExchangeRateSerializer(serializers.Serializer):
+    from_currency_code = serializers.CharField(max_length=3, required=False)
+    to_currency_code = serializers.CharField(max_length=3, required=False)
+    rate = serializers.DecimalField(max_digits=20, decimal_places=6, required=False)
+    date = serializers.DateField(required=False)
+    provider = EnumChoiceField(choices=ExchangeRateProvider.choices(), required=False)
+    is_active = serializers.BooleanField(required=False)

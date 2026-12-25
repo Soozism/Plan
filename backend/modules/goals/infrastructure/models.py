@@ -4,11 +4,11 @@ from decimal import Decimal
 from django.db import models
 from django.conf import settings
 from django.utils import timezone
-from shared.database.models import BaseModel, TaggedModel, CategorizedModel
+from shared.database.models import BaseModel
 from modules.goals.domain.enums import GoalType, KeyResultType, MilestoneStatus
 
 
-class Goal(BaseModel, TaggedModel, CategorizedModel):
+class Goal(BaseModel):
     """Goal model."""
 
     class Status(models.TextChoices):
@@ -25,6 +25,15 @@ class Goal(BaseModel, TaggedModel, CategorizedModel):
     )
     title = models.CharField(max_length=500)
     description = models.TextField(blank=True)
+    # Phase 2 (40): strict form fields. ``outcome`` is the outcome
+    # sentence, ``score`` the 0..1 self-score (0.7 = good), ``health``
+    # the kanban column when set manually (else computed).
+    outcome = models.CharField(max_length=500, blank=True)
+    score = models.DecimalField(
+        max_digits=3, decimal_places=2, null=True, blank=True)
+    health = models.CharField(max_length=20, blank=True, choices=[
+        ("on_track", "On track"), ("at_risk", "At risk"),
+        ("off_track", "Off track"), ("done", "Done")])
     goal_type = models.CharField(
         max_length=20,
         choices=GoalType.choices(),
@@ -37,6 +46,15 @@ class Goal(BaseModel, TaggedModel, CategorizedModel):
     )
     start_date = models.DateField(null=True, blank=True)
     target_date = models.DateField(null=True, blank=True)
+    # Phase 3 (20): strategy-tree horizon. Blank = inferred from
+    # parent/target span in the tree endpoint. Jalali year/quarter
+    # pin year/quarter goals to the Shamsi calendar explicitly.
+    horizon = models.CharField(
+        max_length=20, blank=True, db_index=True,
+        choices=[("life", "Life"), ("year", "Year"),
+                 ("quarter", "Jalali quarter"), ("month", "Month")])
+    jalali_year = models.IntegerField(null=True, blank=True)
+    jalali_quarter = models.IntegerField(null=True, blank=True)  # 1..4
     completed_at = models.DateTimeField(null=True, blank=True)
     parent_goal = models.ForeignKey(
         "self",
@@ -45,7 +63,29 @@ class Goal(BaseModel, TaggedModel, CategorizedModel):
         blank=True,
         related_name="sub_goals",
     )
-    project_id = models.UUIDField(null=True, blank=True)
+    # Real FK (was a loose UUID in the same column, project_id).
+    project = models.ForeignKey(
+        "projects.Project", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="goals",
+    )
+    area = models.ForeignKey(
+        "core.Area", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="goals",
+    )
+    category = models.ForeignKey(
+        "core.Category", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="goals",
+    )
+    legacy_category = models.ForeignKey(
+        "database.Category", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="goals_legacy",
+    )
+    tags = models.ManyToManyField(
+        "core.Tag", related_name="goals", blank=True,
+    )
+    legacy_tags = models.ManyToManyField(
+        "database.Tag", related_name="goals_legacy", blank=True,
+    )
 
     class Meta:
         db_table = "goals_goals"
@@ -55,7 +95,8 @@ class Goal(BaseModel, TaggedModel, CategorizedModel):
             models.Index(fields=["owner", "goal_type"]),
             models.Index(fields=["owner", "target_date"]),
             models.Index(fields=["parent_goal"]),
-            models.Index(fields=["project_id"]),
+            models.Index(fields=["project"]),
+            models.Index(fields=["owner", "area"]),
         ]
 
     def __str__(self):
@@ -89,13 +130,30 @@ class Goal(BaseModel, TaggedModel, CategorizedModel):
         self.save(update_fields=["status", "updated_at"])
 
     def calculate_progress(self) -> dict:
-        total = self.key_results.count()
-        completed = self.key_results.filter(
-            key_result_type=KeyResultType.BOOLEAN.value, current_value__gt=0
-        ).count() + self.key_results.exclude(key_result_type=KeyResultType.BOOLEAN.value).filter(
-            current_value__gte=models.F("target_value")
-        ).count()
-        percentage = (Decimal(str(completed)) / Decimal(str(total)) * Decimal("100")).quantize(Decimal("0.01")) if total > 0 else Decimal("0")
+        """Weighted KR progress with partial credit (feature 8)."""
+        krs = list(self.key_results.filter(is_deleted=False))
+        total = len(krs)
+        weighted = Decimal("0")
+        total_weight = 0
+        completed = 0
+        from modules.relations.application.phase2 import kr_computed_current
+        for kr in krs:
+            weight = max(1, kr.weight or 1)
+            total_weight += weight
+            current = kr_computed_current(self.owner, kr)
+            if kr.key_result_type == KeyResultType.BOOLEAN.value:
+                fraction = Decimal("1") if current > 0 else Decimal("0")
+            elif kr.target_value == kr.initial_value:
+                fraction = Decimal("1") if current >= kr.target_value else Decimal("0")
+            else:
+                fraction = (current - kr.initial_value) / (
+                    kr.target_value - kr.initial_value)
+                fraction = max(Decimal("0"), min(Decimal("1"), fraction))
+            weighted += fraction * weight
+            if fraction >= 1:
+                completed += 1
+        percentage = (weighted / total_weight * Decimal("100")).quantize(
+            Decimal("0.01")) if total_weight else Decimal("0")
         return {
             "completed": completed,
             "total": total,
@@ -134,6 +192,12 @@ class KeyResult(BaseModel):
     target_value = models.DecimalField(max_digits=20, decimal_places=2)
     unit = models.CharField(max_length=50, blank=True)
     weight = models.IntegerField(default=1)
+    # Phase 2 (12): auto-source. source_type in manual|habit_adherence|
+    # habit_completions|budget_balance|budget_spent|project_progress|
+    # tasks_done|note_count|goal_progress|account_balance; source_id
+    # is the habit/budget/project/goal/account id (null = goal scope).
+    source_type = models.CharField(max_length=40, default="manual")
+    source_id = models.UUIDField(null=True, blank=True)
 
     class Meta:
         db_table = "goals_key_results"
@@ -225,3 +289,80 @@ class Milestone(BaseModel):
         if self.due_date and self.status != MilestoneStatus.COMPLETED.value:
             return timezone.now().date() > self.due_date
         return False
+
+
+class KeyResultCheckIn(BaseModel):
+    """Phase 3 (42): weekly KR check-in + confidence series.
+
+    ``week_start`` is the Saturday of the Jalali week; one check-in
+    per KR per week (re-posting updates it). ``confidence`` is 0..1
+    (also exposed as on_track/at_risk/off_track bands).
+    """
+
+    key_result = models.ForeignKey(
+        KeyResult, on_delete=models.CASCADE, related_name="check_ins")
+    week_start = models.DateField(db_index=True)
+    confidence = models.DecimalField(max_digits=3, decimal_places=2)
+    current_value = models.DecimalField(
+        max_digits=20, decimal_places=2, null=True, blank=True)
+    note = models.TextField(blank=True)
+
+    class Meta:
+        db_table = "goals_kr_check_ins"
+        ordering = ["week_start"]
+        constraints = [models.UniqueConstraint(
+            fields=["owner", "key_result", "week_start"],
+            name="uniq_kr_checkin_owner_kr_week")]
+
+    def __str__(self):
+        return f"{self.key_result} {self.week_start} {self.confidence}"
+
+
+class StandingKPI(BaseModel):
+    """Phase 3 (41): standing KPI per Area (kept-healthy metric,
+    distinct from a change goal). ``source_type`` reuses the KR
+    auto-source vocabulary; manual KPIs take KPIReading rows."""
+
+    area = models.ForeignKey(
+        "core.Area", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="kpis")
+    name = models.CharField(max_length=300)
+    unit = models.CharField(max_length=50, blank=True)
+    target_value = models.DecimalField(
+        max_digits=20, decimal_places=2, null=True, blank=True)
+    direction = models.CharField(
+        max_length=20, default="higher_better",
+        choices=[("higher_better", "Higher is better"),
+                 ("lower_better", "Lower is better")])
+    source_type = models.CharField(max_length=40, default="manual")
+    source_id = models.UUIDField(null=True, blank=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+    sort_order = models.IntegerField(default=0)
+
+    class Meta:
+        db_table = "goals_standing_kpis"
+        ordering = ["sort_order", "name"]
+        indexes = [models.Index(fields=["owner", "area", "is_active"])]
+
+    def __str__(self):
+        return self.name
+
+
+class KPIReading(BaseModel):
+    """One dated reading of a standing KPI (manual or snapshot)."""
+
+    kpi = models.ForeignKey(
+        StandingKPI, on_delete=models.CASCADE, related_name="readings")
+    date = models.DateField(db_index=True)
+    value = models.DecimalField(max_digits=20, decimal_places=2)
+    note = models.TextField(blank=True)
+
+    class Meta:
+        db_table = "goals_kpi_readings"
+        ordering = ["date"]
+        constraints = [models.UniqueConstraint(
+            fields=["owner", "kpi", "date"],
+            name="uniq_kpi_reading_owner_kpi_date")]
+
+    def __str__(self):
+        return f"{self.kpi} {self.date} {self.value}"

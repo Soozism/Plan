@@ -20,7 +20,7 @@ class GoalRepository(BaseRepository):
         return qs.select_related("parent_goal")
 
     def get_by_id(self, goal_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[Goal]:
-        qs = self.model.objects.filter(id=goal_id)
+        qs = self.model.objects.filter(is_deleted=False, id=goal_id)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
         return qs.first()
@@ -29,7 +29,7 @@ class GoalRepository(BaseRepository):
         return list(self.for_owner(owner_id).filter(parent_goal__isnull=True))
 
     def get_sub_goals(self, parent_goal_id: uuid.UUID) -> List[Goal]:
-        return list(self.model.objects.filter(parent_goal_id=parent_goal_id))
+        return list(self.model.objects.filter(parent_goal_id=parent_goal_id, is_deleted=False))
 
     def get_by_project(self, owner_id: uuid.UUID, project_id: uuid.UUID) -> List[Goal]:
         return list(self.for_owner(owner_id).filter(project_id=project_id))
@@ -57,13 +57,13 @@ class KeyResultRepository(BaseRepository):
         return qs.select_related("goal")
 
     def get_by_id(self, kr_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[KeyResult]:
-        qs = self.model.objects.filter(id=kr_id)
+        qs = self.model.objects.filter(is_deleted=False, id=kr_id)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
         return qs.first()
 
     def get_for_goal(self, goal_id: uuid.UUID) -> List[KeyResult]:
-        return list(self.model.objects.filter(goal_id=goal_id).order_by("created_at"))
+        return list(self.model.objects.filter(goal_id=goal_id, is_deleted=False).order_by("created_at"))
 
 
 class MilestoneRepository(BaseRepository):
@@ -76,13 +76,13 @@ class MilestoneRepository(BaseRepository):
         return qs.select_related("goal")
 
     def get_by_id(self, milestone_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[Milestone]:
-        qs = self.model.objects.filter(id=milestone_id)
+        qs = self.model.objects.filter(is_deleted=False, id=milestone_id)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
         return qs.first()
 
     def get_for_goal(self, goal_id: uuid.UUID) -> List[Milestone]:
-        return list(self.model.objects.filter(goal_id=goal_id).order_by("due_date"))
+        return list(self.model.objects.filter(goal_id=goal_id, is_deleted=False).order_by("due_date"))
 
     def get_upcoming(self, owner_id: uuid.UUID, days: int = 30) -> List[Milestone]:
         today = timezone.now().date()

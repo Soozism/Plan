@@ -35,13 +35,13 @@ class TestUserRegistration:
         service = IdentityService()
         service.register_user(
             email="test@example.com",
-            password="password123",
+            password="Str0ng-Pass-2026!",
         )
 
         with pytest.raises(Exception) as exc_info:
             service.register_user(
                 email="test@example.com",
-                password="password123",
+                password="Str0ng-Pass-2026!",
             )
         assert "already exists" in str(exc_info.value).lower()
 
@@ -55,7 +55,7 @@ class TestEmailVerification:
         service = IdentityService()
         user = service.register_user(
             email="test@example.com",
-            password="password123",
+            password="Str0ng-Pass-2026!",
         )
 
         token = service.send_verification_email(user)
@@ -69,7 +69,7 @@ class TestEmailVerification:
         service = IdentityService()
         user = service.register_user(
             email="test@example.com",
-            password="password123",
+            password="Str0ng-Pass-2026!",
         )
         token = service.send_verification_email(user)
 
@@ -89,7 +89,7 @@ class TestPasswordReset:
         service = IdentityService()
         user = service.register_user(
             email="test@example.com",
-            password="password123",
+            password="Str0ng-Pass-2026!",
         )
 
         # Should not raise even if email doesn't exist
@@ -106,14 +106,14 @@ class TestPasswordReset:
         service = IdentityService()
         user = service.register_user(
             email="test@example.com",
-            password="password123",
+            password="Str0ng-Pass-2026!",
         )
         token = service.request_password_reset("test@example.com")
 
         updated_user = service.reset_password(token.token, "newpassword123")
 
         assert updated_user.check_password("newpassword123")
-        assert not updated_user.check_password("password123")
+        assert not updated_user.check_password("Str0ng-Pass-2026!")
         token.refresh_from_db()
         assert not token.is_valid()
 
@@ -127,10 +127,10 @@ class TestPasswordChange:
         service = IdentityService()
         user = service.register_user(
             email="test@example.com",
-            password="password123",
+            password="Str0ng-Pass-2026!",
         )
 
-        updated_user = service.change_password(user, "password123", "newpassword123")
+        updated_user = service.change_password(user, "Str0ng-Pass-2026!", "newpassword123")
 
         assert updated_user.check_password("newpassword123")
 
@@ -139,7 +139,7 @@ class TestPasswordChange:
         service = IdentityService()
         user = service.register_user(
             email="test@example.com",
-            password="password123",
+            password="Str0ng-Pass-2026!",
         )
 
         with pytest.raises(Exception) as exc_info:
@@ -156,7 +156,7 @@ class TestUserSessions:
         service = IdentityService()
         user = service.register_user(
             email="test@example.com",
-            password="password123",
+            password="Str0ng-Pass-2026!",
         )
 
         session = service.create_session(user, ip_address="127.0.0.1", user_agent="Test Agent")
@@ -171,7 +171,7 @@ class TestUserSessions:
         service = IdentityService()
         user = service.register_user(
             email="test@example.com",
-            password="password123",
+            password="Str0ng-Pass-2026!",
         )
         session = service.create_session(user)
 
@@ -186,7 +186,7 @@ class TestUserSessions:
         service = IdentityService()
         user = service.register_user(
             email="test@example.com",
-            password="password123",
+            password="Str0ng-Pass-2026!",
         )
         session1 = service.create_session(user)
         session2 = service.create_session(user)
@@ -208,7 +208,7 @@ class TestUserActivation:
         service = IdentityService()
         user = service.register_user(
             email="test@example.com",
-            password="password123",
+            password="Str0ng-Pass-2026!",
         )
         service.create_session(user)
 
@@ -222,7 +222,7 @@ class TestUserActivation:
         service = IdentityService()
         user = service.register_user(
             email="test@example.com",
-            password="password123",
+            password="Str0ng-Pass-2026!",
         )
         service.deactivate_user(user)
 
@@ -318,3 +318,88 @@ class TestSessionRevocationBlacklistsTokens:
         assert by_key[data["session_key"]]["is_current"] is True
         assert by_key[other.session_key]["is_current"] is False
 
+
+@pytest.mark.django_db
+class TestIdentityAuditRegression:
+    """Regression tests from the Slice A audit."""
+
+    def test_register_weak_password_is_400(self):
+        from rest_framework.test import APIClient
+
+        response = APIClient().post(
+            "/api/v1/identity/auth/register/",
+            {
+                "email": "weak@example.com",
+                "password": "12345678",
+                "password_confirm": "12345678",
+            },
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+
+    def test_register_duplicate_email_different_case_is_400(self):
+        from rest_framework.test import APIClient
+
+        UserModel.objects.create_user(
+            email="case@example.com", password="Str0ng-Pass-2026!"
+        )
+        response = APIClient().post(
+            "/api/v1/identity/auth/register/",
+            {
+                "email": "CASE@example.com",
+                "password": "Str0ng-Pass-2026!",
+                "password_confirm": "Str0ng-Pass-2026!",
+            },
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+
+    def test_login_email_case_insensitive(self):
+        from rest_framework.test import APIClient
+
+        UserModel.objects.create_user(
+            email="login@example.com", password="Str0ng-Pass-2026!"
+        )
+        response = APIClient().post(
+            "/api/v1/identity/auth/login/",
+            {"email": "LOGIN@example.com", "password": "Str0ng-Pass-2026!"},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+
+    def test_sessions_list_excludes_expired(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        from rest_framework.test import APIClient
+
+        user = UserModel.objects.create_user(
+            email="sessions@example.com", password="Str0ng-Pass-2026!"
+        )
+        UserSession.objects.create(
+            user=user, session_key="expired-session",
+            expires_at=timezone.now() - timedelta(days=1),
+        )
+        UserSession.objects.create(
+            user=user, session_key="active-session",
+            expires_at=timezone.now() + timedelta(days=1),
+        )
+        client = APIClient()
+        client.force_authenticate(user=user)
+        response = client.get("/api/v1/identity/me/sessions/")
+        assert response.status_code == 200, response.content
+        keys = [s["session_key"] for s in response.data]
+        assert keys == ["active-session"]
+
+    def test_profile_patch_invalid_timezone_is_400(self):
+        from rest_framework.test import APIClient
+
+        user = UserModel.objects.create_user(
+            email="profile@example.com", password="Str0ng-Pass-2026!"
+        )
+        client = APIClient()
+        client.force_authenticate(user=user)
+        response = client.patch(
+            "/api/v1/identity/me/", {"timezone": "Nope/Zone"}, format="json"
+        )
+        assert response.status_code == 400, response.content

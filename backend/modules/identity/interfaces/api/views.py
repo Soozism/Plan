@@ -5,20 +5,68 @@ from rest_framework import viewsets, status, mixins
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from django.conf import settings as django_settings
+from rest_framework_simplejwt.views import (
+    TokenBlacklistView, TokenObtainPairView, TokenRefreshView)
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from django.contrib.auth import get_user_model
-from modules.identity.infrastructure.models import User, UserSession
+from django.utils import timezone
+from modules.identity.infrastructure.models import PersonalAccessToken, User, UserSession
 from modules.identity.application.services import IdentityService
 from modules.identity.interfaces.api.serializers import (
     UserSerializer, UserRegistrationSerializer, UserLoginSerializer,
     PasswordChangeSerializer, PasswordResetRequestSerializer,
     PasswordResetConfirmSerializer, EmailVerificationSerializer,
-    UserSessionSerializer,
+    UserSessionSerializer, PersonalAccessTokenSerializer,
+    CreatePersonalAccessTokenSerializer,
 )
 
 UserModel = get_user_model()
+
+
+# Phase 6 (69): HttpOnly refresh cookie alongside the bearer flow.
+# Login/refresh set it; refresh accepts it when the body has no token;
+# blacklist/logout clears it. The JSON body still carries both tokens,
+# so existing bearer clients are unaffected.
+def _set_refresh_cookie(response, refresh_token):
+    if refresh_token:
+        response.set_cookie(
+            getattr(django_settings, "REFRESH_COOKIE_NAME",
+                    "refresh_token"),
+            refresh_token,
+            max_age=int(django_settings.SIMPLE_JWT[
+                "REFRESH_TOKEN_LIFETIME"].total_seconds()),
+            path=getattr(django_settings, "REFRESH_COOKIE_PATH",
+                         "/api/v1/"),
+            httponly=True,
+            secure=getattr(django_settings, "REFRESH_COOKIE_SECURE",
+                           False),
+            samesite=getattr(django_settings, "REFRESH_COOKIE_SAMESITE",
+                             "Lax"),
+        )
+    return response
+
+
+def _clear_refresh_cookie(response):
+    response.delete_cookie(
+        getattr(django_settings, "REFRESH_COOKIE_NAME", "refresh_token"),
+        path=getattr(django_settings, "REFRESH_COOKIE_PATH", "/api/v1/"))
+    return response
+
+
+class CustomTokenBlacklistView(TokenBlacklistView):
+    """Blacklist (logout); also clears the refresh cookie. Accepts the
+    refresh token from the cookie when the body is empty."""
+
+    def post(self, request, *args, **kwargs):
+        if not request.data.get("refresh"):
+            cookie = request.COOKIES.get(getattr(
+                django_settings, "REFRESH_COOKIE_NAME", "refresh_token"))
+            if cookie:
+                request._full_data = {"refresh": cookie}
+        response = super().post(request, *args, **kwargs)
+        return _clear_refresh_cookie(response)
 
 
 class CustomTokenObtainPairView(TokenObtainPairView):
@@ -49,18 +97,25 @@ class CustomTokenObtainPairView(TokenObtainPairView):
         refresh["session_key"] = session.session_key
         access["session_key"] = session.session_key
 
-        return Response({
+        response = Response({
             "access": str(access),
             "refresh": str(refresh),
             "session_key": session.session_key,
             "user": UserSerializer(user).data,
         })
+        return _set_refresh_cookie(response, str(refresh))
 
 
 class CustomTokenRefreshView(TokenRefreshView):
     """Token refresh that keeps the session binding across rotation."""
 
     def post(self, request, *args, **kwargs):
+        # Cookie refresh: no body token -> use the HttpOnly cookie.
+        if not request.data.get("refresh"):
+            cookie = request.COOKIES.get(getattr(
+                django_settings, "REFRESH_COOKIE_NAME", "refresh_token"))
+            if cookie:
+                request._full_data = {"refresh": cookie}
         raw_refresh = request.data.get("refresh")
         session = None
         if raw_refresh:
@@ -94,6 +149,8 @@ class CustomTokenRefreshView(TokenRefreshView):
                 new_access = AccessToken(response.data["access"])
                 new_access["session_key"] = session.session_key
                 response.data["access"] = str(new_access)
+        if response.status_code == status.HTTP_200_OK:
+            _set_refresh_cookie(response, response.data.get("refresh"))
         return response
 
 
@@ -179,7 +236,11 @@ class UserViewSet(viewsets.GenericViewSet, mixins.RetrieveModelMixin, mixins.Upd
     @action(detail=False, methods=["get"])
     def sessions(self, request):
         """List active sessions."""
-        sessions = UserSession.objects.filter(user=request.user, revoked_at__isnull=True)
+        sessions = UserSession.objects.filter(
+            user=request.user,
+            revoked_at__isnull=True,
+            expires_at__gt=timezone.now(),
+        )
         serializer = UserSessionSerializer(sessions, many=True, context={"request": request})
         return Response(serializer.data)
 
@@ -200,8 +261,75 @@ class UserSessionViewSet(viewsets.GenericViewSet, mixins.DestroyModelMixin):
     def get_queryset(self):
         return UserSession.objects.filter(user=self.request.user)
 
+    def list(self, request):
+        sessions = self.get_queryset().filter(
+            revoked_at__isnull=True, expires_at__gt=timezone.now())
+        serializer = UserSessionSerializer(
+            sessions, many=True, context={"request": request})
+        return Response(serializer.data)
+
     def destroy(self, request, *args, **kwargs):
         session = self.get_object()
         service = IdentityService()
         service.revoke_session(request.user, session.session_key)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class PersonalAccessTokenViewSet(viewsets.GenericViewSet):
+    """Manage personal access tokens (MCP/API clients).
+
+    Listing/creating/revoking requires a normal login session; PATs
+    themselves are blocked by PersonalAccessTokenScopePermission,
+    except ``GET /identity/tokens/me/`` self-inspection used by the
+    MCP server to learn the token's scopes.
+    """
+
+    serializer_class = PersonalAccessTokenSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return PersonalAccessToken.objects.filter(user=self.request.user)
+
+    def list(self, request):
+        serializer = self.get_serializer(self.get_queryset(), many=True)
+        return Response(serializer.data)
+
+    def create(self, request):
+        from datetime import timedelta
+
+        from modules.identity.application.tokens import (
+            create_personal_access_token,
+        )
+
+        serializer = CreatePersonalAccessTokenSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        days = serializer.validated_data.get("expires_in_days")
+        expires_at = timezone.now() + timedelta(days=days) if days else None
+        record, plaintext = create_personal_access_token(
+            request.user,
+            serializer.validated_data["name"],
+            serializer.validated_data.get("scopes") or ["read"],
+            expires_at=expires_at,
+        )
+        data = self.get_serializer(record).data
+        # Shown exactly once; only the hash is stored.
+        data["token"] = plaintext
+        return Response(data, status=status.HTTP_201_CREATED)
+
+    def destroy(self, request, pk=None):
+        record = self.get_object()
+        if record.revoked_at is None:
+            record.revoke()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=False, methods=["get"], url_path="me")
+    def me(self, request):
+        auth = getattr(request, "auth", None)
+        if not isinstance(auth, PersonalAccessToken):
+            return Response(
+                {"detail": "Not authenticated with a personal access token."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        data = self.get_serializer(auth).data
+        data["user_id"] = str(request.user.id)
+        return Response(data)

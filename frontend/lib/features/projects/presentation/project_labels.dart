@@ -2,7 +2,8 @@ import '../../../app/localization/generated/app_localizations.dart';
 import '../../../core/design_system/components/surfaces.dart';
 import '../domain/project.dart';
 
-String projectStatusLabel(AppLocalizations l10n, ProjectStatus status) => switch (status) {
+String projectStatusLabel(AppLocalizations l10n, ProjectStatus status) =>
+    switch (status) {
       ProjectStatus.idea => l10n.projectStatusIdea,
       ProjectStatus.research => l10n.projectStatusResearch,
       ProjectStatus.planning => l10n.projectStatusPlanning,
@@ -24,7 +25,8 @@ BadgeTone projectStatusTone(ProjectStatus status) => switch (status) {
       ProjectStatus.cancelled => BadgeTone.error,
     };
 
-String projectPriorityLabel(AppLocalizations l10n, ProjectPriority priority) => switch (priority) {
+String projectPriorityLabel(AppLocalizations l10n, ProjectPriority priority) =>
+    switch (priority) {
       ProjectPriority.low => l10n.projectPriorityLow,
       ProjectPriority.medium => l10n.projectPriorityMedium,
       ProjectPriority.high => l10n.projectPriorityHigh,
@@ -38,7 +40,8 @@ BadgeTone projectPriorityTone(ProjectPriority priority) => switch (priority) {
       ProjectPriority.urgent => BadgeTone.error,
     };
 
-String milestoneStatusLabel(AppLocalizations l10n, MilestoneStatus status) => switch (status) {
+String milestoneStatusLabel(AppLocalizations l10n, MilestoneStatus status) =>
+    switch (status) {
       MilestoneStatus.notStarted => l10n.milestoneStatusNotStarted,
       MilestoneStatus.inProgress => l10n.milestoneStatusInProgress,
       MilestoneStatus.completed => l10n.milestoneStatusCompleted,
@@ -54,7 +57,8 @@ BadgeTone milestoneStatusTone(MilestoneStatus status) => switch (status) {
       MilestoneStatus.cancelled => BadgeTone.neutral,
     };
 
-String workflowStageLabel(AppLocalizations l10n, WorkflowStage stage) => switch (stage) {
+String workflowStageLabel(AppLocalizations l10n, WorkflowStage stage) =>
+    switch (stage) {
       WorkflowStage.backlog => l10n.workflowStageBacklog,
       WorkflowStage.todo => l10n.workflowStageTodo,
       WorkflowStage.inProgress => l10n.workflowStageInProgress,

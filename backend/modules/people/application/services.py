@@ -4,8 +4,10 @@ from datetime import datetime, date, time, timedelta
 from typing import Optional, List
 import uuid
 from django.db import models
+from django.utils import timezone as dj_timezone
 from shared.application.services import ApplicationService
-from shared.domain.exceptions import NotFoundError, ValidationError
+from modules.core.infrastructure.models import Area, Category as CoreCategory, Tag as CoreTag
+from shared.domain.exceptions import ConflictError, NotFoundError, ValidationError
 from modules.people.domain.exceptions import (
     ContactNotFoundError,
     ContactGroupNotFoundError,
@@ -29,6 +31,57 @@ from modules.people.infrastructure.repositories import (
     AvailabilityRuleRepository, ContactEventRepository,
     InteractionRepository
 )
+
+
+def _tag_ids_of(contact) -> list:
+    """Tag ids from a model instance (M2M) or anything carrying tag_ids."""
+    tag_ids = getattr(contact, "tag_ids", None)
+    if tag_ids is not None:
+        return list(tag_ids)
+    tags = getattr(contact, "tags", None)
+    if tags is None:
+        return []
+    if hasattr(tags, "all"):
+        return [tag.id for tag in tags.all()]
+    return [getattr(tag, "id", tag) for tag in tags]
+
+
+def _category_id_of(contact):
+    category_id = getattr(contact, "category_id", None)
+    if category_id is not None:
+        return category_id
+    category = getattr(contact, "category", None)
+    return getattr(category, "id", category)
+
+
+def _validate_tag_category(owner_id, tag_ids, category_id, area_id=None):
+    """Tags/category/area must belong to the owner (canonical core rows)."""
+    if tag_ids:
+        found = CoreTag.objects.filter(
+            owner_id=owner_id, id__in=list(tag_ids), is_deleted=False
+        ).count()
+        if found != len(set(tag_ids)):
+            raise NotFoundError("Tag not found")
+    if category_id is not None:
+        if not CoreCategory.objects.filter(
+            owner_id=owner_id, id=category_id, is_deleted=False
+        ).exists():
+            raise NotFoundError("Category not found")
+    if area_id is not None:
+        if not Area.objects.filter(
+            owner_id=owner_id, id=area_id, is_deleted=False
+        ).exists():
+            raise NotFoundError("Area not found")
+
+
+def _contact_rollup(contact):
+    try:
+        from django.contrib.auth import get_user_model
+        from modules.relations.application.rollups import contact_rollup
+        owner = get_user_model().objects.get(id=contact.owner_id)
+        return contact_rollup(owner, contact)
+    except Exception:
+        return {}
 
 
 class ContactService(ApplicationService):
@@ -55,7 +108,17 @@ class ContactService(ApplicationService):
             is_favorite=command.is_favorite,
         )
 
+        _validate_tag_category(command.owner_id, command.tag_ids,
+                               command.category_id, command.area_id)
         contact = self.contact_repo.create(contact)
+        if command.area_id is not None:
+            contact.area_id = command.area_id
+            contact.save(update_fields=["area", "updated_at"])
+        if command.tag_ids:
+            contact.tags.set(command.tag_ids)
+        if command.category_id is not None:
+            contact.category_id = command.category_id
+            contact.save(update_fields=["category", "updated_at"])
         self.publish_domain_events(contact)
 
         return self._contact_to_dto(contact)
@@ -70,10 +133,24 @@ class ContactService(ApplicationService):
                       "birthday", "timezone", "relationship_type", "description",
                       "notes", "is_favorite"]:
             value = getattr(command, field)
-            if value is not None:
-                updates[field] = value
+            if value is not None or field in command.fields_set:
+                updates[field] = getattr(value, "value", value)
 
+        _validate_tag_category(
+            command.owner_id,
+            command.tag_ids,
+            command.category_id if "category_id" in command.fields_set else None,
+            command.area_id if "area_id" in command.fields_set else None,
+        )
         contact.update(**updates)
+        if command.tag_ids is not None:
+            contact.tags.set(command.tag_ids)
+        if "category_id" in command.fields_set:
+            contact.category_id = command.category_id
+            contact.save(update_fields=["category", "updated_at"])
+        if "area_id" in command.fields_set:
+            contact.area_id = command.area_id
+            contact.save(update_fields=["area", "updated_at"])
         self.contact_repo.update(contact)
         self.publish_domain_events(contact)
 
@@ -120,7 +197,11 @@ class ContactService(ApplicationService):
             )
 
         if query.relationship_type:
-            qs = qs.filter(relationship_type=query.relationship_type.value)
+            qs = qs.filter(
+                relationship_type=getattr(
+                    query.relationship_type, "value", query.relationship_type
+                )
+            )
 
         if query.is_favorite is not None:
             qs = qs.filter(is_favorite=query.is_favorite)
@@ -130,6 +211,9 @@ class ContactService(ApplicationService):
                 qs = qs.exclude(archived_at__isnull=True)
             else:
                 qs = qs.filter(archived_at__isnull=True)
+
+        if getattr(query, "area_id", None):
+            qs = qs.filter(area_id=query.area_id)
 
         if query.has_birthday_this_month:
             today = date.today()
@@ -143,10 +227,27 @@ class ContactService(ApplicationService):
             total=total,
             page=query.params.page,
             page_size=query.params.page_size,
-            total_pages=(total + query.params.page_size - 1) // query.params.page_size,
+            total_pages=max(
+                1, (total + query.params.page_size - 1) // query.params.page_size
+            ),
         )
 
     def create_group(self, command: CreateContactGroupCommand) -> ContactGroupDTO:
+        # Duplicate active name is a conflict, not a unique-constraint 500;
+        # re-creating a deleted group restores it (members included).
+        existing = self.group_repo.model.objects.filter(
+            owner_id=command.owner_id, name=command.name
+        ).first()
+        if existing is not None:
+            if not existing.is_deleted:
+                raise ConflictError("A contact group with this name already exists")
+            existing.description = command.description
+            existing.color = command.color
+            existing.is_deleted = False
+            existing.deleted_at = None
+            existing.save()
+            return self._group_to_dto(existing)
+
         group = ContactGroup(
             owner_id=command.owner_id,
             name=command.name,
@@ -164,13 +265,19 @@ class ContactService(ApplicationService):
         if not group:
             raise ContactGroupNotFoundError("Contact group not found")
 
-        updates = {}
+        if command.name is not None and command.name != group.name:
+            clash = self.group_repo.model.objects.filter(
+                owner_id=command.owner_id, name=command.name
+            ).exclude(pk=group.pk).exists()
+            if clash:
+                raise ConflictError("A contact group with this name already exists")
+
+        # The repository returns model instances, which have no domain
+        # ``update()`` method; set fields directly.
         for field in ["name", "description", "color"]:
             value = getattr(command, field)
             if value is not None:
-                updates[field] = value
-
-        group.update(**updates)
+                setattr(group, field, value)
         self.group_repo.update(group)
 
         return self._group_to_dto(group)
@@ -247,7 +354,9 @@ class ContactService(ApplicationService):
             total=total,
             page=query.params.page,
             page_size=query.params.page_size,
-            total_pages=(total + query.params.page_size - 1) // query.params.page_size,
+            total_pages=max(
+                1, (total + query.params.page_size - 1) // query.params.page_size
+            ),
         )
 
     def _contact_to_dto(self, contact) -> ContactDTO:
@@ -272,6 +381,15 @@ class ContactService(ApplicationService):
             is_favorite=contact.is_favorite,
             is_archived=contact.is_archived,
             group_ids=contact.group_ids,
+            tag_ids=_tag_ids_of(contact),
+            category_id=_category_id_of(contact),
+            category=_category_id_of(contact),
+            area_id=getattr(contact, "area_id", None),
+            area_name=(contact.area.name
+                       if getattr(contact, "area_id", None) else None),
+            area_color=(contact.area.color
+                        if getattr(contact, "area_id", None) else None),
+            rollup=_contact_rollup(contact),
             archived_at=contact.archived_at,
             created_at=contact.created_at,
             updated_at=contact.updated_at,
@@ -308,6 +426,13 @@ class AvailabilityService(ApplicationService):
         contact = self.contact_repo.get_by_id(command.contact_id, command.owner_id)
         if not contact:
             raise ContactNotFoundError("Contact not found")
+        if command.end_time <= command.start_time:
+            raise ValidationError("end_time must be after start_time")
+        if (
+            command.valid_from and command.valid_until
+            and command.valid_until < command.valid_from
+        ):
+            raise ValidationError("valid_until must not be before valid_from")
 
         time_range = TimeRange(
             start=TimeOfDay(hour=command.start_time.hour, minute=command.start_time.minute),
@@ -335,27 +460,31 @@ class AvailabilityService(ApplicationService):
         if not rule:
             raise NotFoundError("Availability rule not found")
 
-        updates = {}
+        # Model instance: set columns directly (no time_range /
+        # increment_version domain methods), allowing start or end to be
+        # patched independently.
         if command.weekday is not None:
-            updates["weekday"] = command.weekday
-        if command.start_time is not None and command.end_time is not None:
-            updates["time_range"] = TimeRange(
-                start=TimeOfDay(hour=command.start_time.hour, minute=command.start_time.minute),
-                end=TimeOfDay(hour=command.end_time.hour, minute=command.end_time.minute),
-            )
+            rule.weekday = command.weekday
+        if command.start_time is not None:
+            rule.start_time = command.start_time
+        if command.end_time is not None:
+            rule.end_time = command.end_time
         if command.availability_type is not None:
-            updates["availability_type"] = command.availability_type
+            rule.availability_type = getattr(
+                command.availability_type, "value", command.availability_type
+            )
         if command.valid_from is not None:
-            updates["valid_from"] = command.valid_from
+            rule.valid_from = command.valid_from
         if command.valid_until is not None:
-            updates["valid_until"] = command.valid_until
+            rule.valid_until = command.valid_until
         if command.source is not None:
-            updates["source"] = command.source
+            rule.source = getattr(command.source, "value", command.source)
 
-        for key, value in updates.items():
-            setattr(rule, key, value)
+        if rule.end_time <= rule.start_time:
+            raise ValidationError("end_time must be after start_time")
+        if rule.valid_from and rule.valid_until and rule.valid_until < rule.valid_from:
+            raise ValidationError("valid_until must not be before valid_from")
 
-        rule.increment_version()
         self.availability_repo.update(rule)
 
         return self._rule_to_dto(rule)
@@ -376,7 +505,7 @@ class AvailabilityService(ApplicationService):
 
         items, total = self.availability_repo.list(
             query.owner_id,
-            PaginationParams(page=1, page_size=100),
+            query.params,
             filters=filters,
             ordering=["weekday", "start_time"],
         )
@@ -384,84 +513,95 @@ class AvailabilityService(ApplicationService):
         return AvailabilityRuleListResponse(
             items=[self._rule_to_dto(r) for r in items],
             total=total,
-            page=1,
-            page_size=total,
-            total_pages=1,
+            page=query.params.page,
+            page_size=query.params.page_size,
+            total_pages=max(
+                1, (total + query.params.page_size - 1) // query.params.page_size
+            ),
         )
 
     def find_mutual_availability(self, query: FindMutualAvailabilityQuery) -> List[MutualAvailabilityDTO]:
-        """Find mutually available time slots between owner and contacts."""
-        # Get owner's calendar events (from planner)
-        # For now, use a simplified approach with availability rules
+        """Find time slots where every listed contact is free.
+
+        Only contacts have availability rules; the owner has no rule set,
+        so the intersection is over the contacts (the old code indexed a
+        list by UUID and always 500'd).
+        """
+        if query.duration_minutes <= 0:
+            raise ValidationError("duration must be positive")
+        start_date = query.start_date
+        end_date = query.end_date
+        if isinstance(start_date, datetime):
+            start_date = start_date.date()
+        if isinstance(end_date, datetime):
+            end_date = end_date.date()
+        if end_date < start_date:
+            raise ValidationError("end_date must not be before start_date")
+        if (end_date - start_date).days > 366:
+            raise ValidationError("date range must not exceed 366 days")
+
+        # Owner isolation: every contact must belong to the owner.
+        for contact_id in query.contact_ids:
+            contact = self.contact_repo.get_by_id(contact_id, query.owner_id)
+            if not contact:
+                raise ContactNotFoundError("Contact not found")
+
+        rules_by_contact = {
+            contact_id: self.availability_repo.get_for_contact(
+                contact_id, query.owner_id
+            )
+            for contact_id in query.contact_ids
+        }
+
         results = []
-
-        # Get all availability rules for owner and contacts
-        all_contacts = [query.owner_id] + query.contact_ids
-        all_rules = {}
-        for contact_id in all_contacts:
-            rules = self.availability_repo.get_for_contact(contact_id)
-            all_contacts[contact_id] = rules
-
-        # For each day in range, find common free slots
-        current_date = query.start_date.date()
-        end_date = query.end_date.date()
-
+        current_date = start_date
         while current_date <= end_date:
             weekday = current_date.weekday()  # 0=Monday
+            # Intersect free ranges across contacts for this weekday.
+            common = None  # list of (start_min, end_min)
+            for contact_id in query.contact_ids:
+                free = [
+                    (rule.start_time.hour * 60 + rule.start_time.minute,
+                     rule.end_time.hour * 60 + rule.end_time.minute)
+                    for rule in rules_by_contact[contact_id]
+                    if rule.weekday == weekday
+                    and getattr(rule.availability_type, "value", rule.availability_type)
+                    == AvailabilityType.FREE.value
+                    and rule.is_valid_on(current_date)
+                ]
+                if common is None:
+                    common = free
+                else:
+                    common = [
+                        (max(s1, s2), min(e1, e2))
+                        for s1, e1 in common
+                        for s2, e2 in free
+                        if max(s1, s2) < min(e1, e2)
+                    ]
+                if not common:
+                    break
 
-            # Get free time ranges for each contact on this weekday
-            contact_free_slots = {}
-            for contact_id in all_contacts:
-                free_slots = []
-                for rule in all_contacts.get(contact_id, []):
-                    if rule.weekday == weekday and rule.availability_type == AvailabilityType.FREE:
-                        if rule.is_valid_on(current_date):
-                            free_slots.append(rule.time_range)
-                contact_free_slots[contact_id] = free_slots
-
-            # Find intersections of free slots
-            if contact_free_slots:
-                # Start with owner's free slots
-                common_slots = contact_free_slots.get(query.owner_id, []).copy()
-
-                for contact_id in query.contact_ids:
-                    other_slots = contact_free_slots.get(contact_id, [])
-                    if not other_slots:
-                        common_slots = []
-                        break
-                    # Intersect with other contact's free slots
-                    new_common = []
-                    for slot1 in common_slots:
-                        for slot2 in other_slots:
-                            if slot1.overlaps(slot2):
-                                # Intersection
-                                start = max(slot1.start, slot2.start)
-                                end = min(slot1.end, slot2.end)
-                                new_common.append(TimeRange(start=start, end=end))
-                    common_slots = new_common
-
-                # Create time slots of requested duration
-                for slot in common_slots:
-                    slot_start_min = slot.start.hour * 60 + slot.start.minute
-                    slot_end_min = slot.end.hour * 60 + slot.end.minute
-                    duration = query.duration_minutes
-
-                    current_min = slot_start_min
-                    while current_min + duration <= slot_end_min:
-                        start_time = datetime.combine(
-                            current_date,
-                            time(hour=current_min // 60, minute=current_min % 60)
-                        )
-                        end_time = start_time + timedelta(minutes=duration)
-
-                        results.append(MutualAvailabilityDTO(
-                            start=start_time,
-                            end=end_time,
-                            duration_minutes=duration,
-                            contact_availabilities={cid: "free" for cid in all_contacts},
-                        ))
-                        current_min += duration
-
+            for slot_start, slot_end in common or []:
+                current_min = slot_start
+                while current_min + query.duration_minutes <= slot_end:
+                    start_time = datetime.combine(
+                        current_date,
+                        time(hour=current_min // 60, minute=current_min % 60),
+                    )
+                    results.append(MutualAvailabilityDTO(
+                        start=dj_timezone.make_aware(
+                            start_time, dj_timezone.get_current_timezone()
+                        ),
+                        end=dj_timezone.make_aware(
+                            start_time + timedelta(minutes=query.duration_minutes),
+                            dj_timezone.get_current_timezone(),
+                        ),
+                        duration_minutes=query.duration_minutes,
+                        contact_availabilities={
+                            str(cid): "free" for cid in query.contact_ids
+                        },
+                    ))
+                    current_min += query.duration_minutes
             current_date += timedelta(days=1)
 
         return results
@@ -524,14 +664,14 @@ class ContactEventService(ApplicationService):
         if not event:
             raise ContactEventNotFoundError("Contact event not found")
 
-        updates = {}
         for field in ["title", "description", "event_type", "start", "end",
                       "timezone", "all_day", "location", "source", "last_confirmed"]:
             value = getattr(command, field)
             if value is not None:
-                updates[field] = value
+                setattr(event, field, getattr(value, "value", value))
 
-        event.update(**updates)
+        if event.end <= event.start:
+            raise ValidationError("end must be after start")
         self.event_repo.update(event)
 
         return self._event_to_dto(event)
@@ -566,20 +706,24 @@ class ContactEventService(ApplicationService):
             qs = qs.filter(end__lte=query.end_date)
 
         if query.event_type:
-            qs = qs.filter(event_type=query.event_type.value)
+            qs = qs.filter(
+                event_type=getattr(query.event_type, "value", query.event_type)
+            )
 
         if not query.include_past:
-            qs = qs.filter(end__gte=datetime.now())
+            qs = qs.filter(end__gte=dj_timezone.now())
 
-        qs = qs.order_by("start")
-        items, total = self.event_repo.paginate(qs, PaginationParams(page=1, page_size=100))
+        qs = qs.order_by(*query.ordering)
+        items, total = self.event_repo.paginate(qs, query.params)
 
         return ContactEventListResponse(
             items=[self._event_to_dto(e) for e in items],
             total=total,
-            page=1,
-            page_size=total,
-            total_pages=1,
+            page=query.params.page,
+            page_size=query.params.page_size,
+            total_pages=max(
+                1, (total + query.params.page_size - 1) // query.params.page_size
+            ),
         )
 
     def _event_to_dto(self, event) -> ContactEventDTO:
@@ -625,7 +769,7 @@ class InteractionService(ApplicationService):
             interaction_type=command.interaction_type,
             title=command.title,
             description=command.description,
-            occurred_at=command.occurred_at,
+            occurred_at=command.occurred_at or dj_timezone.now(),
             follow_up_date=command.follow_up_date,
             follow_up_notes=command.follow_up_notes,
         )
@@ -640,14 +784,11 @@ class InteractionService(ApplicationService):
         if not interaction:
             raise InteractionNotFoundError("Interaction not found")
 
-        updates = {}
         for field in ["interaction_type", "title", "description", "occurred_at",
                       "follow_up_date", "follow_up_notes"]:
             value = getattr(command, field)
             if value is not None:
-                updates[field] = value
-
-        interaction.update(**updates)
+                setattr(interaction, field, getattr(value, "value", value))
         self.interaction_repo.update(interaction)
 
         return self._interaction_to_dto(interaction)
@@ -666,7 +807,11 @@ class InteractionService(ApplicationService):
             qs = qs.filter(contact_id=query.contact_id)
 
         if query.interaction_type:
-            qs = qs.filter(interaction_type=query.interaction_type.value)
+            qs = qs.filter(
+                interaction_type=getattr(
+                    query.interaction_type, "value", query.interaction_type
+                )
+            )
 
         if query.start_date:
             qs = qs.filter(occurred_at__date__gte=query.start_date)
@@ -688,7 +833,9 @@ class InteractionService(ApplicationService):
             total=total,
             page=query.params.page,
             page_size=query.params.page_size,
-            total_pages=(total + query.params.page_size - 1) // query.params.page_size,
+            total_pages=max(
+                1, (total + query.params.page_size - 1) // query.params.page_size
+            ),
         )
 
     def _interaction_to_dto(self, interaction) -> InteractionDTO:
@@ -735,7 +882,9 @@ class ContactSummaryService(ApplicationService):
         upcoming_events = self.event_repo.get_upcoming_for_contact(query.owner_id, query.contact_id)
 
         # Get availability rules
-        availability_rules = self.availability_repo.get_for_contact(query.contact_id)
+        availability_rules = self.availability_repo.get_for_contact(
+            query.contact_id, query.owner_id
+        )
 
         # Get recent interactions
         recent_interactions = self.interaction_repo.get_recent_for_contact(
@@ -773,6 +922,15 @@ class ContactSummaryService(ApplicationService):
             is_favorite=contact.is_favorite,
             is_archived=contact.is_archived,
             group_ids=contact.group_ids,
+            tag_ids=_tag_ids_of(contact),
+            category_id=_category_id_of(contact),
+            category=_category_id_of(contact),
+            area_id=getattr(contact, "area_id", None),
+            area_name=(contact.area.name
+                       if getattr(contact, "area_id", None) else None),
+            area_color=(contact.area.color
+                        if getattr(contact, "area_id", None) else None),
+            rollup=_contact_rollup(contact),
             archived_at=contact.archived_at,
             created_at=contact.created_at,
             updated_at=contact.updated_at,

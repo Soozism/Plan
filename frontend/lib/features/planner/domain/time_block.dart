@@ -1,4 +1,4 @@
-﻿import '../../../core/utils/parsing.dart';
+import '../../../core/utils/parsing.dart';
 
 /// Mirrors `TimeBlockSerializer`.
 class TimeBlock {

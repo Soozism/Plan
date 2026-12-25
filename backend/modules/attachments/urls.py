@@ -1,6 +1,4 @@
-"""attachments module URLs."""
-from django.urls import path, include
+"""attachments module URLs (mounted at /api/v1/attachments/)."""
+from django.urls import include, path
 
-urlpatterns = [
-    # path("", include("modules.attachments.interfaces.api.urls")),
-]
+urlpatterns = [path("", include("modules.attachments.interfaces.api.urls"))]

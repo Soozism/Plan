@@ -4,10 +4,10 @@ from datetime import date
 from django.db import models
 from django.conf import settings
 from django.utils import timezone
-from shared.database.models import BaseModel, TaggedModel, CategorizedModel
+from shared.database.models import BaseModel
 
 
-class Contact(BaseModel, TaggedModel, CategorizedModel):
+class Contact(BaseModel):
     """Contact model - external individuals, not system users."""
 
     class RelationshipType(models.TextChoices):
@@ -30,6 +30,16 @@ class Contact(BaseModel, TaggedModel, CategorizedModel):
     phone = models.CharField(max_length=50, blank=True)
     address = models.TextField(blank=True)
     birthday = models.DateField(null=True, blank=True)
+    # Phase 3 (48): dual-calendar birthday. ``birthday_calendar``
+    # says which calendar(s) trigger a reminder; the Jalali month/day
+    # may be known even when the Gregorian date is not (and vice
+    # versa: derived from ``birthday`` when unset).
+    birthday_calendar = models.CharField(
+        max_length=20, default="both",
+        choices=[("gregorian", "Gregorian"), ("jalali", "Jalali"),
+                 ("both", "Both")])
+    birthday_jalali_month = models.IntegerField(null=True, blank=True)
+    birthday_jalali_day = models.IntegerField(null=True, blank=True)
     timezone = models.CharField(max_length=50, default="UTC")
     relationship_type = models.CharField(
         max_length=20,
@@ -39,7 +49,30 @@ class Contact(BaseModel, TaggedModel, CategorizedModel):
     description = models.TextField(blank=True)
     notes = models.TextField(blank=True)
     is_favorite = models.BooleanField(default=False)
+    # Phase 2 (46): contact cadence. last_touch/next_due are computed
+    # on read from interactions/events; cadence_days null = no rhythm.
+    cadence_days = models.PositiveIntegerField(null=True, blank=True)
+    cadence_tier = models.CharField(max_length=20, blank=True)
+    last_touch_at = models.DateTimeField(null=True, blank=True)
     archived_at = models.DateTimeField(null=True, blank=True)
+    area = models.ForeignKey(
+        "core.Area", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="contacts",
+    )
+    category = models.ForeignKey(
+        "core.Category", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="contacts",
+    )
+    legacy_category = models.ForeignKey(
+        "database.Category", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="contacts_legacy",
+    )
+    tags = models.ManyToManyField(
+        "core.Tag", related_name="contacts", blank=True,
+    )
+    legacy_tags = models.ManyToManyField(
+        "database.Tag", related_name="contacts_legacy", blank=True,
+    )
 
     class Meta:
         db_table = "people_contacts"
@@ -54,8 +87,9 @@ class Contact(BaseModel, TaggedModel, CategorizedModel):
         return self.display_name or f"{self.first_name} {self.last_name}".strip()
 
     def save(self, *args, **kwargs):
-        if not self.display_name:
-            self.display_name = f"{self.first_name} {self.last_name}".strip()
+        # display_name is derived (read-only in the API); keep it in sync
+        # when first/last name change.
+        self.display_name = f"{self.first_name} {self.last_name}".strip()
         super().save(*args, **kwargs)
 
     def archive(self) -> None:
@@ -76,7 +110,10 @@ class Contact(BaseModel, TaggedModel, CategorizedModel):
 
     @property
     def group_ids(self) -> list:
-        return list(self.group_memberships.values_list("group_id", flat=True))
+        return list(
+            self.group_memberships.filter(is_deleted=False, group__is_deleted=False)
+            .values_list("group_id", flat=True)
+        )
 
     def update(self, **kwargs) -> None:
         """Update contact fields."""
@@ -91,14 +128,19 @@ class Contact(BaseModel, TaggedModel, CategorizedModel):
         self.save()
 
     def add_to_group(self, group_id: uuid.UUID) -> None:
-        ContactGroupMember.objects.get_or_create(
+        member, _ = ContactGroupMember.objects.get_or_create(
             owner=self.owner,
             group_id=group_id,
             contact=self,
         )
+        if member.is_deleted:
+            member.restore()
 
     def remove_from_group(self, group_id: uuid.UUID) -> None:
-        self.group_memberships.filter(group_id=group_id).delete()
+        for member in self.group_memberships.filter(
+            group_id=group_id, is_deleted=False
+        ):
+            member.delete()
 
 
 class ContactGroup(BaseModel):
@@ -122,20 +164,26 @@ class ContactGroup(BaseModel):
         return self.name
 
     def add_contact(self, contact_id: uuid.UUID) -> None:
-        ContactGroupMember.objects.get_or_create(
+        member, _ = ContactGroupMember.objects.get_or_create(
             owner=self.owner,
             group=self,
             contact_id=contact_id,
         )
+        if member.is_deleted:
+            member.restore()
 
     def remove_contact(self, contact_id: uuid.UUID) -> None:
-        ContactGroupMember.objects.filter(
-            group=self, contact_id=contact_id
-        ).delete()
+        for member in ContactGroupMember.objects.filter(
+            group=self, contact_id=contact_id, is_deleted=False
+        ):
+            member.delete()
 
     @property
     def contact_ids(self) -> list:
-        return list(self.members.values_list("contact_id", flat=True))
+        return list(
+            self.members.filter(is_deleted=False, contact__is_deleted=False)
+            .values_list("contact_id", flat=True)
+        )
 
 
 class ContactGroupMember(BaseModel):
@@ -235,6 +283,12 @@ class ContactEvent(BaseModel):
         PERSONAL_EVENT = "personal_event", "Personal Event"
         HOLIDAY = "holiday", "Holiday"
         OTHER = "other", "Other"
+        # Phase 3 (48): person life events as re-engagement triggers.
+        BIRTHDAY = "birthday", "Birthday"
+        ANNIVERSARY = "anniversary", "Anniversary"
+        JOB_CHANGE = "job_change", "Job change"
+        CITY_CHANGE = "city_change", "City change"
+        LIFE_EVENT = "life_event", "Life event"
 
     class Source(models.TextChoices):
         CONFIRMED = "confirmed", "Confirmed"
@@ -269,6 +323,21 @@ class ContactEvent(BaseModel):
         default=Source.ASSUMED,
     )
     last_confirmed = models.DateTimeField(null=True, blank=True)
+    # Phase 2 (47): unified CalendarEvent twin (created on write).
+    calendar_event = models.ForeignKey(
+        "planner.CalendarEvent", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="contact_events")
+    # Phase 3 (48): dual-calendar person-event trigger fields.
+    calendar_system = models.CharField(
+        max_length=20, default="gregorian",
+        choices=[("gregorian", "Gregorian"), ("jalali", "Jalali"),
+                 ("both", "Both")])
+    jalali_month = models.IntegerField(null=True, blank=True)
+    jalali_day = models.IntegerField(null=True, blank=True)
+    recurring_annual = models.BooleanField(default=False)
+    trigger_days_before = models.PositiveIntegerField(default=7)
+    old_value = models.CharField(max_length=300, blank=True)
+    new_value = models.CharField(max_length=300, blank=True)
 
     class Meta:
         db_table = "people_contact_events"

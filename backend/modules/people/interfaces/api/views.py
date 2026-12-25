@@ -1,9 +1,11 @@
 """People API views."""
 from rest_framework import viewsets, status, mixins
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.db import models
+from django.utils.dateparse import parse_date, parse_datetime
 from datetime import datetime, date, time, timedelta
 import uuid
 
@@ -32,7 +34,59 @@ from modules.people.domain.enums import (
     RelationshipType, AvailabilityType, ContactEventType, InteractionType,
     ContactEventSource
 )
-from shared.pagination import PaginationParams
+from shared.pagination import PaginationParams, parse_ordering, parse_pagination_params
+from shared.domain.value_objects import Timezone
+
+
+def _parse_bool(query_params, name):
+    raw = query_params.get(name)
+    if raw is None:
+        return None
+    if raw.lower() in ("true", "1", "yes"):
+        return True
+    if raw.lower() in ("false", "0", "no"):
+        return False
+    raise ValidationError({name: ["Must be true or false."]})
+
+
+def _parse_uuid(raw, name):
+    if raw is None or raw == "":
+        return None
+    try:
+        return uuid.UUID(str(raw))
+    except (ValueError, AttributeError, TypeError):
+        raise ValidationError({name: ["A valid UUID is required."]})
+
+
+def _parse_enum(enum_cls, raw, name):
+    if raw is None or raw == "":
+        return None
+    try:
+        return enum_cls(raw)
+    except ValueError:
+        raise ValidationError({name: [f"Invalid value: {raw}"]})
+
+
+def _parse_date_param(raw, name):
+    if raw is None or raw == "":
+        return None
+    parsed = parse_date(str(raw))
+    if parsed is None:
+        raise ValidationError({name: ["A valid date (YYYY-MM-DD) is required."]})
+    return parsed
+
+
+def _parse_datetime_param(raw, name):
+    if raw is None or raw == "":
+        return None
+    parsed = parse_datetime(str(raw))
+    if parsed is None:
+        parsed_date = parse_date(str(raw))
+        if parsed_date is not None:
+            parsed = datetime.combine(parsed_date, time.min)
+    if parsed is None:
+        raise ValidationError({name: ["A valid ISO datetime is required."]})
+    return parsed
 
 
 class ContactViewSet(viewsets.ModelViewSet):
@@ -46,7 +100,7 @@ class ContactViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Contact.objects.for_owner(self.request.user).select_related(
-            "category"
+            "category", "area"
         ).prefetch_related("tags")
 
     def get_serializer_class(self):
@@ -57,69 +111,129 @@ class ContactViewSet(viewsets.ModelViewSet):
         return ContactSerializer
 
     def list(self, request, *args, **kwargs):
-        params = PaginationParams(
-            page=int(request.query_params.get("page", 1)),
-            page_size=int(request.query_params.get("page_size", 20)),
-        )
-
         query = ListContactsQuery(
             owner_id=request.user.id,
-            params=params,
+            params=parse_pagination_params(request.query_params),
             search=request.query_params.get("search"),
-            relationship_type=RelationshipType(request.query_params["relationship_type"])
-                if request.query_params.get("relationship_type") else None,
-            is_favorite=request.query_params.get("is_favorite") == "true"
-                if request.query_params.get("is_favorite") is not None else None,
-            is_archived=request.query_params.get("is_archived") == "true"
-                if request.query_params.get("is_archived") is not None else None,
-            has_birthday_this_month=request.query_params.get("birthday_this_month") == "true",
-            ordering=request.query_params.getlist("ordering") or ["last_name", "first_name"],
+            relationship_type=_parse_enum(
+                RelationshipType,
+                request.query_params.get("relationship_type"),
+                "relationship_type",
+            ),
+            is_favorite=_parse_bool(request.query_params, "is_favorite"),
+            is_archived=_parse_bool(request.query_params, "is_archived"),
+            area_id=(request.query_params.get("area_id")
+                     or request.query_params.get("area")),
+            has_birthday_this_month=bool(
+                _parse_bool(request.query_params, "birthday_this_month")
+            ),
+            ordering=parse_ordering(
+                request.query_params,
+                allowed_fields={
+                    "first_name", "last_name", "display_name", "email",
+                    "birthday", "relationship_type", "is_favorite",
+                    "created_at", "updated_at",
+                },
+                default=["last_name", "first_name"],
+            ),
         )
 
         response = self.service.list_contacts(query)
         return Response(response.to_dict())
 
     def create(self, request, *args, **kwargs):
+        serializer = ContactCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        tag_ids = data.get("tag_ids")
+        if tag_ids is None and data.get("tags") is not None:
+            tag_ids = [tag.id for tag in data["tags"]]
+        category_id = data.get("category_id")
+        if category_id is None and data.get("category") is not None:
+            category_id = data["category"].id
         command = CreateContactCommand(
             owner_id=request.user.id,
-            first_name=request.data.get("first_name", ""),
-            last_name=request.data.get("last_name", ""),
-            email=request.data.get("email", ""),
-            phone=request.data.get("phone", ""),
-            address=request.data.get("address", ""),
-            birthday=request.data.get("birthday"),
-            timezone=request.data.get("timezone", "UTC"),
-            relationship_type=RelationshipType(request.data.get("relationship_type", "other")),
-            description=request.data.get("description", ""),
-            notes=request.data.get("notes", ""),
-            is_favorite=request.data.get("is_favorite", False),
+            first_name=data["first_name"],
+            last_name=data.get("last_name", ""),
+            email=data.get("email", ""),
+            phone=data.get("phone", ""),
+            address=data.get("address", ""),
+            birthday=data.get("birthday"),
+            timezone=data.get("timezone", "UTC"),
+            relationship_type=RelationshipType(
+                data.get("relationship_type", RelationshipType.OTHER.value)
+            ),
+            description=data.get("description", ""),
+            notes=data.get("notes", ""),
+            is_favorite=data.get("is_favorite", False),
+            tag_ids=tag_ids or [],
+            category_id=category_id,
+            area_id=(data.get("area_id")
+                     or (data["area"].id if data.get("area") else None)),
         )
 
         contact_dto = self.service.create_contact(command)
-        serializer = ContactSerializer(contact_dto)
+        contact = Contact.objects.get(id=contact_dto.id, owner=request.user)
+        changed = []
+        for field in ("cadence_days", "cadence_tier", "last_touch_at",
+                      "birthday_calendar", "birthday_jalali_month",
+                      "birthday_jalali_day"):
+            if field in data:
+                setattr(contact, field, data[field]); changed.append(field)
+        if changed:
+            contact.save(update_fields=changed + ["updated_at"])
+        serializer = ContactSerializer(contact)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
         contact_id = kwargs.get("pk")
+        serializer = ContactUpdateSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        tag_ids = data.get("tag_ids")
+        if tag_ids is None and data.get("tags") is not None:
+            tag_ids = [tag.id for tag in data["tags"]]
+        fields_set = set(data.keys())
+        category_id = data.get("category_id")
+        if "category" in data:
+            fields_set.add("category_id")
+            category_id = data["category"].id if data["category"] else None
+        area_id = data.get("area_id")
+        if "area" in data:
+            fields_set.add("area_id")
+            area_id = data["area"].id if data["area"] else None
         command = UpdateContactCommand(
             contact_id=contact_id,
             owner_id=request.user.id,
-            first_name=request.data.get("first_name"),
-            last_name=request.data.get("last_name"),
-            email=request.data.get("email"),
-            phone=request.data.get("phone"),
-            address=request.data.get("address"),
-            birthday=request.data.get("birthday"),
-            timezone=request.data.get("timezone"),
-            relationship_type=RelationshipType(request.data["relationship_type"])
-                if request.data.get("relationship_type") else None,
-            description=request.data.get("description"),
-            notes=request.data.get("notes"),
-            is_favorite=request.data.get("is_favorite"),
+            first_name=data.get("first_name"),
+            last_name=data.get("last_name"),
+            email=data.get("email"),
+            phone=data.get("phone"),
+            address=data.get("address"),
+            birthday=data.get("birthday"),
+            timezone=data.get("timezone"),
+            relationship_type=RelationshipType(data["relationship_type"])
+                if data.get("relationship_type") else None,
+            description=data.get("description"),
+            notes=data.get("notes"),
+            is_favorite=data.get("is_favorite"),
+            tag_ids=tag_ids,
+            category_id=category_id,
+            area_id=area_id,
+            fields_set=frozenset(fields_set),
         )
 
         contact_dto = self.service.update_contact(command)
-        serializer = ContactSerializer(contact_dto)
+        contact = Contact.objects.get(id=contact_dto.id, owner=request.user)
+        changed = []
+        for field in ("cadence_days", "cadence_tier", "last_touch_at",
+                      "birthday_calendar", "birthday_jalali_month",
+                      "birthday_jalali_day"):
+            if field in data:
+                setattr(contact, field, data[field]); changed.append(field)
+        if changed:
+            contact.save(update_fields=changed + ["updated_at"])
+        serializer = ContactSerializer(contact)
         return Response(serializer.data)
 
     @action(detail=True, methods=["post"])
@@ -137,6 +251,29 @@ class ContactViewSet(viewsets.ModelViewSet):
         contact_dto = self.service.unarchive_contact(command)
         serializer = ContactSerializer(contact_dto)
         return Response(serializer.data)
+
+    @action(detail=True, methods=["get"])
+    def timeline(self, request, pk=None):
+        """GET /people/contacts/{id}/timeline/ (47)."""
+        from modules.relations.application.phase2 import relationship_timeline
+        contact = self.get_object()
+        return Response({
+            "contact_id": str(contact.id),
+            "items": relationship_timeline(request.user, contact),
+        })
+
+    @action(detail=False, methods=["get"])
+    def cadence(self, request):
+        """GET /people/contacts/cadence/ grouped by cadence_status (46)."""
+        from modules.relations.application.phase2 import contact_cadence
+        groups = {"overdue": [], "due_this_week": [], "ok": [], "dormant": []}
+        for contact in self.get_queryset().filter(archived_at__isnull=True):
+            info = contact_cadence(request.user, contact)
+            groups.setdefault(info["cadence_status"], []).append({
+                "id": str(contact.id), "title": contact.display_name,
+                **info})
+        return Response({"groups": groups,
+                         "counts": {k: len(v) for k, v in groups.items()}})
 
     @action(detail=False, methods=["get"])
     def favorites(self, request):
@@ -175,27 +312,29 @@ class ContactGroupViewSet(viewsets.ModelViewSet):
         return ContactGroupSerializer
 
     def list(self, request, *args, **kwargs):
-        params = PaginationParams(
-            page=int(request.query_params.get("page", 1)),
-            page_size=int(request.query_params.get("page_size", 20)),
-        )
-
         query = ListContactGroupsQuery(
             owner_id=request.user.id,
-            params=params,
+            params=parse_pagination_params(request.query_params),
             search=request.query_params.get("search"),
-            ordering=request.query_params.getlist("ordering") or ["name"],
+            ordering=parse_ordering(
+                request.query_params,
+                allowed_fields={"name", "color", "created_at", "updated_at"},
+                default=["name"],
+            ),
         )
 
         response = self.service.list_groups(query)
         return Response(response.to_dict())
 
     def create(self, request, *args, **kwargs):
+        serializer = ContactGroupCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         command = CreateContactGroupCommand(
             owner_id=request.user.id,
-            name=request.data.get("name", ""),
-            description=request.data.get("description", ""),
-            color=request.data.get("color", "#6366f1"),
+            name=data["name"],
+            description=data.get("description", ""),
+            color=data.get("color", "#6366f1"),
         )
 
         group_dto = self.service.create_group(command)
@@ -204,24 +343,38 @@ class ContactGroupViewSet(viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         group_id = kwargs.get("pk")
+        serializer = ContactGroupUpdateSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         command = UpdateContactGroupCommand(
             group_id=group_id,
             owner_id=request.user.id,
-            name=request.data.get("name"),
-            description=request.data.get("description"),
-            color=request.data.get("color"),
+            name=data.get("name"),
+            description=data.get("description"),
+            color=data.get("color"),
         )
 
         group_dto = self.service.update_group(command)
         serializer = ContactGroupSerializer(group_dto)
         return Response(serializer.data)
 
+    def destroy(self, request, *args, **kwargs):
+        # Route through the service so memberships are removed too.
+        command = DeleteContactGroupCommand(
+            group_id=kwargs.get("pk"), owner_id=request.user.id
+        )
+        self.service.delete_group(command)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     @action(detail=True, methods=["post"])
     def add_contact(self, request, pk=None):
         """Add a contact to this group."""
+        contact_id = _parse_uuid(request.data.get("contact_id"), "contact_id")
+        if contact_id is None:
+            raise ValidationError({"contact_id": ["This field is required."]})
         command = AddContactToGroupCommand(
             group_id=pk,
-            contact_id=request.data.get("contact_id"),
+            contact_id=contact_id,
             owner_id=request.user.id,
         )
 
@@ -232,9 +385,12 @@ class ContactGroupViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def remove_contact(self, request, pk=None):
         """Remove a contact from this group."""
+        contact_id = _parse_uuid(request.data.get("contact_id"), "contact_id")
+        if contact_id is None:
+            raise ValidationError({"contact_id": ["This field is required."]})
         command = RemoveContactFromGroupCommand(
             group_id=pk,
-            contact_id=request.data.get("contact_id"),
+            contact_id=contact_id,
             owner_id=request.user.id,
         )
 
@@ -267,11 +423,21 @@ class AvailabilityRuleViewSet(viewsets.ModelViewSet):
         return AvailabilityRule.objects.for_owner(self.request.user).select_related("contact")
 
     def list(self, request, *args, **kwargs):
+        weekday = request.query_params.get("weekday")
+        if weekday is not None:
+            try:
+                weekday = int(weekday)
+            except ValueError:
+                raise ValidationError({"weekday": ["A valid integer is required."]})
+            if not 0 <= weekday <= 6:
+                raise ValidationError({"weekday": ["Must be between 0 and 6."]})
         query = GetAvailabilityRulesQuery(
             owner_id=request.user.id,
-            contact_id=request.query_params.get("contact_id"),
-            weekday=int(request.query_params["weekday"])
-                if request.query_params.get("weekday") is not None else None,
+            contact_id=_parse_uuid(
+                request.query_params.get("contact_id"), "contact_id"
+            ),
+            weekday=weekday,
+            params=parse_pagination_params(request.query_params),
         )
 
         response = self.service.list_availability_rules(query)
@@ -341,14 +507,30 @@ class ContactEventViewSet(viewsets.ModelViewSet):
         return ContactEventSerializer
 
     def list(self, request, *args, **kwargs):
+        include_past = _parse_bool(request.query_params, "include_past")
         query = GetContactEventsQuery(
             owner_id=request.user.id,
-            contact_id=request.query_params.get("contact_id"),
-            start_date=request.query_params.get("start_date"),
-            end_date=request.query_params.get("end_date"),
-            event_type=ContactEventType(request.query_params["event_type"])
-                if request.query_params.get("event_type") else None,
-            include_past=request.query_params.get("include_past", "true") == "true",
+            contact_id=_parse_uuid(
+                request.query_params.get("contact_id"), "contact_id"
+            ),
+            start_date=_parse_datetime_param(
+                request.query_params.get("start_date"), "start_date"
+            ),
+            end_date=_parse_datetime_param(
+                request.query_params.get("end_date"), "end_date"
+            ),
+            event_type=_parse_enum(
+                ContactEventType,
+                request.query_params.get("event_type"),
+                "event_type",
+            ),
+            include_past=True if include_past is None else include_past,
+            params=parse_pagination_params(request.query_params),
+            ordering=parse_ordering(
+                request.query_params,
+                allowed_fields={"start", "end", "title", "created_at", "updated_at"},
+                default=["start"],
+            ),
         )
 
         response = self.service.get_events(query)
@@ -373,7 +555,11 @@ class ContactEventViewSet(viewsets.ModelViewSet):
         )
 
         event_dto = self.service.create_event(command)
-        serializer = ContactEventSerializer(event_dto)
+        from modules.relations.application.phase2 import sync_contact_event
+        event = ContactEvent.objects.get(id=event_dto.id, owner=request.user)
+        sync_contact_event(request.user, event)
+        event.refresh_from_db()
+        serializer = ContactEventSerializer(event)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -399,7 +585,11 @@ class ContactEventViewSet(viewsets.ModelViewSet):
         )
 
         event_dto = self.service.update_event(command)
-        serializer = ContactEventSerializer(event_dto)
+        from modules.relations.application.phase2 import sync_contact_event
+        event = ContactEvent.objects.get(id=event_dto.id, owner=request.user)
+        sync_contact_event(request.user, event)
+        event.refresh_from_db()
+        serializer = ContactEventSerializer(event)
         return Response(serializer.data)
 
     @action(detail=True, methods=["post"])
@@ -431,21 +621,32 @@ class InteractionViewSet(viewsets.ModelViewSet):
         return InteractionSerializer
 
     def list(self, request, *args, **kwargs):
-        params = PaginationParams(
-            page=int(request.query_params.get("page", 1)),
-            page_size=int(request.query_params.get("page_size", 20)),
-        )
-
         query = GetInteractionsQuery(
             owner_id=request.user.id,
-            contact_id=request.query_params.get("contact_id"),
-            params=params,
-            interaction_type=InteractionType(request.query_params["interaction_type"])
-                if request.query_params.get("interaction_type") else None,
-            start_date=request.query_params.get("start_date"),
-            end_date=request.query_params.get("end_date"),
-            follow_up_due=request.query_params.get("follow_up_due") == "true",
-            ordering=request.query_params.getlist("ordering") or ["-occurred_at"],
+            contact_id=_parse_uuid(
+                request.query_params.get("contact_id"), "contact_id"
+            ),
+            params=parse_pagination_params(request.query_params),
+            interaction_type=_parse_enum(
+                InteractionType,
+                request.query_params.get("interaction_type"),
+                "interaction_type",
+            ),
+            start_date=_parse_date_param(
+                request.query_params.get("start_date"), "start_date"
+            ),
+            end_date=_parse_date_param(
+                request.query_params.get("end_date"), "end_date"
+            ),
+            follow_up_due=bool(_parse_bool(request.query_params, "follow_up_due")),
+            ordering=parse_ordering(
+                request.query_params,
+                allowed_fields={
+                    "occurred_at", "title", "interaction_type",
+                    "follow_up_date", "created_at", "updated_at",
+                },
+                default=["-occurred_at"],
+            ),
         )
 
         response = self.service.list_interactions(query)
@@ -467,6 +668,16 @@ class InteractionViewSet(viewsets.ModelViewSet):
         )
 
         interaction_dto = self.service.create_interaction(command)
+        try:
+            contact = Contact.objects.get(
+                id=data["contact"], owner=request.user)
+            occurred = interaction_dto.occurred_at
+            if occurred and (contact.last_touch_at is None
+                             or occurred > contact.last_touch_at):
+                contact.last_touch_at = occurred
+                contact.save(update_fields=["last_touch_at", "updated_at"])
+        except Exception:
+            pass
         serializer = InteractionSerializer(interaction_dto)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
@@ -482,20 +693,42 @@ class AvailabilityViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=["get"])
     def mutual(self, request):
         """Find mutually available time slots."""
-        contact_ids = request.query_params.getlist("contact_ids")
-        if not contact_ids:
-            return Response(
-                {"error": "contact_ids query parameter is required"},
-                status=status.HTTP_400_BAD_REQUEST,
+        raw_ids = []
+        for value in request.query_params.getlist("contact_ids"):
+            raw_ids.extend(part.strip() for part in value.split(",") if part.strip())
+        if not raw_ids:
+            raise ValidationError(
+                {"contact_ids": ["This query parameter is required."]}
             )
+        start_date = _parse_date_param(
+            request.query_params.get("start_date"), "start_date"
+        )
+        end_date = _parse_date_param(
+            request.query_params.get("end_date"), "end_date"
+        )
+        if start_date is None:
+            raise ValidationError({"start_date": ["This query parameter is required."]})
+        if end_date is None:
+            raise ValidationError({"end_date": ["This query parameter is required."]})
+        try:
+            duration = int(request.query_params.get("duration", 60))
+        except ValueError:
+            raise ValidationError({"duration": ["A valid integer is required."]})
+        if not 1 <= duration <= 1440:
+            raise ValidationError({"duration": ["Must be between 1 and 1440."]})
+        tz_name = request.query_params.get("timezone", "UTC")
+        try:
+            Timezone(name=tz_name)
+        except ValueError:
+            raise ValidationError({"timezone": [f"Invalid timezone: {tz_name}"]})
 
         query = FindMutualAvailabilityQuery(
             owner_id=request.user.id,
-            contact_ids=[uuid.UUID(cid) for cid in contact_ids],
-            start_date=request.query_params.get("start_date"),
-            end_date=request.query_params.get("end_date"),
-            duration_minutes=int(request.query_params.get("duration", 60)),
-            timezone=request.query_params.get("timezone", "UTC"),
+            contact_ids=[_parse_uuid(cid, "contact_ids") for cid in raw_ids],
+            start_date=start_date,
+            end_date=end_date,
+            duration_minutes=duration,
+            timezone=tz_name,
         )
 
         slots = self.service.find_mutual_availability(query)
@@ -514,15 +747,16 @@ class ContactSummaryViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=["get"])
     def summary(self, request):
         """Get contact summary."""
-        contact_id = request.query_params.get("contact_id")
-        if not contact_id:
-            return Response(
-                {"error": "contact_id query parameter is required"},
-                status=status.HTTP_400_BAD_REQUEST,
+        contact_id = _parse_uuid(
+            request.query_params.get("contact_id"), "contact_id"
+        )
+        if contact_id is None:
+            raise ValidationError(
+                {"contact_id": ["This query parameter is required."]}
             )
 
         query = GetContactSummaryQuery(
-            contact_id=uuid.UUID(contact_id),
+            contact_id=contact_id,
             owner_id=request.user.id,
         )
 

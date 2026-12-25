@@ -14,6 +14,18 @@ from modules.habits.domain.enums import (
     CompletionStatus,
 )
 
+def _coerce_enum(enum_cls, value):
+    """Accept an enum member or its raw wire string (serializer/query param).
+
+    Serializers (ChoiceField) and query params deliver raw strings while
+    the services expect enum members (``.value``); without this every
+    such call 500s with ``'str' object has no attribute 'value'``.
+    Invalid values raise ValueError, which the API layer maps to 400.
+    """
+    if value is None or isinstance(value, enum_cls):
+        return value
+    return enum_cls(value)
+
 
 @dataclass
 class CreateHabitCommand(Command):
@@ -32,8 +44,23 @@ class CreateHabitCommand(Command):
     goal_target_date: Optional[date] = None
     start_date: Optional[date] = None
     end_date: Optional[date] = None
+    area_id: Optional[uuid.UUID] = None
+    category_id: Optional[uuid.UUID] = None
+    tag_ids: Optional[list] = None
+    kind: str = "build"
+    cue: str = ""
+    routine_stack: str = ""
+    routine_order: int = 0
+    xp_per_completion: int = 10
+    goal_id: Optional[uuid.UUID] = None
+    rest_weekdays: Optional[list] = None
+    waitlisted: bool = False
+
 
     def __post_init__(self):
+        self.schedule_type = _coerce_enum(HabitScheduleType, self.schedule_type)
+        self.frequency = _coerce_enum(HabitFrequency, self.frequency)
+        self.goal_type = _coerce_enum(HabitGoalType, self.goal_type)
         if self.weekdays is None:
             self.weekdays = []
         if self.month_days is None:
@@ -59,6 +86,26 @@ class UpdateHabitCommand(Command):
     goal_target_date: Optional[date] = None
     start_date: Optional[date] = None
     end_date: Optional[date] = None
+    area_id: Optional[uuid.UUID] = None
+    category_id: Optional[uuid.UUID] = None
+    tag_ids: Optional[list] = None
+    kind: Optional[str] = None
+    cue: Optional[str] = None
+    routine_stack: Optional[str] = None
+    routine_order: Optional[int] = None
+    xp_per_completion: Optional[int] = None
+    goal_id: Optional[uuid.UUID] = None
+    rest_weekdays: Optional[list] = None
+    waitlisted: Optional[bool] = None
+    fields_set: set = None
+
+    def __post_init__(self):
+        if self.fields_set is None:
+            self.fields_set = set()
+        self.status = _coerce_enum(HabitStatus, self.status)
+        self.schedule_type = _coerce_enum(HabitScheduleType, self.schedule_type)
+        self.frequency = _coerce_enum(HabitFrequency, self.frequency)
+        self.goal_type = _coerce_enum(HabitGoalType, self.goal_type)
 
 
 @dataclass

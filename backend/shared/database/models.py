@@ -143,17 +143,25 @@ class Category(UUIDModel, TimestampedModel):
 
     def get_ancestors(self):
         ancestors = []
+        seen = {self.pk}
         current = self.parent
-        while current:
+        # Guard against pre-existing cycles in the data: never loop forever.
+        while current and current.pk not in seen:
+            seen.add(current.pk)
             ancestors.append(current)
             current = current.parent
         return ancestors
 
-    def get_descendants(self):
+    def get_descendants(self, _seen=None):
+        if _seen is None:
+            _seen = {self.pk}
         descendants = []
         for child in self.children.all():
+            if child.pk in _seen:
+                continue
+            _seen.add(child.pk)
             descendants.append(child)
-            descendants.extend(child.get_descendants())
+            descendants.extend(child.get_descendants(_seen))
         return descendants
 
 

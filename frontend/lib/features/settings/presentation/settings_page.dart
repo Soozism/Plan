@@ -1,10 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
 import '../../../core/design_system/components/async_region.dart';
 import '../../../core/design_system/components/buttons.dart';
+import '../../../core/design_system/components/motif.dart';
 import '../../../core/design_system/components/fields.dart';
 import '../../../core/design_system/components/surfaces.dart';
 import '../../../core/design_system/tokens.dart';
@@ -13,8 +14,10 @@ import '../../../core/di/preferences.dart';
 import '../../../core/errors/error_copy.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../phase6/presentation/phase6_pages.dart' show HardeningPanel;
 import '../domain/user_settings.dart';
 import 'settings_controller.dart';
+import '../../../core/utils/jalali.dart';
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
@@ -43,11 +46,14 @@ class SettingsPage extends ConsumerWidget {
               SizedBox(height: Space.lg),
               _SecurityPanel(),
               SizedBox(height: Space.lg),
+              HardeningPanel(),
+              SizedBox(height: Space.lg),
               _AccountPanel(),
             ],
           );
           if (!wide) {
-            return const Column(children: [left, SizedBox(height: Space.lg), right]);
+            return const Column(
+                children: [left, SizedBox(height: Space.lg), right]);
           }
           return const Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -86,7 +92,8 @@ class _AppearancePanel extends ConsumerWidget {
               (ThemeMode.light, l10n.settingsThemeLight),
               (ThemeMode.dark, l10n.settingsThemeDark),
             ],
-            onChanged: (mode) => ref.read(prefsProvider.notifier).setThemeMode(mode),
+            onChanged: (mode) =>
+                ref.read(prefsProvider.notifier).setThemeMode(mode),
           ),
           const SizedBox(height: Space.lg),
           Text(l10n.settingsLanguageLabel, style: t.label),
@@ -97,8 +104,11 @@ class _AppearancePanel extends ConsumerWidget {
               ('en', l10n.settingsLanguageEnglish),
               ('fa', l10n.settingsLanguagePersian),
             ],
-            onChanged: (code) => ref.read(prefsProvider.notifier).setLocale(code),
+            onChanged: (code) =>
+                ref.read(prefsProvider.notifier).setLocale(code),
           ),
+          const SizedBox(height: Space.lg),
+          const _MiniShellPreview(),
           const SizedBox(height: Space.md),
           Text(l10n.settingsAppearanceHint, style: t.caption),
         ],
@@ -131,14 +141,19 @@ class _AccountPanel extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(user?.fullName ?? '—', style: t.heading, overflow: TextOverflow.ellipsis),
-                    Text(user?.email ?? '', style: t.bodySecondary, overflow: TextOverflow.ellipsis),
+                    Text(user?.fullName ?? '—',
+                        style: t.heading, overflow: TextOverflow.ellipsis),
+                    Text(user?.email ?? '',
+                        style: t.bodySecondary,
+                        overflow: TextOverflow.ellipsis),
                   ],
                 ),
               ),
               if (user != null)
                 AppBadge(
-                  label: user.isVerified ? l10n.settingsVerified : l10n.settingsUnverified,
+                  label: user.isVerified
+                      ? l10n.settingsVerified
+                      : l10n.settingsUnverified,
                   tone: user.isVerified ? BadgeTone.success : BadgeTone.warning,
                   dot: true,
                 ),
@@ -147,7 +162,9 @@ class _AccountPanel extends ConsumerWidget {
           const SizedBox(height: Space.lg),
           if (user?.timezone != null)
             _InfoRow(label: l10n.settingsTimezoneLabel, value: user!.timezone!),
-          _InfoRow(label: l10n.settingsLocaleLabel, value: user?.locale ?? prefs.localeCode),
+          _InfoRow(
+              label: l10n.settingsLocaleLabel,
+              value: user?.locale ?? prefs.localeCode),
           const SizedBox(height: Space.lg),
           Align(
             alignment: AlignmentDirectional.centerStart,
@@ -155,7 +172,8 @@ class _AccountPanel extends ConsumerWidget {
               label: l10n.signOut,
               icon: Icons.logout_rounded,
               variant: AppButtonVariant.secondary,
-              onPressed: () => ref.read(authControllerProvider.notifier).logout(),
+              onPressed: () =>
+                  ref.read(authControllerProvider.notifier).logout(),
             ),
           ),
         ],
@@ -177,7 +195,8 @@ class _ProfilePanel extends ConsumerWidget {
         onRetry: () => ref.invalidate(profileProvider),
         loading: const SkeletonBlock(height: 150),
         builder: (user) => _ProfileForm(
-          key: ValueKey('${user.id}|${user.firstName}|${user.lastName}|${user.timezone ?? ''}'),
+          key: ValueKey(
+              '${user.id}|${user.firstName}|${user.lastName}|${user.timezone ?? ''}'),
           user: user,
         ),
       ),
@@ -195,8 +214,10 @@ class _ProfileForm extends ConsumerStatefulWidget {
 }
 
 class _ProfileFormState extends ConsumerState<_ProfileForm> {
-  late final TextEditingController _firstName = TextEditingController(text: widget.user.firstName);
-  late final TextEditingController _lastName = TextEditingController(text: widget.user.lastName);
+  late final TextEditingController _firstName =
+      TextEditingController(text: widget.user.firstName);
+  late final TextEditingController _lastName =
+      TextEditingController(text: widget.user.lastName);
   late final TextEditingController _timezone =
       TextEditingController(text: widget.user.timezone ?? 'UTC');
   bool _saving = false;
@@ -227,7 +248,11 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
       return;
     }
     setState(() => _saving = false);
-    _snack(context, error == null ? l10n.settingsProfileSaved : localizedErrorMessage(l10n, error));
+    _snack(
+        context,
+        error == null
+            ? l10n.settingsProfileSaved
+            : localizedErrorMessage(l10n, error));
   }
 
   @override
@@ -273,7 +298,8 @@ class _PreferencesPanel extends ConsumerWidget {
         value: ref.watch(settingsProvider),
         onRetry: () => ref.invalidate(settingsProvider),
         loading: const SkeletonBlock(height: 260),
-        builder: (settings) => _PreferencesForm(key: ValueKey(settings), settings: settings),
+        builder: (settings) =>
+            _PreferencesForm(key: ValueKey(settings), settings: settings),
       ),
     );
   }
@@ -296,8 +322,8 @@ class _PreferencesFormState extends ConsumerState<_PreferencesForm> {
       TextEditingController(text: widget.settings.defaultCurrency);
   late final TextEditingController _aiModel =
       TextEditingController(text: widget.settings.aiModel);
-  late final TextEditingController _duration =
-      TextEditingController(text: widget.settings.defaultTaskDuration.toString());
+  late final TextEditingController _duration = TextEditingController(
+      text: widget.settings.defaultTaskDuration.toString());
   late final TextEditingController _archiveDays =
       TextEditingController(text: widget.settings.autoArchiveDays.toString());
   late final TextEditingController _temperature =
@@ -329,7 +355,10 @@ class _PreferencesFormState extends ConsumerState<_PreferencesForm> {
     final archiveDays = int.tryParse(_archiveDays.text.trim());
     final temperature = double.tryParse(_temperature.text.trim());
     final maxTokens = int.tryParse(_maxTokens.text.trim());
-    if (duration == null || archiveDays == null || temperature == null || maxTokens == null) {
+    if (duration == null ||
+        archiveDays == null ||
+        temperature == null ||
+        maxTokens == null) {
       _snack(context, l10n.settingsInvalidNumber);
       return;
     }
@@ -405,14 +434,16 @@ class _PreferencesFormState extends ConsumerState<_PreferencesForm> {
         _Select<int>(
           label: l10n.settingsWeekStartLabel,
           value: _draft['week_start_day'] as int,
+          // Saturday-first display order; values stay 0=Monday..6=Sunday.
+          // The calendar itself always starts on Saturday (Jalali week).
           items: [
+            (5, l10n.peopleWeekdaySaturday),
+            (6, l10n.peopleWeekdaySunday),
             (0, l10n.peopleWeekdayMonday),
             (1, l10n.peopleWeekdayTuesday),
             (2, l10n.peopleWeekdayWednesday),
             (3, l10n.peopleWeekdayThursday),
             (4, l10n.peopleWeekdayFriday),
-            (5, l10n.peopleWeekdaySaturday),
-            (6, l10n.peopleWeekdaySunday),
           ],
           onChanged: (value) => _set('week_start_day', value),
         ),
@@ -448,10 +479,10 @@ class _PreferencesFormState extends ConsumerState<_PreferencesForm> {
           onChanged: (value) => _set('datetime_format', value),
         ),
         const SizedBox(height: Space.md),
-        AppTextField(
+        AppCurrencyField(
           label: l10n.settingsDefaultCurrencyLabel,
-          controller: _currency,
-          onChanged: (_) => setState(() {}),
+          value: _currency.text,
+          onChanged: (code) => setState(() => _currency.text = code),
         ),
         const SizedBox(height: Space.lg),
         _SubHeading(l10n.settingsNotificationsTitle),
@@ -615,11 +646,17 @@ class _SecurityPanel extends ConsumerWidget {
                       for (final session in sessions)
                         _SessionRow(
                           session: session,
-                          onRevoke: session.isCurrent ? null : () => _revoke(context, ref, session),
+                          onRevoke: session.isCurrent
+                              ? null
+                              : () => _revoke(context, ref, session),
                         ),
                     ],
                   ),
           ),
+          const SizedBox(height: Space.lg),
+          Divider(height: 1, color: context.colors.divider),
+          const SizedBox(height: Space.lg),
+          const _TokensSection(),
         ],
       ),
     );
@@ -642,11 +679,14 @@ class _SecurityPanel extends ConsumerWidget {
     }
     _snack(
       context,
-      error == null ? l10n.settingsRevokeAllDone : localizedErrorMessage(l10n, error),
+      error == null
+          ? l10n.settingsRevokeAllDone
+          : localizedErrorMessage(l10n, error),
     );
   }
 
-  Future<void> _revoke(BuildContext context, WidgetRef ref, UserSessionInfo session) async {
+  Future<void> _revoke(
+      BuildContext context, WidgetRef ref, UserSessionInfo session) async {
     final l10n = AppLocalizations.of(context);
     final ok = await _confirm(
       context,
@@ -663,7 +703,9 @@ class _SecurityPanel extends ConsumerWidget {
     }
     _snack(
       context,
-      error == null ? l10n.settingsSessionRevoked : localizedErrorMessage(l10n, error),
+      error == null
+          ? l10n.settingsSessionRevoked
+          : localizedErrorMessage(l10n, error),
     );
   }
 }
@@ -672,7 +714,8 @@ class _ChangePasswordForm extends ConsumerStatefulWidget {
   const _ChangePasswordForm();
 
   @override
-  ConsumerState<_ChangePasswordForm> createState() => _ChangePasswordFormState();
+  ConsumerState<_ChangePasswordForm> createState() =>
+      _ChangePasswordFormState();
 }
 
 class _ChangePasswordFormState extends ConsumerState<_ChangePasswordForm> {
@@ -782,7 +825,6 @@ class _SessionRow extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final t = context.type;
     final locale = Localizations.localeOf(context).toLanguageTag();
-    final date = DateFormat.yMMMd(locale).add_Hm();
     final created = session.createdAt;
     final expires = session.expiresAt;
     final agent = session.userAgent.trim();
@@ -814,11 +856,18 @@ class _SessionRow extends StatelessWidget {
                         dot: true,
                       ),
                     if (session.ipAddress != null)
-                      Text(l10n.settingsSessionIp(session.ipAddress!), style: t.caption),
+                      Text(l10n.settingsSessionIp(session.ipAddress!),
+                          style: t.caption),
                     if (created != null)
-                      Text(l10n.settingsSessionStarted(date.format(created)), style: t.caption),
+                      Text(
+                          l10n.settingsSessionStarted(
+                              formatAppDateTime(created, locale)),
+                          style: t.caption),
                     if (expires != null)
-                      Text(l10n.settingsSessionExpires(date.format(expires)), style: t.caption),
+                      Text(
+                          l10n.settingsSessionExpires(
+                              formatAppDateTime(expires, locale)),
+                          style: t.caption),
                   ],
                 ),
               ],
@@ -887,13 +936,15 @@ class _Select<T> extends StatelessWidget {
               isExpanded: true,
               isDense: true,
               dropdownColor: c.surfaceRaised,
-              icon: Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: c.textTertiary),
+              icon: Icon(Icons.keyboard_arrow_down_rounded,
+                  size: 18, color: c.textTertiary),
               style: t.body.copyWith(color: c.textPrimary),
               items: [
                 for (final (v, text) in items)
                   DropdownMenuItem<T>(
                     value: v,
-                    child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    child: Text(text,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
               ],
               onChanged: (v) {
@@ -910,7 +961,8 @@ class _Select<T> extends StatelessWidget {
 }
 
 class _ToggleRow extends StatelessWidget {
-  const _ToggleRow({required this.label, required this.value, required this.onChanged});
+  const _ToggleRow(
+      {required this.label, required this.value, required this.onChanged});
 
   final String label;
   final bool value;
@@ -947,7 +999,9 @@ class _ToggleRow extends StatelessWidget {
                 child: AnimatedAlign(
                   duration: Motion.fast,
                   curve: Motion.standard,
-                  alignment: value ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+                  alignment: value
+                      ? AlignmentDirectional.centerEnd
+                      : AlignmentDirectional.centerStart,
                   child: Container(
                     width: 16,
                     height: 16,
@@ -967,7 +1021,8 @@ class _ToggleRow extends StatelessWidget {
 }
 
 class _Segmented<T> extends StatelessWidget {
-  const _Segmented({required this.value, required this.options, required this.onChanged});
+  const _Segmented(
+      {required this.value, required this.options, required this.onChanged});
   final T value;
   final List<(T, String)> options;
   final ValueChanged<T> onChanged;
@@ -994,7 +1049,8 @@ class _Segmented<T> extends StatelessWidget {
                   borderRadius: Radii.allSm,
                   onTap: () => onChanged(v),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 8),
+                    padding:
+                        const EdgeInsets.symmetric(vertical: 7, horizontal: 8),
                     child: Text(
                       label,
                       textAlign: TextAlign.center,
@@ -1002,7 +1058,8 @@ class _Segmented<T> extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: t.label.copyWith(
                         color: value == v ? c.textPrimary : c.textSecondary,
-                        fontWeight: value == v ? FontWeight.w600 : FontWeight.w400,
+                        fontWeight:
+                            value == v ? FontWeight.w600 : FontWeight.w400,
                       ),
                     ),
                   ),
@@ -1036,7 +1093,9 @@ class _InfoRow extends StatelessWidget {
 }
 
 List<(T, String)> _withCurrent<T>(T current, List<(T, String)> items) =>
-    items.any((item) => item.$1 == current) ? items : [...items, (current, current.toString())];
+    items.any((item) => item.$1 == current)
+        ? items
+        : [...items, (current, current.toString())];
 
 Future<bool> _confirm(
   BuildContext context, {
@@ -1071,5 +1130,298 @@ Future<bool> _confirm(
 }
 
 void _snack(BuildContext context, String message) {
-  ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+  ScaffoldMessenger.maybeOf(context)
+      ?.showSnackBar(SnackBar(content: Text(message)));
+}
+
+
+/// Live mini-shell preview of the Daftar-e Shab room (appearance).
+class _MiniShellPreview extends StatelessWidget {
+  const _MiniShellPreview();
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return Container(
+      height: 120,
+      decoration: BoxDecoration(color: c.canvas, borderRadius: Radii.allMd, border: Border.all(color: c.border)),
+      padding: const EdgeInsetsDirectional.fromSTEB(Space.md, Space.sm, Space.sm, Space.sm),
+      child: Row(children: [
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const BrandMark(size: 22),
+          const SizedBox(height: Space.sm),
+          for (var i = 0; i < 3; i++)
+            Container(
+              width: 64, height: 10,
+              margin: const EdgeInsets.only(bottom: 6),
+              decoration: BoxDecoration(
+                color: i == 0 ? c.surfaceSelected : c.surfaceHover,
+                borderRadius: Radii.allXs,
+              ),
+            ),
+        ]),
+        const SizedBox(width: Space.md),
+        Expanded(child: Container(
+          decoration: BoxDecoration(color: c.sheet, borderRadius: Radii.allLg, border: Border.all(color: c.border)),
+          padding: const EdgeInsets.all(Space.md),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(AppLocalizations.of(context).daftarShab, style: t.heading),
+            const SizedBox(height: Space.xs),
+            Container(width: 72, height: 3, decoration: BoxDecoration(color: c.threadBright, borderRadius: Radii.allFull)),
+            const SizedBox(height: Space.sm),
+            Container(height: 10, decoration: BoxDecoration(color: c.surfaceHover, borderRadius: Radii.allXs)),
+            const SizedBox(height: 6),
+            Container(height: 10, width: 120, decoration: BoxDecoration(color: c.surfaceHover, borderRadius: Radii.allXs)),
+          ]),
+        )),
+      ]),
+    );
+  }
+}
+
+/// Personal access tokens for MCP/API clients (Muse). The secret is
+/// shown exactly once in a dialog with a copy button.
+class _TokensSection extends ConsumerWidget {
+  const _TokensSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final t = context.type;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SubHeading(l10n.settingsTokensTitle),
+        Text(l10n.settingsTokensHint, style: t.bodySecondary),
+        const SizedBox(height: Space.sm),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: AppButton(
+            label: l10n.settingsTokenCreate,
+            icon: Icons.key_rounded,
+            variant: AppButtonVariant.secondary,
+            onPressed: () => _create(context, ref),
+          ),
+        ),
+        const SizedBox(height: Space.sm),
+        AsyncRegion<List<PersonalAccessTokenInfo>>(
+          value: ref.watch(tokensProvider),
+          onRetry: () => ref.invalidate(tokensProvider),
+          loading: const SkeletonRows(rows: 2),
+          builder: (tokens) => tokens.isEmpty
+              ? Text(l10n.settingsTokensEmpty, style: t.bodySecondary)
+              : Column(
+                  children: [
+                    for (final token in tokens)
+                      _TokenRow(
+                        token: token,
+                        onRevoke: token.isActive
+                            ? () => _revoke(context, ref, token)
+                            : null,
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _create(BuildContext context, WidgetRef ref) async {
+    final l10n = AppLocalizations.of(context);
+    final nameController = TextEditingController(text: 'Muse MCP');
+    var canWrite = true;
+    var expiryDays = 90;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          backgroundColor: ctx.colors.surface,
+          surfaceTintColor: Colors.transparent,
+          shape: const RoundedRectangleBorder(borderRadius: Radii.allLg),
+          title: Text(l10n.settingsTokenCreate, style: ctx.type.sectionTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AppTextField(
+                label: l10n.settingsTokenName,
+                hint: l10n.settingsTokenNameHint,
+                controller: nameController,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.settingsTokenWrite, style: ctx.type.body),
+                value: canWrite,
+                onChanged: (v) => setState(() => canWrite = v),
+              ),
+              _Select<int>(
+                label: l10n.settingsTokenExpiry,
+                value: expiryDays,
+                items: [
+                  (30, l10n.settingsTokenExpiry30),
+                  (90, l10n.settingsTokenExpiry90),
+                  (365, l10n.settingsTokenExpiry365),
+                  (0, l10n.settingsTokenExpiryNever),
+                ],
+                onChanged: (v) => setState(() => expiryDays = v),
+              ),
+            ],
+          ),
+          actions: [
+            AppButton(
+              label: l10n.cancel,
+              variant: AppButtonVariant.ghost,
+              onPressed: () => Navigator.of(ctx).pop(false),
+            ),
+            AppButton(
+              label: l10n.settingsTokenCreate,
+              onPressed: () => Navigator.of(ctx).pop(true),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final (created, error) = await createToken(
+      ref,
+      name: nameController.text.trim().isEmpty
+          ? 'Muse MCP'
+          : nameController.text.trim(),
+      canWrite: canWrite,
+      expiresInDays: expiryDays == 0 ? null : expiryDays,
+    );
+    if (!context.mounted) return;
+    if (error != null || created?.plaintext == null) {
+      _snack(context,
+          error == null ? '—' : localizedErrorMessage(l10n, error));
+      return;
+    }
+    final plaintext = created!.plaintext!;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: ctx.colors.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(borderRadius: Radii.allLg),
+        title: Text(l10n.settingsTokenCreatedTitle,
+            style: ctx.type.sectionTitle),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(l10n.settingsTokenCreatedBody, style: ctx.type.bodySecondary),
+            const SizedBox(height: Space.sm),
+            SelectableText(plaintext,
+                style: ctx.type.body.copyWith(fontFamily: 'monospace')),
+          ],
+        ),
+        actions: [
+          AppButton(
+            label: l10n.settingsTokenCopy,
+            icon: Icons.copy_rounded,
+            variant: AppButtonVariant.secondary,
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: plaintext));
+              if (ctx.mounted) _snack(ctx, l10n.settingsTokenCopied);
+            },
+          ),
+          AppButton(
+            label: l10n.close,
+            onPressed: () => Navigator.of(ctx).pop(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _revoke(
+      BuildContext context, WidgetRef ref, PersonalAccessTokenInfo token) async {
+    final l10n = AppLocalizations.of(context);
+    final ok = await _confirm(
+      context,
+      title: l10n.settingsTokenRevokeTitle,
+      body: l10n.settingsTokenRevokeBody,
+      confirmLabel: l10n.settingsTokenRevoke,
+    );
+    if (!ok || !context.mounted) return;
+    final error = await revokeToken(ref, token.id);
+    if (!context.mounted) return;
+    _snack(
+      context,
+      error == null
+          ? l10n.settingsTokenRevoked
+          : localizedErrorMessage(l10n, error),
+    );
+  }
+}
+
+class _TokenRow extends StatelessWidget {
+  const _TokenRow({required this.token, this.onRevoke});
+
+  final PersonalAccessTokenInfo token;
+  final VoidCallback? onRevoke;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final t = context.type;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Space.sm),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(token.name, style: t.body),
+                const SizedBox(height: Space.xs),
+                Wrap(
+                  spacing: Space.sm,
+                  runSpacing: Space.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    AppBadge(
+                      label: token.canWrite
+                          ? l10n.settingsTokenReadWrite
+                          : l10n.settingsTokenReadOnly,
+                      tone: token.isActive
+                          ? BadgeTone.success
+                          : BadgeTone.neutral,
+                      dot: true,
+                    ),
+                    if (!token.isActive)
+                      Text(l10n.settingsTokenInactive, style: t.caption),
+                    Text('pos_pat_${token.prefix}…', style: t.caption),
+                    Text(
+                      token.lastUsedAt == null
+                          ? l10n.settingsTokenNeverUsed
+                          : '${l10n.settingsTokenLastUsed}: '
+                              '${formatAppDateTime(token.lastUsedAt!, locale)}',
+                      style: t.caption,
+                    ),
+                    if (token.expiresAt != null)
+                      Text(
+                        '${l10n.settingsTokenExpires}: '
+                        '${formatAppDateTime(token.expiresAt!, locale)}',
+                        style: t.caption,
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (onRevoke != null)
+            AppIconButton(
+              icon: Icons.block_rounded,
+              tooltip: l10n.settingsTokenRevoke,
+              danger: true,
+              onPressed: onRevoke,
+            ),
+        ],
+      ),
+    );
+  }
 }

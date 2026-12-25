@@ -5,7 +5,8 @@ import '../../features/auth/presentation/auth_controller.dart';
 import '../api/api_client.dart';
 import '../storage/token_store.dart';
 
-/// Secure (native) / memory-only (web) credential storage.
+/// Persisted credential storage on every platform (web included), so
+/// a reload restores the session. See [SecureTokenStore].
 final tokenStoreProvider = Provider<TokenStore>((ref) => SecureTokenStore());
 
 /// Single HTTP gateway for the whole app.
@@ -13,10 +14,12 @@ final apiClientProvider = Provider<ApiClient>((ref) {
   final tokens = ref.watch(tokenStoreProvider);
   return ApiClient.create(
     tokens: tokens,
-    onSessionExpired: () => ref.read(authControllerProvider.notifier).onSessionExpired(),
+    onSessionExpired: () =>
+        ref.read(authControllerProvider.notifier).onSessionExpired(),
   );
 });
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
-  return AuthRepository(ref.watch(apiClientProvider), ref.watch(tokenStoreProvider));
+  return AuthRepository(
+      ref.watch(apiClientProvider), ref.watch(tokenStoreProvider));
 });

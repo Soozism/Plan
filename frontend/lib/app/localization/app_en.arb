@@ -40,7 +40,13 @@
   "signInInstead": "Sign in",
   "registerCheckEmailTitle": "Check your email",
   "registerCheckEmailBody": "We sent a verification link to {email}. Open it, then sign in.",
-  "@registerCheckEmailBody": { "placeholders": { "email": { "type": "String" } } },
+  "@registerCheckEmailBody": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
   "verifyEmailTitle": "Verifying your email",
   "verifyEmailSuccess": "Your email is verified. You can sign in now.",
   "verifyEmailFailed": "This verification link is invalid or has expired.",
@@ -84,7 +90,7 @@
   "overviewGreetingEvening": "Good evening",
   "overviewTodayTasks": "Today's tasks",
   "overviewUpcoming": "Upcoming",
-  "overviewBackendNotice": "Some overview widgets are waiting on backend endpoints that aren't implemented yet.",
+  "overviewBackendNotice": "Dashboard widgets load from the analytics aggregate.",
   "overviewEmptyTitle": "Nothing scheduled today",
   "overviewEmptyBody": "When you add tasks or events they will show up here.",
   "delete": "Delete",
@@ -116,10 +122,22 @@
   "calendarTaskIdHint": "Paste a task ID to link this block",
   "calendarDeleteEventTitle": "Delete event?",
   "calendarDeleteEventBody": "\"{title}\" will be permanently deleted.",
-  "@calendarDeleteEventBody": { "placeholders": { "title": { "type": "String" } } },
+  "@calendarDeleteEventBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "calendarDeleteBlockTitle": "Delete time block?",
   "calendarDeleteBlockBody": "\"{title}\" will be permanently deleted.",
-  "@calendarDeleteBlockBody": { "placeholders": { "title": { "type": "String" } } },
+  "@calendarDeleteBlockBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "calendarEventDeleted": "Event deleted",
   "calendarBlockDeleted": "Time block deleted",
   "calendarEndAfterStart": "End must be after start.",
@@ -150,7 +168,13 @@
   "projectsDeleted": "Project deleted",
   "projectsDeleteTitle": "Delete project?",
   "projectsDeleteBody": "\"{title}\" will be permanently deleted, along with its nodes and milestones.",
-  "@projectsDeleteBody": { "placeholders": { "title": { "type": "String" } } },
+  "@projectsDeleteBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "projectCreated": "Project created",
   "projectSaved": "Project saved",
   "projectEdit": "Edit project",
@@ -166,10 +190,22 @@
   "projectCancelAction": "Cancel project",
   "projectCompleteTitle": "Complete project?",
   "projectCompleteBody": "\"{title}\" will be marked as completed.",
-  "@projectCompleteBody": { "placeholders": { "title": { "type": "String" } } },
+  "@projectCompleteBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "projectCancelTitle": "Cancel project?",
   "projectCancelBody": "\"{title}\" will be marked as cancelled.",
-  "@projectCancelBody": { "placeholders": { "title": { "type": "String" } } },
+  "@projectCancelBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "projectCompleted": "Project completed",
   "projectCancelled": "Project cancelled",
   "projectBack": "Back to projects",
@@ -177,9 +213,27 @@
   "projectProgressTitle": "Progress",
   "projectOverallProgress": "Overall progress",
   "projectProgressNodes": "{done} of {total} nodes done",
-  "@projectProgressNodes": { "placeholders": { "done": { "type": "int" }, "total": { "type": "int" } } },
+  "@projectProgressNodes": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "projectProgressMilestones": "{done} of {total} milestones done",
-  "@projectProgressMilestones": { "placeholders": { "done": { "type": "int" }, "total": { "type": "int" } } },
+  "@projectProgressMilestones": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "projectNodesTitle": "Nodes",
   "projectMilestonesTitle": "Milestones",
   "projectAddNode": "Add node",
@@ -190,16 +244,34 @@
   "projectNodeStageLabel": "Stage",
   "projectNodeDeleteTitle": "Delete node?",
   "projectNodeDeleteBody": "\"{name}\" and its child nodes will be permanently deleted.",
-  "@projectNodeDeleteBody": { "placeholders": { "name": { "type": "String" } } },
+  "@projectNodeDeleteBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "projectNodeDeleted": "Node deleted",
   "projectNodeSaved": "Node saved",
   "projectNodeDeactivate": "Deactivate",
   "projectNodeActivate": "Activate",
   "projectNodeActions": "Node actions",
   "projectNodeCount": "{count} nodes",
-  "@projectNodeCount": { "placeholders": { "count": { "type": "int" } } },
+  "@projectNodeCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "projectMilestoneCount": "{count} milestones",
-  "@projectMilestoneCount": { "placeholders": { "count": { "type": "int" } } },
+  "@projectMilestoneCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "projectInactive": "Inactive",
   "projectExpand": "Expand",
   "projectCollapse": "Collapse",
@@ -234,7 +306,13 @@
   "projectMilestoneStatusLabel": "Status",
   "projectMilestoneDeleteTitle": "Delete milestone?",
   "projectMilestoneDeleteBody": "\"{title}\" will be permanently deleted.",
-  "@projectMilestoneDeleteBody": { "placeholders": { "title": { "type": "String" } } },
+  "@projectMilestoneDeleteBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "projectMilestoneDeleted": "Milestone deleted",
   "projectMilestoneSaved": "Milestone saved",
   "projectMilestoneCompleted": "Milestone completed",
@@ -612,7 +690,13 @@
   "goalsDeleted": "Goal deleted",
   "goalsDeleteTitle": "Delete goal?",
   "goalsDeleteBody": "\"{title}\" will be permanently deleted, along with its key results and milestones.",
-  "@goalsDeleteBody": { "placeholders": { "title": { "type": "String" } } },
+  "@goalsDeleteBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "goalsTitleLabel": "Title",
   "goalsTypeLabel": "Goal type",
   "goalsDescriptionLabel": "Description",
@@ -625,7 +709,16 @@
   "goalsClearDate": "Clear date",
   "goalsProgressTitle": "Progress",
   "goalsProgressSummary": "{completed} of {total} done",
-  "@goalsProgressSummary": { "placeholders": { "completed": { "type": "int" }, "total": { "type": "int" } } },
+  "@goalsProgressSummary": {
+    "placeholders": {
+      "completed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "goalsKeyResultsTitle": "Key results",
   "goalsKeyResultsEmpty": "No key results yet",
   "goalsKeyResultsEmptyBody": "Key results added for this goal will appear here.",
@@ -642,7 +735,13 @@
   "goalsKeyResultDeleted": "Key result deleted",
   "goalsKeyResultDeleteTitle": "Delete key result?",
   "goalsKeyResultDeleteBody": "Delete \"{title}\"? This cannot be undone.",
-  "@goalsKeyResultDeleteBody": { "placeholders": { "title": { "type": "String" } } },
+  "@goalsKeyResultDeleteBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "goalsKeyResultProgressTitle": "Update current value",
   "goalsKeyResultProgressLabel": "Current value",
   "goalsKeyResultProgressUpdated": "Progress updated",
@@ -663,7 +762,13 @@
   "goalsMilestoneCompleteAction": "Mark complete",
   "goalsMilestoneDeleteTitle": "Delete milestone?",
   "goalsMilestoneDeleteBody": "Delete \"{title}\"? This cannot be undone.",
-  "@goalsMilestoneDeleteBody": { "placeholders": { "title": { "type": "String" } } },
+  "@goalsMilestoneDeleteBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "goalsStartAction": "Start",
   "goalsCompleteAction": "Complete",
   "goalsPauseAction": "Pause",
@@ -674,10 +779,22 @@
   "goalsCancelled": "Goal cancelled",
   "goalsCompleteTitle": "Complete goal?",
   "goalsCompleteBody": "\"{title}\" will be marked as completed.",
-  "@goalsCompleteBody": { "placeholders": { "title": { "type": "String" } } },
+  "@goalsCompleteBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "goalsCancelTitle": "Cancel goal?",
   "goalsCancelBody": "\"{title}\" will be marked as cancelled.",
-  "@goalsCancelBody": { "placeholders": { "title": { "type": "String" } } },
+  "@goalsCancelBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "goalsNumberRequired": "Enter a number",
   "goalsActions": "Goal actions",
   "habitsStatusActive": "Active",
@@ -707,7 +824,13 @@
   "habitsWeekdaySat": "Sat",
   "habitsWeekdaySun": "Sun",
   "habitsEveryDays": "Every {count} days",
-  "@habitsEveryDays": { "placeholders": { "count": { "type": "int" } } },
+  "@habitsEveryDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "habitsSubtitle": "Build routines and keep streaks going.",
   "habitsTodayTitle": "Today",
   "habitsAllTitle": "All habits",
@@ -718,20 +841,41 @@
   "habitsTodayEmptyTitle": "Nothing due today",
   "habitsTodayEmptyBody": "Habits scheduled for today will appear here.",
   "habitsTodaySummary": "{done} of {total} done today",
-  "@habitsTodaySummary": { "placeholders": { "done": { "type": "int" }, "total": { "type": "int" } } },
+  "@habitsTodaySummary": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "habitsCompleteAction": "Complete",
   "habitsSkipAction": "Skip",
   "habitsCompletedToday": "Completed",
   "habitsSkippedToday": "Skipped",
   "habitsStreakBadge": "{count}-day streak",
-  "@habitsStreakBadge": { "placeholders": { "count": { "type": "int" } } },
+  "@habitsStreakBadge": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "habitsCurrentStreak": "Current streak",
   "habitsLongestStreakLabel": "Longest streak",
   "habitsTotalCompletions": "Total completions",
   "habitsTotalScheduled": "Scheduled",
   "habitsCompletionRate": "Completion rate",
   "habitsRateValue": "{value}%",
-  "@habitsRateValue": { "placeholders": { "value": { "type": "String" } } },
+  "@habitsRateValue": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
   "habitsHistoryAction": "History and statistics",
   "habitsCompletionsEmpty": "No completions yet",
   "habitsCompletionsEmptyBody": "Completed and skipped days will appear here.",
@@ -752,7 +896,13 @@
   "habitsDeleted": "Habit deleted",
   "habitsDeleteTitle": "Delete habit?",
   "habitsDeleteBody": "Delete \"{title}\" and its completion history? This cannot be undone.",
-  "@habitsDeleteBody": { "placeholders": { "title": { "type": "String" } } },
+  "@habitsDeleteBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "habitsActivateAction": "Activate",
   "habitsPauseAction": "Pause",
   "habitsArchiveAction": "Archive",
@@ -798,21 +948,21 @@
   "notesCapabilityOrganizeDetail": "Group notes by folder and tag, pin important notes, archive old ones and search.",
   "notesCapabilityVersionsTitle": "Version history",
   "notesCapabilityVersionsDetail": "Review and restore previous revisions of each note.",
-  "aiAssistantSubtitle": "Conversations, streaming answers and tool approvals.",
+  "aiAssistantSubtitle": "Conversations with the assistant and tool approvals.",
   "aiAssistantCapabilityConversationsTitle": "Conversations",
   "aiAssistantCapabilityConversationsDetail": "Start and revisit assistant conversations with your workspace context.",
   "aiAssistantCapabilityStreamingTitle": "Streaming responses",
   "aiAssistantCapabilityStreamingDetail": "Read replies as they stream, including retries and structured responses.",
   "aiAssistantCapabilityToolsTitle": "Tool timeline and approvals",
   "aiAssistantCapabilityToolsDetail": "Follow tool runs in a timeline and approve or reject actions before they execute.",
-  "voiceSubtitle": "Record audio, transcribe it and run interpreted commands.",
+  "voiceSubtitle": "Upload audio, transcribe it and run interpreted commands.",
   "voiceCapabilityCaptureTitle": "Voice capture",
   "voiceCapabilityCaptureDetail": "Request microphone permission and record a voice note or command.",
   "voiceCapabilityTranscribeTitle": "Transcription",
   "voiceCapabilityTranscribeDetail": "Upload audio and follow transcription status until the text is ready.",
   "voiceCapabilityCommandsTitle": "Command preview",
   "voiceCapabilityCommandsDetail": "Review the interpreted command and confirm it before anything executes.",
-  "insightsSubtitle": "Live summaries from Planner, Finance, Habits and Goals.",
+  "insightsSubtitle": "Live summaries from analytics, Planner, Finance, Habits and Goals.",
   "insightsPlannerTitle": "Planner tasks",
   "insightsTotalTasks": "Total tasks",
   "insightsDoneTasks": "Done tasks",
@@ -926,5 +1076,1398 @@
   "settingsRevokeAll": "Revoke all sessions",
   "settingsRevokeAllTitle": "Revoke all sessions?",
   "settingsRevokeAllBody": "All active sessions will be revoked and removed from the list, including this device's session.",
-  "settingsRevokeAllDone": "Sessions revoked."
+  "settingsRevokeAllDone": "Sessions revoked.",
+  "notesNew": "New note",
+  "notesSearchHint": "Search notes…",
+  "notesAll": "All",
+  "notesPinned": "Pinned",
+  "notesArchived": "Archived",
+  "notesEmptyTitle": "No notes yet",
+  "notesEmptyBody": "Create your first note to capture ideas and references.",
+  "notesNoMatchTitle": "No notes match",
+  "notesNoMatchBody": "Try a different search or filter.",
+  "notesUntitled": "Untitled note",
+  "notesNewFolder": "New folder",
+  "notesFolderName": "Folder name",
+  "notesAllFolders": "All folders",
+  "notesTitleLabel": "Title",
+  "notesBodyLabel": "Note",
+  "notesBodyHint": "Write… use [[…]] to mention a project, goal or person.",
+  "notesSaving": "Saving…",
+  "notesSaved": "Saved",
+  "notesSaveFailed": "Save failed",
+  "notesPin": "Pin",
+  "notesUnpin": "Unpin",
+  "notesArchive": "Archive",
+  "notesUnarchive": "Unarchive",
+  "notesVersions": "Version history",
+  "notesVersionsEmpty": "No earlier versions yet.",
+  "notesDeleteTitle": "Delete note?",
+  "notesDeleted": "Note deleted",
+  "notesSelectTitle": "Select a note",
+  "notesSelectBody": "Choose a note from the list, or create a new one.",
+  "notesVersionLabel": "Version {version}",
+  "attachmentsTitle": "Attachments",
+  "attachmentsEmpty": "No attachments yet.",
+  "attachmentsAdd": "Add attachment",
+  "attachmentsDeleted": "Attachment deleted",
+  "attachmentsDeleteTitle": "Delete attachment?",
+  "notificationsEmptyTitle": "No notifications",
+  "notificationsEmptyBody": "New notifications will appear here.",
+  "notificationsMarkAllRead": "Mark all read",
+  "notificationsUnreadOnly": "Unread only",
+  "notificationsAll": "All",
+  "searchNoResultsTitle": "No results",
+  "searchNoResultsBody": "Nothing matched your search.",
+  "searchHintBody": "Search tasks, projects, people, notes and more from one place.",
+  "aiNewConversation": "New conversation",
+  "aiEmptyTitle": "No conversations yet",
+  "aiEmptyBody": "Start a conversation with the assistant.",
+  "aiMessageHint": "Message the assistant…",
+  "aiSend": "Send",
+  "aiYou": "You",
+  "aiAssistantLabel": "Assistant",
+  "aiNoMessages": "No messages yet. Send the first one below.",
+  "aiConversationTitleLabel": "Conversation title",
+  "aiDeleteConversationTitle": "Delete conversation?",
+  "aiConversationDeleted": "Conversation deleted",
+  "aiApprove": "Approve",
+  "aiReject": "Reject",
+  "aiApprovalPending": "Approval requested",
+  "aiSelectTitle": "Select a conversation",
+  "aiSelectBody": "Choose a conversation, or start a new one.",
+  "aiUntitledConversation": "Untitled conversation",
+  "voiceUploadAudio": "Upload audio",
+  "voicePickAudio": "Choose an audio file to transcribe.",
+  "voiceTranscriptionTitle": "Transcription",
+  "voiceNoTranscription": "No transcription yet. Upload audio to start one.",
+  "voiceRefreshStatus": "Refresh status",
+  "voiceInterpretTitle": "Interpret a command",
+  "voiceCommandHint": "e.g. Add a task to call Sara tomorrow",
+  "voiceInterpret": "Interpret",
+  "voiceIntent": "Intent",
+  "voiceConfidence": "Confidence",
+  "voiceTranscriptLabel": "Transcript",
+  "voiceCommandLabel": "Command",
+  "voiceStatusLabel": "Status",
+  "insightsAnalyticsTitle": "Analytics",
+  "insightsSeriesEmpty": "No series data for this range.",
+  "overviewSchedule": "Today's schedule",
+  "overviewProjects": "Active projects",
+  "overviewGoals": "Goals",
+  "overviewHabits": "Habits",
+  "overviewFinance": "Finance snapshot",
+  "overviewTimeAllocation": "Time allocation",
+  "overviewNoData": "No data yet.",
+  "overviewEvents": "Events",
+  "overviewTasksCount": "Tasks",
+  "quickCaptureNoteSaved": "Note saved",
+  "quickCaptureReminderSaved": "Reminder saved",
+  "@notesVersionLabel": {
+    "placeholders": {
+      "version": {
+        "type": "int"
+      }
+    }
+  },
+  "voiceConfirmCreate": "Create",
+  "navAreas": "Areas",
+  "areasTitle": "Life areas",
+  "areasSubtitle": "Ongoing responsibilities that connect projects, goals, habits and people.",
+  "areasNew": "New area",
+  "areasEdit": "Edit area",
+  "areasNameLabel": "Area name",
+  "areasColorLabel": "Color",
+  "areasEmptyTitle": "No areas yet",
+  "areasEmptyBody": "Areas are yours to define — nothing is prefilled. Create your first area, then attach projects, goals, tasks, habits, notes, people and money to it.",
+  "areasCreated": "Area created",
+  "areasSaved": "Area saved",
+  "areasDeleted": "Area deleted",
+  "areasDeleteTitle": "Delete area?",
+  "areasDeleteBody": "Delete “{name}”? Linked items keep existing; they just lose this area.",
+  "@areasDeleteBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "areasArchived": "Archived",
+  "areasArchive": "Archive",
+  "areasUnarchive": "Unarchive",
+  "areasBack": "Back to areas",
+  "areasLinkedTitle": "Linked items",
+  "areasLinkedEmpty": "Nothing is linked to this area yet.",
+  "areasCountsTitle": "At a glance",
+  "areaLabel": "Area",
+  "areaNone": "No area",
+  "relationsTitle": "Related",
+  "relationsAdd": "Add link",
+  "relationsOutgoing": "Outgoing",
+  "relationsIncoming": "Incoming",
+  "relationsEmpty": "No links yet",
+  "relationsEmptyBody": "Link this to a project, goal, person or note.",
+  "relationsAdded": "Link added",
+  "relationsDeleted": "Link removed",
+  "relationsDeleteTitle": "Remove link?",
+  "relationsDeleteBody": "Remove the link to “{title}”?",
+  "@relationsDeleteBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "relationTypeLabel": "Relation",
+  "relationsPickEntity": "Choose an item",
+  "relationsSearchHint": "Search tasks, projects, goals, people…",
+  "relationsNoResults": "No matching items",
+  "backlinksTitle": "Backlinks",
+  "backlinksEmpty": "No mentions yet. Reference this with [[…]] in a note.",
+  "activityTitle": "Activity",
+  "activityGlobalTitle": "Recent activity",
+  "activityEmpty": "No activity yet.",
+  "entityTypeTask": "Task",
+  "entityTypeProject": "Project",
+  "entityTypeProjectNode": "Project node",
+  "entityTypeGoal": "Goal",
+  "entityTypeHabit": "Habit",
+  "entityTypeContact": "Person",
+  "entityTypeNote": "Note",
+  "entityTypeEvent": "Event",
+  "entityTypeTransaction": "Transaction",
+  "entityTypeArea": "Area",
+  "entityTypeTag": "Tag",
+  "relationBelongsTo": "Belongs to",
+  "relationBlocks": "Blocks",
+  "relationRelated": "Related",
+  "relationMentions": "Mentions",
+  "relationWaitingOn": "Waiting on",
+  "relationFunds": "Funds",
+  "relationServes": "Serves",
+  "relationInvolves": "Involves",
+  "pickerSelect": "Select",
+  "pickerClear": "Clear",
+  "pickerAllTypes": "All",
+  "pickerSelectedCount": "{count} selected",
+  "@pickerSelectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tagsLabel": "Tags",
+  "tagsAddHint": "New tag name",
+  "tagsCreate": "Add tag",
+  "tagsEmpty": "No tags yet",
+  "rollupTasks": "{done}/{total} tasks",
+  "@rollupTasks": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "rollupHours": "{hours} h logged",
+  "@rollupHours": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "rollupSpent": "Spent {amount}",
+  "@rollupSpent": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "rollupBudget": "Budget {amount}",
+  "@rollupBudget": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "rollupNextDeadline": "Next deadline {date}",
+  "@rollupNextDeadline": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "rollupLastContact": "Last contact {date}",
+  "@rollupLastContact": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "rollupOpenPromises": "{count} open promises",
+  "@rollupOpenPromises": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "rollupAdherence": "{percent}% adherence",
+  "@rollupAdherence": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "rollupKr": "{percent}% key results",
+  "@rollupKr": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "rollupLinked": "{count} linked",
+  "@rollupLinked": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "projSecTasks": "Tasks",
+  "projSecGoals": "Goals",
+  "projSecPeople": "People",
+  "projSecMoney": "Money",
+  "projSecNotes": "Notes",
+  "projSecAttachments": "Attachments",
+  "projSecEmpty": "Nothing linked yet.",
+  "notesEdit": "Edit note",
+  "notesCreated": "Note created",
+  "notesDeleteBody": "Delete “{title}”?",
+  "@notesDeleteBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "notesBack": "Back to notes",
+  "notesLinkEntity": "Link to item",
+  "notesInsertMention": "Insert mention",
+  "formProjectLabel": "Project",
+  "formProjectNodeLabel": "Project node",
+  "formGoalLabel": "Goal",
+  "formPersonLabel": "Person",
+  "formPeopleLabel": "People",
+  "formTaskLabel": "Task",
+  "formHabitLabel": "Habit",
+  "navWeekBoard": "This week",
+  "navWeeklyReview": "Weekly review",
+  "p2List": "List",
+  "p2Board": "Board",
+  "p2SavedViews": "Saved views",
+  "p2SaveView": "Save view",
+  "p2ViewName": "View name",
+  "p2NoSavedViews": "No saved views yet",
+  "p2DeleteView": "Delete view",
+  "p2All": "All",
+  "p2WeekBoardTitle": "This week",
+  "p2WeekBoardSub": "Saturday–Friday, Jalali. Drag a card to another day.",
+  "p2PrevWeek": "Previous week",
+  "p2NextWeek": "Next week",
+  "p2Today": "Today",
+  "p2CardTask": "Task",
+  "p2CardHabit": "Habit",
+  "p2CardEvent": "Event",
+  "p2CardPromise": "Promise",
+  "p2CardAlert": "Budget alert",
+  "p2EmptyDay": "Nothing planned",
+  "p2Dashboard": "Dashboard",
+  "p2KpiDelta": "vs previous",
+  "p2LinkedToday": "Today",
+  "p2GoalsAtRisk": "Goals at risk",
+  "p2OverduePeople": "People overdue",
+  "p2BudgetAlerts": "Budget alerts",
+  "p2ProjectsNoNext": "Projects with no next action",
+  "p2Open": "Open",
+  "p2Heatmap": "Year heatmap",
+  "p2Streak": "Streak",
+  "p2Strength": "Strength",
+  "p2Days": "days",
+  "p2Cashflow": "Cash flow",
+  "p2SpendCategory": "Spend by category",
+  "p2SpendProject": "Spend by project",
+  "p2NetWorthTrend": "Net worth trend",
+  "p2DailySeries": "Daily series",
+  "p2Income": "Income",
+  "p2Expenses": "Expenses",
+  "p2Net": "Net",
+  "p2NoChartData": "No chart data yet",
+  "p2Horizons": "Horizons",
+  "p2HorizonInbox": "Inbox",
+  "p2HorizonToday": "Today",
+  "p2HorizonEvening": "This evening",
+  "p2HorizonUpcoming": "Upcoming",
+  "p2HorizonAnytime": "Anytime",
+  "p2HorizonSomeday": "Someday",
+  "p2HorizonLogbook": "Logbook",
+  "p2Rollover": "rolled ×{count}",
+  "p2SmartFilters": "Smart filters",
+  "p2FilterNextActions": "Next actions",
+  "p2FilterBlocked": "Blocked",
+  "p2FilterOverdue": "Overdue",
+  "p2FilterDueToday": "Due today",
+  "p2FilterHighPriority": "High priority",
+  "p2FilterNoProject": "No project",
+  "p2FilterWaiting": "Waiting on people",
+  "p2Blocked": "Blocked",
+  "p2NextAction": "Next action",
+  "p2Outcome": "Outcome",
+  "p2OutcomeHint": "One sentence: what done looks like",
+  "p2TargetDate": "Target date",
+  "p2GoalStrictHint": "Strict goal: an outcome sentence, a target date and 2–5 key results. Scoring 0.7 means good.",
+  "p2KrSource": "Auto source",
+  "p2KrSourceNone": "Manual",
+  "p2KrSourceHabit": "Habit adherence",
+  "p2KrSourceEnvelope": "Envelope balance",
+  "p2KrSourceTasks": "Completed tasks",
+  "p2KrSourceProject": "Project completion",
+  "p2KrSourceNote": "Note pages",
+  "p2KrSourcePick": "Pick source",
+  "p2HealthOnTrack": "On track",
+  "p2HealthAtRisk": "At risk",
+  "p2HealthOffTrack": "Off track",
+  "p2HealthDone": "Done",
+  "p2HabitCap": "Active habit cap",
+  "p2HabitWaitlist": "Waitlist",
+  "p2HabitWaitlisted": "Waitlisted",
+  "p2HabitKind": "Kind",
+  "p2HabitBuild": "Build",
+  "p2HabitBreak": "Break",
+  "p2HabitMaintain": "Maintain",
+  "p2HabitCue": "Cue",
+  "p2HabitCueHint": "After I … (when/where)",
+  "p2HabitStack": "Routine stack",
+  "p2HabitStackMorning": "Morning stack",
+  "p2HabitStackEvening": "Evening stack",
+  "p2HabitStackNone": "No stack",
+  "p2HabitCapReached": "Cap reached — new habits go to the waitlist.",
+  "p2Cadence": "Contact cadence (days)",
+  "p2CadenceOverdue": "Overdue",
+  "p2CadenceThisWeek": "This week",
+  "p2CadenceGood": "Good",
+  "p2CadenceDormant": "Dormant",
+  "p2LastTouch": "Last touch",
+  "p2NextDue": "Next due",
+  "p2OpenPromise": "Open promise",
+  "p2ReachOutToday": "Reach out today",
+  "p2RelationshipTimeline": "Relationship timeline",
+  "p2NeverContacted": "No contact yet",
+  "p2FundingFunded": "Funded",
+  "p2FundingPartial": "Partially funded",
+  "p2FundingUnfunded": "Unfunded",
+  "p2FundingOverspent": "Overspent",
+  "p2Envelopes": "Envelopes",
+  "p2Recurring": "Recurring",
+  "p2Payees": "Payees",
+  "p2Journal": "Journal",
+  "p2Reconciliation": "Reconciliation",
+  "p2CatchUp": "Catch up",
+  "p2MissedPeriods": "missed periods",
+  "p2AddRecurring": "Add recurring",
+  "p2AddPayee": "Add payee",
+  "p2StartReconciliation": "Start reconciliation",
+  "p2StatementBalance": "Statement balance",
+  "p2Difference": "Difference",
+  "p2Para": "PARA bucket",
+  "p2ParaProjects": "Projects",
+  "p2ParaAreas": "Areas",
+  "p2ParaResources": "Resources",
+  "p2ParaArchives": "Archives",
+  "p2ParaInbox": "Inbox",
+  "p2Template": "Template",
+  "p2TemplateMeeting": "Meeting",
+  "p2TemplateBook": "Book",
+  "p2TemplateDecision": "Decision",
+  "p2TemplateWeeklyReview": "Weekly review",
+  "p2TemplateBlank": "Blank",
+  "p2MarkdownPreview": "Preview",
+  "p2MarkdownEdit": "Edit",
+  "p2SearchAllTypes": "All types",
+  "p2SearchRanked": "Best matches",
+  "p2TypeFinance": "Finance",
+  "p2TypeEvent": "Event",
+  "p2TypeAttachment": "Attachment",
+  "p2TypeInteraction": "Interaction",
+  "p2Orphans": "Orphans",
+  "p2OrphanProjectsNoNext": "Projects without a next action",
+  "p2OrphanGoalsNoProject": "Goals without project/habit",
+  "p2OrphanHabitsNoGoal": "Habits without a goal",
+  "p2OrphanPeopleStale": "People with no recent contact",
+  "p2OrphanNone": "Nothing orphaned. Clean.",
+  "p2MoneySpent": "Spent",
+  "p2MoneyBudget": "Budget",
+  "p2MoneyRemaining": "Remaining",
+  "p2MoveFailed": "Move failed — card restored",
+  "p2Moved": "Moved",
+  "p2Stage": "Stage",
+  "@p2Rollover": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "p3Gantt": "Gantt",
+  "p3GanttSub": "Projects, goals and tasks on a Jalali timeline. Drag a bar to shift it.",
+  "p3Hourly": "Hourly calendar",
+  "p3HourlySub": "Drag blocks to time-block your day. Capacity guard included.",
+  "p3Day": "Day",
+  "p3Week": "Week",
+  "p3Today": "Today",
+  "p3Prev": "Previous",
+  "p3Next": "Next",
+  "p3CriticalPath": "Critical path",
+  "p3Dependency": "Dependency",
+  "p3ShiftDependentsTitle": "Shift dependents too?",
+  "p3ShiftDependentsBody": "{count} dependent item(s) would move by {days} day(s) to keep dependencies valid.",
+  "@p3ShiftDependentsBody": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "days": {
+        "type": "String"
+      }
+    }
+  },
+  "p3ShiftAll": "Shift all",
+  "p3ShiftOnly": "Shift only this",
+  "p3Moved": "Moved",
+  "p3MoveFailed": "Move failed — restored",
+  "p3Capacity": "Capacity",
+  "p3CapacityOf": "{used} of {total}",
+  "@p3CapacityOf": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "p3OverCapacity": "Over capacity",
+  "p3GoalTree": "Goal tree",
+  "p3GoalTreeSub": "Life → year → Jalali season → key results → projects and habits.",
+  "p3Confidence": "Confidence",
+  "p3ConfidenceTrend": "Confidence trend",
+  "p3OnTrack": "On track",
+  "p3AtRisk": "At risk",
+  "p3OffTrack": "Off track",
+  "p3LocalGraph": "Local graph",
+  "p3GraphDepth": "Depth 2 · module colours",
+  "p3GraphEmpty": "No linked entities yet",
+  "p3DailyPage": "Daily page",
+  "p3DailySub": "Today assembled automatically — blocks, habits, journal, spending, people.",
+  "p3Blocks": "Time blocks",
+  "p3Habits": "Habits",
+  "p3Journal": "Journal",
+  "p3Spending": "Spending",
+  "p3PeopleTouched": "People touched",
+  "p3JournalHint": "Write freely about today…",
+  "p3Save": "Save",
+  "p3Saved": "Saved",
+  "p3SaveFailed": "Save failed",
+  "p3AreaBalance": "Area balance",
+  "p3AreaBalanceSub": "Which life area was neglected this Jalali month?",
+  "p3Neglected": "Neglected",
+  "p3Rolled": "Rolled ×{count}",
+  "@p3Rolled": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "p3WeeklyCycle": "Weekly cycle",
+  "p3Ritual": "Daily ritual",
+  "p3Morning": "Morning ritual",
+  "p3Evening": "Evening shutdown",
+  "p3MorningSub": "Select, estimate, block, check capacity.",
+  "p3EveningSub": "Review, roll over, close the day.",
+  "p3StepSelect": "1 · Select",
+  "p3StepEstimate": "2 · Estimate",
+  "p3StepBlock": "3 · Block",
+  "p3StepCapacity": "4 · Capacity",
+  "p3EstimateMin": "Estimate (min)",
+  "p3BlockAt": "Block at",
+  "p3FinishRitual": "Finish ritual",
+  "p3RitualDone": "Ritual saved",
+  "p3DoneToday": "Done today",
+  "p3RollOver": "Roll to tomorrow",
+  "p3Energy": "Energy",
+  "p3ShutdownNote": "Shutdown note",
+  "p3ScheduleProposal": "Auto-schedule proposal",
+  "p3ScheduleSub": "Proposed blocks in allowed windows — accept or reject each one.",
+  "p3Accept": "Accept",
+  "p3Reject": "Reject",
+  "p3Accepted": "Accepted",
+  "p3Rejected": "Rejected",
+  "p3OvercommitTitle": "Overcommitted",
+  "p3OvercommitBody": "This plan needs {needed} but only {available} is free. Move or drop something?",
+  "@p3OvercommitBody": {
+    "placeholders": {
+      "needed": {
+        "type": "String"
+      },
+      "available": {
+        "type": "String"
+      }
+    }
+  },
+  "p3DeadlineAtRisk": "Deadline at risk",
+  "p3KeepAnyway": "Keep anyway",
+  "p3TrimPlan": "Trim plan",
+  "p3Workload": "Workload",
+  "p3WorkloadSub": "Estimated hours against daily and weekly capacity. Red means over.",
+  "p3RecurringTasks": "Recurring tasks",
+  "p3Recurrence": "Recurrence",
+  "p3Occurrence": "Occurrence",
+  "p3OccPending": "Pending",
+  "p3OccDone": "Done",
+  "p3OccSkipped": "Skipped",
+  "p3OccMissed": "Missed",
+  "p3Skip": "Skip",
+  "p3ProjectHealth": "Project health",
+  "p3HealthGood": "Healthy",
+  "p3HealthWatch": "Watch",
+  "p3HealthBad": "At risk",
+  "p3HealthNote": "Health note",
+  "p3Roadmap": "Roadmap",
+  "p3StandingKpi": "Standing KPIs",
+  "p3StandingKpiSub": "Area metrics that never finish — separate from change goals.",
+  "p3AddKpi": "Add KPI",
+  "p3KpiName": "KPI name",
+  "p3KpiValue": "Current value",
+  "p3KpiTarget": "Target",
+  "p3KrCheckin": "KR check-in",
+  "p3CheckIn": "Check in",
+  "p3NewValue": "New value",
+  "p3PersonEvents": "Person events",
+  "p3Birthday": "Birthday",
+  "p3AddEvent": "Add event",
+  "p3EventTitle": "Event title",
+  "p3ContactGroups": "Contact groups",
+  "p3PeopleNetwork": "People network",
+  "p3AddGroup": "Add group",
+  "p3GroupName": "Group name",
+  "p3Members": "{count} members",
+  "@p3Members": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "p3Unassigned": "Unassigned Rial",
+  "p3UnassignedSub": "Zero-based: give every rial a job.",
+  "p3Allocate": "Allocate",
+  "p3AmountRial": "Amount (IRR)",
+  "p3Envelopes": "Envelope goals",
+  "p3EnvelopesSub": "Refill, save-by-date and debt payoff — monthly share computed for you.",
+  "p3MonthlyShare": "Monthly share",
+  "p3TargetDate": "Target date",
+  "p3FundedOf": "{funded} of {target}",
+  "@p3FundedOf": {
+    "placeholders": {
+      "funded": {
+        "type": "String"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "p3SinkingFunds": "Sinking funds",
+  "p3SinkingSub": "Irregular costs — insurance, travel, Nowruz — saved monthly.",
+  "p3AddEnvelope": "Add envelope",
+  "p3EnvelopeName": "Envelope name",
+  "p3KindRefill": "Refill",
+  "p3KindSaveBy": "Save by date",
+  "p3KindDebt": "Debt payoff",
+  "p3KindSinking": "Sinking fund",
+  "p3OverspendCover": "Cover overspend",
+  "p3CoverFrom": "Cover from",
+  "p3CoverBody": "Move {amount} from {source} to cover {target}? No shame — just a trade-off.",
+  "@p3CoverBody": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "p3Cover": "Cover",
+  "p3Overspent": "Overspent",
+  "p3ConvertNote": "Convert note",
+  "p3ConvertTask": "To task",
+  "p3ConvertProject": "To project",
+  "p3ConvertPerson": "To person",
+  "p3ConvertExpense": "To expense",
+  "p3Converted": "Converted",
+  "p3CaptureBarHint": "Capture anything… task, note, expense, person",
+  "p3Capture": "Capture",
+  "p3Captured": "Captured to inbox",
+  "p3InboxTriage": "Inbox triage",
+  "p3TriageSub": "Classify captures — suggestions included.",
+  "p3Suggested": "Suggested: {kind}",
+  "@p3Suggested": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "p3KindTask": "Task",
+  "p3KindNote": "Note",
+  "p3KindExpense": "Expense",
+  "p3KindPerson": "Person",
+  "p3KindProject": "Project",
+  "p3KindEvent": "Event",
+  "p3Dismiss": "Dismiss",
+  "p3InboxEmpty": "Inbox zero. Everything classified.",
+  "p3Empty": "Nothing here yet",
+  "p3Retry": "Retry",
+  "p3Loading": "Loading…",
+  "p3NavDaily": "Daily page",
+  "p3NavRitual": "Ritual",
+  "p3NavSchedule": "Schedule",
+  "p3NavWorkload": "Workload",
+  "p3NavCapture": "Capture inbox",
+  "p3Free": "free",
+  "p3Planned": "planned",
+  "p3HoursShort": "{hours}h",
+  "@p3HoursShort": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "p4NavCanvas": "Canvas boards",
+  "p4NavAutomation": "Automation",
+  "p4NavEstimateBias": "Estimate bias",
+  "p4NavNotifications": "Notification center",
+  "p4NavFinanceFlow": "Money flow",
+  "p4Canvas": "Canvas boards",
+  "p4CanvasSub": "Live entity cards on a spatial board. Drag cards, draw labeled edges, convert edges to real links.",
+  "p4NewBoard": "New board",
+  "p4BoardTitle": "Board title",
+  "p4BoardKind": "Kind",
+  "p4KindStrategy": "Strategy map",
+  "p4KindArchitecture": "Architecture",
+  "p4KindLifeAreas": "Life areas",
+  "p4KindFree": "Freeform",
+  "p4MigrationTemplate": "Germany migration strategy map",
+  "p4MigrationTemplateSub": "anabin → resume → apply → interview, as live cards you can rearrange.",
+  "p4UseTemplate": "Create from template",
+  "p4BoardsEmpty": "No boards yet. Create one or start from the migration strategy map.",
+  "p4Cards": "cards",
+  "p4Edges": "edges",
+  "p4AddCard": "Add card",
+  "p4AddEdge": "Add edge",
+  "p4EdgeFrom": "From card",
+  "p4EdgeTo": "To card",
+  "p4EdgeLabel": "Label (e.g. blocks)",
+  "p4ConvertEdgeTitle": "Convert edge to a real link?",
+  "p4ConvertEdgeBody": "This edge connects {from} → {to}. Save it also as a typed relation so both detail pages show it?",
+  "p4ConvertEdge": "Convert to real link",
+  "p4KeepEdgeOnly": "Keep as board edge only",
+  "p4EdgeConverted": "Edge converted to a real link",
+  "p4EdgeSaved": "Edge saved on the board",
+  "p4CardMoved": "Card position saved",
+  "p4SaveFailed": "Could not save. Try again.",
+  "p4DeleteBoard": "Delete board",
+  "p4RemoveCard": "Remove card",
+  "p4OpenEntity": "Open",
+  "p4ZoomIn": "Zoom in",
+  "p4ZoomOut": "Zoom out",
+  "p4ZoomReset": "Reset view",
+  "p4PanHint": "Drag empty space to pan · scroll or pinch to zoom · drag a card to move it",
+  "p4PickEntity": "Pick an entity for the new card",
+  "p4LiveCard": "live",
+  "p4BoardNotFound": "Board not found",
+  "p4EstimateBias": "Estimate bias",
+  "p4EstimateBiasSub": "How far your estimates drift from reality, per project and tag. The pad is applied in the ritual and schedule proposal.",
+  "p4BiasOverall": "Overall bias",
+  "p4BiasSamples": "{count} finished tasks",
+  "p4BiasPad": "Suggested pad",
+  "p4BiasPadOf": "pad {percent} on estimates",
+  "p4BiasByProject": "By project",
+  "p4BiasByTag": "By tag",
+  "p4BiasEmpty": "No finished tasks with both estimate and actual time yet.",
+  "p4BiasUnder": "you underestimate",
+  "p4BiasOver": "you overestimate",
+  "p4BiasAccurate": "estimates are accurate",
+  "p4EstimatePadBanner": "Estimate pad: your finished work takes {percent} {direction} than estimated, so plan {padded} for a {estimate} estimate.",
+  "p4DirectionMore": "more",
+  "p4DirectionLess": "less",
+  "p4PaddedEstimate": "with pad: {value}",
+  "p4HabitShrinkTitle": "Shrink suggestion",
+  "p4HabitShrinkBody": "{habit} was missed {misses} times in a row. Shrink the target from {current} to {suggested} to rebuild the streak?",
+  "p4HabitShrinkAccept": "Accept smaller target",
+  "p4HabitShrinkDismiss": "Keep current target",
+  "p4HabitShrinkDone": "Target updated. Small and daily beats big and skipped.",
+  "p4AgeOfMoney": "Age of Money",
+  "p4AgeOfMoneySub": "How old the rials you spend are. Older money = more buffer.",
+  "p4AgeDays": "{days} days",
+  "p4AgeTrend": "Trend",
+  "p4Sankey": "Income → envelope → spend",
+  "p4SankeySub": "Where this period's rials flowed, by envelope and category.",
+  "p4Treemap": "Spend treemap",
+  "p4TreemapSub": "Spending share per project and life area.",
+  "p4ByProject": "Project",
+  "p4ByArea": "Area",
+  "p4FinanceFlow": "Money flow",
+  "p4FinanceFlowSub": "Age of Money, Sankey flow and spend treemap in rials.",
+  "p4FlowEmpty": "No income or spending in this period yet.",
+  "p4UnassignedFlow": "Unassigned",
+  "p4OtherSpend": "Other",
+  "p4Rules": "Automation rules",
+  "p4RulesSub": "Small default rules that close the loops between modules. Toggle, inspect the run log.",
+  "p4RuleEnabled": "On",
+  "p4RuleDisabled": "Off",
+  "p4RuleLastRun": "Last run {when}",
+  "p4RuleNeverRun": "Never run yet",
+  "p4RuleRunLog": "Run log",
+  "p4RuleRunNow": "Run now",
+  "p4RuleRunsEmpty": "No runs recorded yet.",
+  "p4RulesEmpty": "No automation rules yet.",
+  "p4RuleTrigger": "When",
+  "p4RuleAction": "Then",
+  "p4NotifCenter": "Notification center",
+  "p4NotifCenterSub": "Morning digest, grouped by kind, with quiet hours and direct actions.",
+  "p4DigestTitle": "Digest",
+  "p4DigestEmpty": "Nothing to digest. You are all caught up.",
+  "p4DigestGroupCount": "{count} items",
+  "p4QuietWindow": "Quiet window",
+  "p4QuietWindowSub": "Notifications wait silently between these hours and arrive in the morning digest.",
+  "p4QuietFrom": "From",
+  "p4QuietTo": "To",
+  "p4QuietEnabled": "Quiet window on",
+  "p4DigestTime": "Digest at",
+  "p4NotifSettingsSaved": "Notification settings saved",
+  "p4MarkRead": "Mark read",
+  "p4OpenAction": "Open",
+  "p4Correlation": "Correlation",
+  "p4CorrelationSub": "What moves together in your daily summaries.",
+  "p4CorrelationStrong": "strong",
+  "p4CorrelationModerate": "moderate",
+  "p4CorrelationWeak": "weak",
+  "p4CorrelationEmpty": "Not enough daily summaries yet to correlate.",
+  "p4YearHeatmap": "Year heatmap",
+  "p4YearHeatmapSub": "One cell per Jalali day: tasks, focus, habits and spend rolled into intensity.",
+  "p4Adherence": "Weekly adherence",
+  "p4AdherenceSub": "Share of planned blocks you actually kept, per Jalali week. Not a raw task count.",
+  "p4AdherenceScore": "{percent} kept",
+  "p4AdherenceShow": "Show adherence score",
+  "p4AdherenceHidden": "Adherence score hidden. Turn it back on any time.",
+  "p4InsightsPhase4": "Canvas, automation & insight",
+  "p4Empty": "Nothing here yet",
+  "p4Retry": "Retry",
+  "p4Loading": "Loading…",
+  "p4Saved": "Saved",
+  "p4Create": "Create",
+  "p4Cancel": "Cancel",
+  "@p4ConvertEdgeBody": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "@p4BiasSamples": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "@p4BiasPadOf": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "@p4EstimatePadBanner": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      },
+      "direction": {
+        "type": "String"
+      },
+      "padded": {
+        "type": "String"
+      },
+      "estimate": {
+        "type": "String"
+      }
+    }
+  },
+  "@p4PaddedEstimate": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "@p4HabitShrinkBody": {
+    "placeholders": {
+      "habit": {
+        "type": "String"
+      },
+      "misses": {
+        "type": "String"
+      },
+      "current": {
+        "type": "String"
+      },
+      "suggested": {
+        "type": "String"
+      }
+    }
+  },
+  "@p4AgeDays": {
+    "placeholders": {
+      "days": {
+        "type": "String"
+      }
+    }
+  },
+  "@p4RuleLastRun": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "@p4DigestGroupCount": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "@p4AdherenceScore": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "p5NavDayPlan": "Day plan",
+  "p5NavWeeklyNarrative": "Weekly narrative",
+  "p5NavApprovals": "Approvals",
+  "p5DayPlanTitle": "AI day plan",
+  "p5DayPlanSub": "A rule-based proposal inside your awake window (08:00-01:00) and work hours. Nothing is scheduled until you accept blocks.",
+  "p5Generate": "Generate proposal",
+  "p5Regenerate": "Regenerate",
+  "p5AcceptSelected": "Accept selected blocks",
+  "p5BlockAccept": "Keep",
+  "p5BlockReject": "Drop",
+  "p5BlockTweak": "Tweak",
+  "p5BlockStart": "Start (HH:MM)",
+  "p5BlockMinutes": "Minutes",
+  "p5DayPlanEmpty": "No proposal yet. Generate one for today; you can tweak, keep or drop every block before anything is created.",
+  "p5DayPlanNoBlocks": "No blocks proposed for this day. Open tasks with estimates will appear here.",
+  "p5Capacity": "{planned} of {capacity} planned",
+  "@p5Capacity": {
+    "placeholders": {
+      "planned": {
+        "type": "String"
+      },
+      "capacity": {
+        "type": "String"
+      }
+    }
+  },
+  "p5OverCapacity": "Over capacity - drop or shorten a block.",
+  "p5AcceptedDone": "{count} blocks created in your calendar.",
+  "@p5AcceptedDone": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "p5ModeLocal": "Local rule-based - no AI provider key configured",
+  "p5ModePending": "Provider pending: {reason}",
+  "@p5ModePending": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "p5Reason": "Why",
+  "p5Sources": "Sources",
+  "p5WeeklyTitle": "Weekly review narrative",
+  "p5WeeklySub": "A narrative of your Jalali week from real tasks, habits, people and rials. Every claim links to its entity.",
+  "p5WeeklyEmpty": "No narrative yet for this week.",
+  "p5WeeklyRefresh": "Refresh narrative",
+  "p5SpentRial": "Spent this week: {amount}",
+  "@p5SpentRial": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "p5TasksDone": "{count} tasks done",
+  "@p5TasksDone": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "p5ApprovalsTitle": "AI approvals",
+  "p5ApprovalsSub": "Actions the assistant wants to run. Approving executes the action and shows its result here.",
+  "p5ApprovalsEmpty": "No approvals waiting. Proposed actions will appear here before anything runs.",
+  "p5ApprovalResult": "Result: {result}",
+  "@p5ApprovalResult": {
+    "placeholders": {
+      "result": {
+        "type": "String"
+      }
+    }
+  },
+  "p5ApprovalExecuted": "Executed",
+  "p5ApprovalRejected": "Rejected",
+  "p5ApprovalPending": "Pending",
+  "p5ChatCitations": "Cited entities",
+  "p5OpenEntity": "Open {title}",
+  "@p5OpenEntity": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "p5VoiceLinked": "Linked {type}: {title}",
+  "@p5VoiceLinked": {
+    "placeholders": {
+      "type": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "p5VoiceConfirmDone": "Created and linked: {title}",
+  "@p5VoiceConfirmDone": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "p5VoicePendingStt": "Transcription is pending - no speech-to-text provider is configured yet. Typed commands still work.",
+  "p6NavExport": "Export & sharing",
+  "p6ExportTitle": "Export your data",
+  "p6ExportSub": "Download everything as JSON or CSV. The file is fetched with your signed-in session, never a public link.",
+  "p6ExportJson": "Download JSON",
+  "p6ExportCsv": "Download CSV",
+  "p6ExportDone": "Export saved ({size} bytes).",
+  "@p6ExportDone": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "p6ExportClientAssembled": "Assembled in the app from your modules (server export unavailable).",
+  "p6ShareTitle": "Share this board (read-only)",
+  "p6ShareSub": "Anyone with the link can view this board. They cannot edit, and you can revoke the link any time.",
+  "p6ShareCreate": "Create share link",
+  "p6ShareCopy": "Copy link",
+  "p6ShareCopied": "Share link copied",
+  "p6ShareRevoke": "Revoke",
+  "p6ShareRevoked": "Share link revoked",
+  "p6ShareEmpty": "No active share link for this board.",
+  "p6ShareActive": "Active link",
+  "p6SharedBoardTitle": "Shared board",
+  "p6ReadOnly": "Read-only",
+  "p6SharedEmpty": "This shared board has no cards yet.",
+  "p6SharedEdges": "Connections",
+  "p6BackupTitle": "Backup & hardening",
+  "p6BackupSub": "Backup status, session and security posture reported by the server.",
+  "p6BackupLast": "Last backup: {when}",
+  "@p6BackupLast": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "p6BackupNever": "No backup recorded yet",
+  "p6BackupStatus": "Status: {status}",
+  "@p6BackupStatus": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "p6BackupPending": "Backup status is not reported by the server yet - treat backups as not configured.",
+  "p6SecuritySessions": "Active sessions: {count}",
+  "@p6SecuritySessions": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "p6SecurityRefreshCookie": "Refresh cookie: {value}",
+  "@p6SecurityRefreshCookie": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "p6SecurityTwoFactor": "Two-factor: {value}",
+  "@p6SecurityTwoFactor": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "p6SecurityUnknown": "not reported",
+  "p6ExportModules": "Includes tasks, projects, goals, habits, notes, people and finance (rials).",
+  "areasNameHint": "e.g. Work, Health, Family…",
+  "areasIconLabel": "Icon",
+  "areasOrderLabel": "Order",
+  "areasOrderHint": "Lower numbers come first",
+  "areasMoveUp": "Move up",
+  "areasMoveDown": "Move down",
+  "areasDescriptionLabel": "Description",
+  "areasAddProject": "Add project",
+  "areasAddGoal": "Add goal",
+  "areasAddTask": "Add task",
+  "areasAddHabit": "Add habit",
+  "areasAddNote": "Add note",
+  "areasAddPerson": "Add person",
+  "areasAddTransaction": "Add transaction",
+  "areasFinanceTitle": "Money in this area",
+  "areasIncome": "Income",
+  "areasExpense": "Expense",
+  "areasBalance": "Balance",
+  "areasBudget": "Budget",
+  "areasAccounts": "Accounts",
+  "areasTransactions": "Transactions",
+  "areasBudgets": "Budgets",
+  "areasEnvelopes": "Envelopes",
+  "areasEvents": "Events",
+  "areaFilterAll": "All areas",
+  "areaFilterLabel": "Filter by area",
+  "areaCreateFirst": "Create your first area",
+  "hubTabOverview": "Overview",
+  "hubTabTasks": "Tasks",
+  "hubTabMilestones": "Milestones & nodes",
+  "hubTabFinance": "Finance",
+  "hubTabGoals": "Goals",
+  "hubTabPeople": "People",
+  "hubTabNotesFiles": "Notes & files",
+  "hubTabTimeline": "Timeline",
+  "hubTabRelated": "Related",
+  "hubHealth": "Health",
+  "hubProgress": "Progress",
+  "hubBudgetVsActual": "Budget vs actual",
+  "hubSpent": "Spent",
+  "hubIncome": "Income",
+  "hubNet": "Net",
+  "hubRemaining": "Remaining",
+  "hubStartDate": "Start",
+  "hubTargetDate": "Target",
+  "hubAddTask": "Add task",
+  "hubAddIncome": "Add income",
+  "hubAddExpense": "Add expense",
+  "hubAddBudget": "Add budget",
+  "hubCreateGoal": "Create goal",
+  "hubLinkGoal": "Link goal",
+  "hubAddPerson": "Add person",
+  "hubLinkPerson": "Link person",
+  "hubCreateNote": "Create note",
+  "hubUploadFile": "Upload file",
+  "hubRecentTransactions": "Recent transactions",
+  "hubNoTransactions": "No transactions for this project yet.",
+  "hubTaskBoard": "Board",
+  "hubTaskList": "List",
+  "hubNoteCreated": "Note created in this project",
+  "hubNoteTitleHint": "Note title",
+  "hubLinkCreated": "Linked",
+  "hubQuickAdd": "Quick add",
+  "directAddTask": "Add task",
+  "directAddNote": "Add note",
+  "directAddTransaction": "Add transaction",
+  "directAddProject": "Add project",
+  "navMore": "More",
+  "navGroupToday": "Today & plan",
+  "navGroupWork": "Projects & goals",
+  "navGroupLife": "Life",
+  "navGroupMoney": "Money",
+  "navGroupTools": "Tools & insights",
+  "overviewOverdue": "Overdue",
+  "overviewOnboardingTitle": "Start with your first area",
+  "overviewOnboardingBody": "Nothing is prefilled. Create an area for a part of life you manage, then add a project and a task inside it — everything else connects from there.",
+  "overviewOnboardingArea": "Create your first area",
+  "overviewOnboardingProject": "Create a project",
+  "overviewOnboardingTask": "Add a task",
+  "overviewNextActions": "Next actions",
+  "searchShortcutHint": "Search (Ctrl/⌘ K)",
+  "quickCaptureShortcutHint": "Quick capture (Ctrl/⌘ J)",
+  "areasEnvelopeTarget": "Envelope target",
+  "areasEnvelopeBalance": "Envelope balance",
+  "hubTasksByStatus": "Tasks by status",
+  "errorCodeLabel": "Error code: {code}",
+  "@errorCodeLabel": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "pageNotFound": "Page not found",
+  "taskMarkDone": "Mark as done",
+  "taskMarkNotDone": "Mark as not done",
+  "tasksNew": "New task",
+  "tasksEdit": "Edit task",
+  "tasksCreate": "Create task",
+  "tasksDeleteTitle": "Delete task?",
+  "tasksDeleteBody": "“{title}” will be permanently deleted. This cannot be undone.",
+  "@tasksDeleteBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "tasksDeleted": "Task deleted",
+  "tasksTitleRequired": "Title is required",
+  "tasksEstimateLabel": "Estimate (minutes)",
+  "tasksEstimateHint": "e.g. 45",
+  "tasksEstimateInvalid": "Enter a whole number of minutes, or leave it empty.",
+  "tasksDueDate": "Due date",
+  "tasksNoDate": "No date",
+  "tasksClearDate": "Clear date",
+  "tasksLoadMore": "Load more",
+  "tasksTotal": "{count} total",
+  "@tasksTotal": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tasksDescriptionHint": "Optional notes",
+  "edit": "Edit",
+  "daftarShab": "Daftar-e Shab",
+  "todayIntentionHint": "What is today's intention?",
+  "todayPlanDay": "Plan the day",
+  "todayDoneOf": "{done} of {total} done",
+  "@todayDoneOf": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "todayNextUp": "Next up",
+  "todayThreadTitle": "Today's thread",
+  "palettePlaceholder": "Command, search, or ask…",
+  "paletteActions": "Actions",
+  "paletteGoTo": "Go to",
+  "paletteCreateTask": "Create task",
+  "paletteCreateNote": "Create note",
+  "paletteAskAi": "Ask AI",
+  "paletteFooter": "↑↓ select · Enter run · Esc close",
+  "shortcutsTitle": "Keyboard shortcuts",
+  "areasConstellation": "Life constellation",
+  "projectNextAction": "Next action",
+  "financeMonthNet": "This month, net",
+  "areaRoomPulse": "Area pulse",
+  "areaRoomShare": "{percent}% of your life system",
+  "@areaRoomShare": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "areaRoomCreated": "Created {date}",
+  "@areaRoomCreated": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "areaRoomNext": "Next action",
+  "areaRoomAttention": "Needs attention",
+  "areaRoomAllClear": "All clear — nothing needs attention here.",
+  "areaRoomKpis": "This room at a glance",
+  "areaKpiProjects": "Active projects",
+  "areaKpiOpenTasks": "Open tasks",
+  "areaKpiOverdue": "Overdue",
+  "areaKpiDueToday": "Due today",
+  "areaKpiGoals": "Goal progress",
+  "areaKpiHabits": "Habits today",
+  "areaKpiStreak": "Best streak",
+  "areaKpiMonthNet": "Net this Jalali month",
+  "areaKpiPeople": "People",
+  "areaKpiNotes": "Notes",
+  "areaKpiEvents": "Upcoming events",
+  "areaLensOverview": "Overview",
+  "areaLensWork": "Work",
+  "areaLensMoney": "Money",
+  "areaLensLife": "Life",
+  "areaLensTimeline": "Timeline",
+  "areaChartActivity": "Activity — last 12 weeks",
+  "areaChartFinance": "Money — last 6 Jalali months",
+  "areaChartTasks": "Tasks completed per week",
+  "areaChartDistribution": "What lives here",
+  "areaChartHeatmap": "Habit check-ins — 12 weeks",
+  "areaPulseThriving": "Thriving",
+  "areaPulseSteady": "Steady",
+  "areaPulseStrained": "Strained",
+  "areaPulseCritical": "Critical",
+  "areaPulseNone": "No signal yet — add something to start the pulse.",
+  "areaPulseTasks": "Tasks",
+  "areaPulseProjects": "Projects",
+  "areaPulseGoals": "Goals",
+  "areaPulseHabits": "Habits",
+  "areaPulseBudget": "Budget",
+  "areaAttOverdue": "Overdue task",
+  "areaAttDeadline": "Deadline soon",
+  "areaAttStalled": "Stalled project",
+  "areaAttBudget": "Budget pressure",
+  "areaAttStaleContact": "Not contacted in a while",
+  "areaAttKr": "Key result needs a check-in",
+  "areaAttDueToday": "Due today",
+  "areaDaysAgo": "{days} days",
+  "@areaDaysAgo": {
+    "placeholders": {
+      "days": {
+        "type": "String"
+      }
+    }
+  },
+  "areaDaysLeft": "in {days} days",
+  "@areaDaysLeft": {
+    "placeholders": {
+      "days": {
+        "type": "String"
+      }
+    }
+  },
+  "areaEmptyProjects": "No projects here yet — create the first one in this room.",
+  "areaEmptyGoals": "No goals here yet — set the first outcome for this room.",
+  "areaEmptyTasks": "No open tasks — capture the next step.",
+  "areaEmptyHabits": "No habits here yet — start one small daily check-in.",
+  "areaEmptyPeople": "No people here yet — add who belongs to this room.",
+  "areaEmptyNotes": "No notes here yet — write the first thought down.",
+  "areaEmptyEvents": "Nothing scheduled in the next two weeks.",
+  "areaEmptyFinance": "No money movement yet — record the first expense or income.",
+  "areaEmptyTimeline": "No activity yet — everything you do here will appear.",
+  "areaMoneyRiver": "Money river",
+  "areaBudgetPressure": "Budget used this month",
+  "areaEnvelopeProgress": "Envelopes",
+  "areaHabitDoneToday": "Done today",
+  "areaLastContact": "Last contact {date}",
+  "@areaLastContact": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "areaNeverContacted": "Never contacted",
+  "areaOpenPromises": "{count} open promises",
+  "@areaOpenPromises": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "areaStalledBadge": "Stalled {days}d",
+  "@areaStalledBadge": {
+    "placeholders": {
+      "days": {
+        "type": "String"
+      }
+    }
+  },
+  "areaHealthOnTrack": "On track",
+  "areaHealthAtRisk": "At risk",
+  "areaHealthDone": "Done",
+  "areaTasksBoard": "Open tasks",
+  "areaCompleteTask": "Complete",
+  "areaArchive": "Archive area",
+  "areaUnarchive": "Unarchive area",
+  "areaIncomeMonth": "Income this month",
+  "areaExpenseMonth": "Expense this month",
+  "settingsTokensTitle": "Access tokens (MCP / API)",
+  "settingsTokensHint": "Tokens let Muse and other MCP clients read or update your Personal OS. The secret is shown only once.",
+  "settingsTokensEmpty": "No access tokens yet.",
+  "settingsTokenCreate": "Create token",
+  "settingsTokenName": "Token name",
+  "settingsTokenNameHint": "e.g. Muse MCP",
+  "settingsTokenWrite": "Allow writing (create/update)",
+  "settingsTokenExpiry": "Expiry",
+  "settingsTokenExpiry30": "30 days",
+  "settingsTokenExpiry90": "90 days",
+  "settingsTokenExpiry365": "1 year",
+  "settingsTokenExpiryNever": "Never",
+  "settingsTokenCreatedTitle": "Copy your token now",
+  "settingsTokenCreatedBody": "This secret is shown only once and cannot be recovered. Paste it into the secure connection page, never into chat.",
+  "settingsTokenCopy": "Copy",
+  "settingsTokenCopied": "Token copied.",
+  "settingsTokenRevoke": "Revoke",
+  "settingsTokenRevokeTitle": "Revoke this token?",
+  "settingsTokenRevokeBody": "Clients using it will immediately lose access.",
+  "settingsTokenRevoked": "Token revoked.",
+  "settingsTokenReadOnly": "Read only",
+  "settingsTokenReadWrite": "Read + write",
+  "settingsTokenLastUsed": "Last used",
+  "settingsTokenNeverUsed": "Never used",
+  "settingsTokenExpires": "Expires",
+  "settingsTokenInactive": "Inactive"
 }

@@ -1,4 +1,5 @@
 import '../../../core/utils/parsing.dart';
+import '../../relations/domain/relations.dart';
 
 enum GoalType {
   longTerm('long_term'),
@@ -40,7 +41,8 @@ enum KeyResultType {
   const KeyResultType(this.wire);
   final String wire;
 
-  static KeyResultType fromWire(String? value) => KeyResultType.values.firstWhere(
+  static KeyResultType fromWire(String? value) =>
+      KeyResultType.values.firstWhere(
         (e) => e.wire == value,
         orElse: () => KeyResultType.number,
       );
@@ -55,7 +57,8 @@ enum MilestoneStatus {
   const MilestoneStatus(this.wire);
   final String wire;
 
-  static MilestoneStatus fromWire(String? value) => MilestoneStatus.values.firstWhere(
+  static MilestoneStatus fromWire(String? value) =>
+      MilestoneStatus.values.firstWhere(
         (e) => e.wire == value,
         orElse: () => MilestoneStatus.pending,
       );
@@ -74,9 +77,16 @@ class Goal {
     this.completedAt,
     this.parentGoalId,
     this.projectId,
+    this.areaId,
+    this.areaName,
+    this.areaColor,
+    this.tagIds = const [],
+    this.rollup,
     this.createdAt,
     this.updatedAt,
     this.progress,
+    this.outcome = '',
+    this.health,
   });
 
   final String id;
@@ -90,6 +100,11 @@ class Goal {
   final DateTime? completedAt;
   final String? parentGoalId;
   final String? projectId;
+  final String? areaId;
+  final String? areaName;
+  final String? areaColor;
+  final List<String> tagIds;
+  final Rollup? rollup;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -97,13 +112,20 @@ class Goal {
   /// (`summary/` embeds it on the goal; the list serializer does not).
   final GoalProgress? progress;
 
-  bool get isClosed => status == GoalStatus.completed || status == GoalStatus.cancelled;
+  /// Phase 2: outcome sentence (40) + explicit health (16).
+  final String outcome;
+  final String? health;
+
+  bool get isClosed =>
+      status == GoalStatus.completed || status == GoalStatus.cancelled;
 
   factory Goal.fromJson(Map<String, dynamic> json) {
     final rawProgress = json['progress'];
+    final (areaId, areaName, areaColor) = areaFieldsFromJson(json);
     return Goal(
       id: (json['id'] ?? '').toString(),
-      ownerId: stringOrNull(json['owner_id']) ?? stringOrNull(json['owner']) ?? '',
+      ownerId:
+          stringOrNull(json['owner_id']) ?? stringOrNull(json['owner']) ?? '',
       title: (json['title'] ?? '').toString(),
       description: (json['description'] ?? '').toString(),
       goalType: GoalType.fromWire(stringOrNull(json['goal_type'])),
@@ -111,13 +133,22 @@ class Goal {
       startDate: parseApiDateTime(json['start_date']),
       targetDate: parseApiDateTime(json['target_date']),
       completedAt: parseApiDateTime(json['completed_at']),
-      parentGoalId: stringOrNull(json['parent_goal_id']) ?? stringOrNull(json['parent_goal']),
-      projectId: stringOrNull(json['project_id']) ?? stringOrNull(json['project']),
+      parentGoalId: stringOrNull(json['parent_goal_id']) ??
+          stringOrNull(json['parent_goal']),
+      projectId:
+          stringOrNull(json['project_id']) ?? stringOrNull(json['project']),
+      areaId: areaId,
+      areaName: areaName,
+      areaColor: areaColor,
+      tagIds: stringIdList(json['tag_ids'] ?? json['tags']),
+      rollup: Rollup.fromJsonOrNull(json['rollup']),
       createdAt: parseApiDateTime(json['created_at']),
       updatedAt: parseApiDateTime(json['updated_at']),
       progress: rawProgress is Map
           ? GoalProgress.fromJson(Map<String, dynamic>.from(rawProgress))
           : null,
+      outcome: (json['outcome'] ?? '').toString(),
+      health: stringOrNull(json['health']),
     );
   }
 }
@@ -137,6 +168,9 @@ class KeyResult {
     this.weight = 1,
     this.createdAt,
     this.updatedAt,
+    this.sourceType,
+    this.sourceId,
+    this.sourceLabel,
   });
 
   final String id;
@@ -153,13 +187,21 @@ class KeyResult {
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
+  /// Phase 2 auto-source (12): habit_adherence / envelope_balance /
+  /// tasks_completed / project_completion / note_pages + entity id.
+  final String? sourceType;
+  final String? sourceId;
+  final String? sourceLabel;
+
   factory KeyResult.fromJson(Map<String, dynamic> json) => KeyResult(
         id: (json['id'] ?? '').toString(),
         ownerId: stringOrNull(json['owner_id']) ?? '',
-        goalId: stringOrNull(json['goal_id']) ?? stringOrNull(json['goal']) ?? '',
+        goalId:
+            stringOrNull(json['goal_id']) ?? stringOrNull(json['goal']) ?? '',
         title: (json['title'] ?? '').toString(),
         description: (json['description'] ?? '').toString(),
-        keyResultType: KeyResultType.fromWire(stringOrNull(json['key_result_type'])),
+        keyResultType:
+            KeyResultType.fromWire(stringOrNull(json['key_result_type'])),
         initialValue: doubleOrNull(json['initial_value']) ?? 0,
         currentValue: doubleOrNull(json['current_value']) ?? 0,
         targetValue: doubleOrNull(json['target_value']) ?? 0,
@@ -167,6 +209,9 @@ class KeyResult {
         weight: intOrNull(json['weight']) ?? 1,
         createdAt: parseApiDateTime(json['created_at']),
         updatedAt: parseApiDateTime(json['updated_at']),
+        sourceType: stringOrNull(json['source_type']),
+        sourceId: stringOrNull(json['source_id']),
+        sourceLabel: stringOrNull(json['source_label']),
       );
 }
 
@@ -198,7 +243,8 @@ class GoalMilestone {
   factory GoalMilestone.fromJson(Map<String, dynamic> json) => GoalMilestone(
         id: (json['id'] ?? '').toString(),
         ownerId: stringOrNull(json['owner_id']) ?? '',
-        goalId: stringOrNull(json['goal_id']) ?? stringOrNull(json['goal']) ?? '',
+        goalId:
+            stringOrNull(json['goal_id']) ?? stringOrNull(json['goal']) ?? '',
         title: (json['title'] ?? '').toString(),
         description: (json['description'] ?? '').toString(),
         status: MilestoneStatus.fromWire(stringOrNull(json['status'])),
@@ -277,6 +323,9 @@ class GoalDraft {
     this.targetDate,
     this.parentGoalId,
     this.projectId,
+    this.areaId,
+    this.tagIds = const [],
+    this.outcome = '',
   });
 
   final String title;
@@ -286,6 +335,9 @@ class GoalDraft {
   final DateTime? targetDate;
   final String? parentGoalId;
   final String? projectId;
+  final String? areaId;
+  final List<String> tagIds;
+  final String outcome;
 
   Map<String, dynamic> toJson() => {
         'title': title.trim(),
@@ -295,6 +347,9 @@ class GoalDraft {
         'target_date': targetDate == null ? null : formatApiDate(targetDate!),
         'parent_goal_id': parentGoalId,
         'project_id': projectId,
+        'area_id': areaId,
+        'tag_ids': tagIds,
+        if (outcome.trim().isNotEmpty) 'outcome': outcome.trim(),
       };
 }
 
@@ -309,6 +364,8 @@ class KeyResultDraft {
     this.targetValue = 0,
     this.unit = '',
     this.weight = 1,
+    this.sourceType,
+    this.sourceId,
   });
 
   final String goalId;
@@ -319,6 +376,8 @@ class KeyResultDraft {
   final double targetValue;
   final String unit;
   final int weight;
+  final String? sourceType;
+  final String? sourceId;
 
   Map<String, dynamic> toJson() => {
         'goal_id': goalId,
@@ -329,6 +388,8 @@ class KeyResultDraft {
         'target_value': targetValue,
         'unit': unit.trim(),
         'weight': weight,
+        if (sourceType != null) 'source_type': sourceType,
+        if (sourceId != null) 'source_id': sourceId,
       };
 
   /// `UpdateKeyResultSerializer` does not accept type or initial value.
@@ -338,6 +399,8 @@ class KeyResultDraft {
         'target_value': targetValue,
         'unit': unit.trim(),
         'weight': weight,
+        if (sourceType != null) 'source_type': sourceType,
+        if (sourceId != null) 'source_id': sourceId,
       };
 }
 

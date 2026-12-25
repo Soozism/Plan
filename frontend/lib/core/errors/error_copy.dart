@@ -8,7 +8,8 @@ String localizedErrorMessage(AppLocalizations l10n, AppError error) {
   return switch (error) {
     NetworkError() => l10n.errorNetworkUnavailable,
     TimeoutError() => l10n.errorTimeout,
-    UnauthorizedError(:final expired) => expired ? l10n.errorSessionExpired : l10n.errorUnauthorized,
+    UnauthorizedError(:final expired) =>
+      expired ? l10n.errorSessionExpired : l10n.errorUnauthorized,
     ForbiddenError() => l10n.errorForbidden,
     NotFoundError() => l10n.errorNotFound,
     ValidationError() => l10n.errorValidationFailed,

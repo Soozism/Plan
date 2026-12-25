@@ -27,6 +27,7 @@ class ListContactsQuery(Query):
     is_favorite: Optional[bool] = None
     is_archived: Optional[bool] = None
     has_birthday_this_month: bool = False
+    area_id: Optional[uuid.UUID] = None
     ordering: List[str] = field(default_factory=lambda: ["last_name", "first_name"])
 
 
@@ -52,6 +53,8 @@ class GetContactEventsQuery(Query):
     end_date: Optional[datetime] = None
     event_type: Optional[ContactEventType] = None
     include_past: bool = True
+    params: PaginationParams = field(default_factory=PaginationParams)
+    ordering: List[str] = field(default_factory=lambda: ["start"])
 
 
 @dataclass
@@ -59,14 +62,15 @@ class GetAvailabilityRulesQuery(Query):
     owner_id: uuid.UUID
     contact_id: Optional[uuid.UUID] = None
     weekday: Optional[int] = None
+    params: PaginationParams = field(default_factory=PaginationParams)
 
 
 @dataclass
 class FindMutualAvailabilityQuery(Query):
     owner_id: uuid.UUID
     contact_ids: List[uuid.UUID]
-    start_date: datetime
-    end_date: datetime
+    start_date: date
+    end_date: date
     duration_minutes: int = 60
     timezone: str = "UTC"
 

@@ -4,4 +4,4 @@ from django.apps import AppConfig
 class AiConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "modules.ai"
-    verbose_name = "Ai"
+    verbose_name = "AI"

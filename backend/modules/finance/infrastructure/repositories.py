@@ -20,7 +20,11 @@ from modules.finance.infrastructure.models import (
     RecurringTransaction,
     Reconciliation,
 )
-from modules.finance.domain.enums import TransactionCategory
+from modules.finance.domain.enums import (
+    TransactionCategory,
+    JournalEntryStatus,
+    RecurringTransactionStatus,
+)
 
 
 class FinancialAccountRepository(BaseRepository):
@@ -33,7 +37,7 @@ class FinancialAccountRepository(BaseRepository):
         return qs.select_related("owner")
 
     def get_by_id(self, account_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[FinancialAccount]:
-        qs = self.model.objects.filter(id=account_id)
+        qs = self.model.objects.filter(is_deleted=False, id=account_id)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
         return qs.first()
@@ -62,7 +66,7 @@ class PayeeRepository(BaseRepository):
         return qs
 
     def get_by_id(self, payee_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[Payee]:
-        qs = self.model.objects.filter(id=payee_id)
+        qs = self.model.objects.filter(is_deleted=False, id=payee_id)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
         return qs.first()
@@ -86,7 +90,7 @@ class CategoryRepository(BaseRepository):
         return qs.select_related("parent")
 
     def get_by_id(self, category_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[Category]:
-        qs = self.model.objects.filter(id=category_id)
+        qs = self.model.objects.filter(is_deleted=False, id=category_id)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
         return qs.first()
@@ -122,7 +126,7 @@ class JournalEntryRepository(BaseRepository):
     ) -> List[JournalEntry]:
         return list(
             self.for_owner(owner_id).filter(
-                status=JournalEntryStatus.POSTED,
+                status=JournalEntryStatus.POSTED.value,
                 date__gte=start_date,
                 date__lte=end_date,
             )
@@ -130,12 +134,12 @@ class JournalEntryRepository(BaseRepository):
 
     def get_draft_entries(self, owner_id: uuid.UUID) -> List[JournalEntry]:
         return list(
-            self.for_owner(owner_id).filter(status=JournalEntryStatus.DRAFT)
+            self.for_owner(owner_id).filter(status=JournalEntryStatus.DRAFT.value)
         )
 
     def get_unposted_entries(self, owner_id: uuid.UUID) -> List[JournalEntry]:
         return list(
-            self.for_owner(owner_id).filter(status__in=[JournalEntryStatus.DRAFT])
+            self.for_owner(owner_id).filter(status__in=[JournalEntryStatus.DRAFT.value])
         )
 
 
@@ -149,12 +153,12 @@ class JournalEntryLineRepository(BaseRepository):
         return qs.select_related("account", "journal_entry")
 
     def get_for_entry(self, entry_id: uuid.UUID) -> List[JournalEntryLine]:
-        return list(self.model.objects.filter(journal_entry_id=entry_id).select_related("account"))
+        return list(self.model.objects.filter(journal_entry_id=entry_id, is_deleted=False).select_related("account"))
 
     def get_account_balance(
         self, owner_id: uuid.UUID, account_id: uuid.UUID, as_of: date = None
     ) -> Decimal:
-        qs = self.for_owner(owner_id).filter(account_id=account_id, journal_entry__status=JournalEntryStatus.POSTED)
+        qs = self.for_owner(owner_id).filter(account_id=account_id, journal_entry__status=JournalEntryStatus.POSTED.value)
         if as_of:
             qs = qs.filter(journal_entry__date__lte=as_of)
         debits = qs.aggregate(total=Sum("debit"))["total"] or Decimal("0")
@@ -172,7 +176,7 @@ class TransactionRepository(BaseRepository):
         return qs.select_related("account", "category", "payee", "journal_entry")
 
     def get_by_id(self, txn_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[Transaction]:
-        qs = self.model.objects.filter(id=txn_id)
+        qs = self.model.objects.filter(is_deleted=False, id=txn_id)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
         return qs.first()
@@ -195,7 +199,7 @@ class TransactionRepository(BaseRepository):
         if category_id:
             qs = qs.filter(category_id=category_id)
         if transaction_type:
-            qs = qs.filter(transaction_type=transaction_type)
+            qs = qs.filter(transaction_type=getattr(transaction_type, "value", transaction_type))
         return list(qs.order_by("-date", "-created_at"))
 
     def get_unreconciled(self, owner_id: uuid.UUID, account_id: uuid.UUID = None) -> List[Transaction]:
@@ -205,9 +209,14 @@ class TransactionRepository(BaseRepository):
         return list(qs.order_by("date"))
 
     def get_totals_for_period(
-        self, owner_id: uuid.UUID, start_date: date, end_date: date
+        self, owner_id: uuid.UUID, start_date: date, end_date: date,
+        account_id: uuid.UUID = None, category_id: uuid.UUID = None,
     ) -> dict:
         qs = self.for_owner(owner_id).filter(date__gte=start_date, date__lte=end_date)
+        if account_id:
+            qs = qs.filter(account_id=account_id)
+        if category_id:
+            qs = qs.filter(category_id=category_id)
         income = qs.filter(transaction_type=TransactionCategory.INCOME.value).aggregate(total=Sum("amount"))["total"] or Decimal("0")
         expenses = qs.filter(transaction_type=TransactionCategory.EXPENSE.value).aggregate(total=Sum("amount"))["total"] or Decimal("0")
         transfers = qs.filter(transaction_type=TransactionCategory.TRANSFER.value).aggregate(total=Sum("amount"))["total"] or Decimal("0")
@@ -228,12 +237,18 @@ class ExchangeRateRepository(BaseRepository):
         qs = super().for_owner(owner, include_deleted)
         return qs
 
+    def get_by_id(self, rate_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[ExchangeRate]:
+        qs = self.model.objects.filter(is_deleted=False, id=rate_id)
+        if owner_id:
+            qs = qs.filter(owner_id=owner_id)
+        return qs.first()
+
     def get_latest_rate(
         self, owner_id: uuid.UUID, from_currency: str, to_currency: str
     ) -> Optional[ExchangeRate]:
         return (
             self.for_owner(owner_id)
-            .filter(from_currency_code=from_currency, to_currency_code=to_currency, is_active=True)
+            .filter(from_currency_code=from_currency.upper(), to_currency_code=to_currency.upper(), is_active=True)
             .order_by("-date")
             .first()
         )
@@ -243,7 +258,7 @@ class ExchangeRateRepository(BaseRepository):
     ) -> Optional[ExchangeRate]:
         return (
             self.for_owner(owner_id)
-            .filter(from_currency_code=from_currency, to_currency_code=to_currency, date=rate_date, is_active=True)
+            .filter(from_currency_code=from_currency.upper(), to_currency_code=to_currency.upper(), date=rate_date, is_active=True)
             .first()
         )
 
@@ -274,7 +289,7 @@ class BudgetRepository(BaseRepository):
         return qs.select_related("category")
 
     def get_by_id(self, budget_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[Budget]:
-        qs = self.model.objects.filter(id=budget_id)
+        qs = self.model.objects.filter(is_deleted=False, id=budget_id)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
         return qs.first()
@@ -302,7 +317,7 @@ class RecurringTransactionRepository(BaseRepository):
         return qs.select_related("account", "category", "payee")
 
     def get_by_id(self, recurring_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[RecurringTransaction]:
-        qs = self.model.objects.filter(id=recurring_id)
+        qs = self.model.objects.filter(is_deleted=False, id=recurring_id)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
         return qs.first()
@@ -312,7 +327,7 @@ class RecurringTransactionRepository(BaseRepository):
             as_of = date.today()
         return list(
             self.for_owner(owner_id).filter(
-                status=RecurringTransactionStatus.ACTIVE,
+                status=RecurringTransactionStatus.ACTIVE.value,
                 next_date__lte=as_of,
             )
         )
@@ -328,7 +343,7 @@ class ReconciliationRepository(BaseRepository):
         return qs.select_related("account")
 
     def get_by_id(self, reconciliation_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[Reconciliation]:
-        qs = self.model.objects.filter(id=reconciliation_id)
+        qs = self.model.objects.filter(is_deleted=False, id=reconciliation_id)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
         return qs.first()

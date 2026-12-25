@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
@@ -8,9 +7,16 @@ import '../../../core/design_system/components/fields.dart';
 import '../../../core/design_system/tokens.dart';
 import '../../../core/design_system/typography.dart';
 import '../../../core/errors/error_copy.dart';
+import '../../boards/domain/boards.dart';
+import '../../boards/presentation/board_widgets.dart';
 import '../domain/goal.dart';
 import 'goals_controller.dart';
 import 'goals_labels.dart';
+import '../../../core/utils/jalali.dart';
+import '../../../core/design_system/components/app_date_picker.dart';
+import '../../../core/utils/money.dart';
+import '../../relations/domain/relations.dart';
+import '../../relations/presentation/entity_picker.dart';
 
 /// Desktop: centered dialog; compact: bottom sheet.
 Future<void> showGoalsSheet(BuildContext context, Widget child) {
@@ -27,7 +33,8 @@ Future<void> showGoalsSheet(BuildContext context, Widget child) {
             color: ctx.colors.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
           ),
-          child: SafeArea(top: false, child: SingleChildScrollView(child: child)),
+          child:
+              SafeArea(top: false, child: SingleChildScrollView(child: child)),
         ),
       ),
     );
@@ -63,7 +70,10 @@ Future<bool> confirmGoalsAction(
       title: Text(title, style: ctx.type.sectionTitle),
       content: Text(body, style: ctx.type.bodySecondary),
       actions: [
-        AppButton(label: l10n.cancel, variant: AppButtonVariant.ghost, onPressed: () => Navigator.of(ctx).pop(false)),
+        AppButton(
+            label: l10n.cancel,
+            variant: AppButtonVariant.ghost,
+            onPressed: () => Navigator.of(ctx).pop(false)),
         AppButton(
           label: confirmLabel,
           variant: danger ? AppButtonVariant.danger : AppButtonVariant.primary,
@@ -76,12 +86,13 @@ Future<bool> confirmGoalsAction(
 }
 
 void showGoalsSnack(BuildContext context, String message) {
-  ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+  ScaffoldMessenger.maybeOf(context)
+      ?.showSnackBar(SnackBar(content: Text(message)));
 }
 
 Future<DateTime?> pickGoalsDate(BuildContext context, DateTime? initial) {
   final now = DateTime.now();
-  return showDatePicker(
+  return showAppDatePicker(
     context: context,
     initialDate: initial ?? now,
     firstDate: DateTime(now.year - 5),
@@ -92,7 +103,8 @@ Future<DateTime?> pickGoalsDate(BuildContext context, DateTime? initial) {
 /// Menu entries shared by the list row and the detail header.
 List<PopupMenuEntry<String>> goalActionMenu(BuildContext context, Goal goal) {
   final l10n = AppLocalizations.of(context);
-  PopupMenuItem<String> item(String value, String label, IconData icon) => PopupMenuItem(
+  PopupMenuItem<String> item(String value, String label, IconData icon) =>
+      PopupMenuItem(
         value: value,
         height: 36,
         child: Row(
@@ -104,20 +116,23 @@ List<PopupMenuEntry<String>> goalActionMenu(BuildContext context, Goal goal) {
         ),
       );
   return [
-    if (goal.status == GoalStatus.notStarted || goal.status == GoalStatus.onHold)
+    if (goal.status == GoalStatus.notStarted ||
+        goal.status == GoalStatus.onHold)
       item('start', l10n.goalsStartAction, Icons.play_arrow_rounded),
     if (goal.status == GoalStatus.inProgress) ...[
       item('complete', l10n.goalsCompleteAction, Icons.check_rounded),
       item('pause', l10n.goalsPauseAction, Icons.pause_rounded),
     ],
     item('edit', l10n.goalsEdit, Icons.edit_outlined),
-    if (!goal.isClosed) item('cancel', l10n.goalsCancelAction, Icons.cancel_outlined),
+    if (!goal.isClosed)
+      item('cancel', l10n.goalsCancelAction, Icons.cancel_outlined),
     item('delete', l10n.delete, Icons.delete_outline_rounded),
   ];
 }
 
 /// Runs a goal menu action. Returns true when the goal was deleted.
-Future<bool> handleGoalAction(BuildContext context, WidgetRef ref, Goal goal, String action) async {
+Future<bool> handleGoalAction(
+    BuildContext context, WidgetRef ref, Goal goal, String action) async {
   final l10n = AppLocalizations.of(context);
   switch (action) {
     case 'edit':
@@ -133,28 +148,37 @@ Future<bool> handleGoalAction(BuildContext context, WidgetRef ref, Goal goal, St
       if (!ok || !context.mounted) return false;
       final error = await deleteGoal(ref, goal.id);
       if (!context.mounted) return true;
-      showGoalsSnack(context, error == null ? l10n.goalsDeleted : localizedErrorMessage(l10n, error));
+      showGoalsSnack(
+          context,
+          error == null
+              ? l10n.goalsDeleted
+              : localizedErrorMessage(l10n, error));
       return error == null;
     case 'complete' || 'cancel':
       final complete = action == 'complete';
       final ok = await confirmGoalsAction(
         context,
         title: complete ? l10n.goalsCompleteTitle : l10n.goalsCancelTitle,
-        body: complete ? l10n.goalsCompleteBody(goal.title) : l10n.goalsCancelBody(goal.title),
-        confirmLabel: complete ? l10n.goalsCompleteAction : l10n.goalsCancelAction,
+        body: complete
+            ? l10n.goalsCompleteBody(goal.title)
+            : l10n.goalsCancelBody(goal.title),
+        confirmLabel:
+            complete ? l10n.goalsCompleteAction : l10n.goalsCancelAction,
         danger: !complete,
       );
       if (!ok || !context.mounted) return false;
       final error = await runGoalAction(ref, goal.id, action);
       if (!context.mounted) return false;
       final success = complete ? l10n.goalsCompleted : l10n.goalsCancelled;
-      showGoalsSnack(context, error == null ? success : localizedErrorMessage(l10n, error));
+      showGoalsSnack(context,
+          error == null ? success : localizedErrorMessage(l10n, error));
       return false;
     case 'start' || 'pause':
       final error = await runGoalAction(ref, goal.id, action);
       if (!context.mounted) return false;
       final success = action == 'start' ? l10n.goalsStarted : l10n.goalsPaused;
-      showGoalsSnack(context, error == null ? success : localizedErrorMessage(l10n, error));
+      showGoalsSnack(context,
+          error == null ? success : localizedErrorMessage(l10n, error));
       return false;
     default:
       return false;
@@ -173,14 +197,16 @@ class GoalProgressBar extends StatelessWidget {
     final factor = (progress.percentage / 100).clamp(0.0, 1.0).toDouble();
     return Container(
       height: 6,
-      decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: Radii.allFull),
+      decoration:
+          BoxDecoration(color: c.surfaceSunken, borderRadius: Radii.allFull),
       clipBehavior: Clip.antiAlias,
       child: factor <= 0
           ? null
           : FractionallySizedBox(
               widthFactor: factor,
               alignment: AlignmentDirectional.centerStart,
-              child: Container(color: progress.isComplete ? c.success : c.accent),
+              child:
+                  Container(color: progress.isComplete ? c.success : c.accent),
             ),
     );
   }
@@ -276,14 +302,17 @@ class _DateField extends StatelessWidget {
                 onPressed: onPick,
                 icon: const Icon(Icons.calendar_today_rounded, size: 14),
                 label: Text(
-                  value == null ? l10n.goalsNoDate : DateFormat.yMMMd(locale).format(value!),
+                  value == null
+                      ? l10n.goalsNoDate
+                      : formatAppDate(value!, locale),
                   overflow: TextOverflow.ellipsis,
                 ),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(0, Space.controlHeight),
                   foregroundColor: c.textPrimary,
                   side: BorderSide(color: c.borderStrong),
-                  shape: const RoundedRectangleBorder(borderRadius: Radii.allSm),
+                  shape:
+                      const RoundedRectangleBorder(borderRadius: Radii.allSm),
                   textStyle: t.body,
                 ),
               ),
@@ -305,9 +334,18 @@ class _DateField extends StatelessWidget {
 
 /// Create / edit form for a goal (`CreateGoalSerializer` / `UpdateGoalSerializer`).
 class GoalForm extends ConsumerStatefulWidget {
-  const GoalForm({super.key, this.existing});
+  const GoalForm({
+    super.key,
+    this.existing,
+    this.initialAreaId,
+    this.initialProjectId,
+    this.initialProjectTitle,
+  });
 
   final Goal? existing;
+  final String? initialAreaId;
+  final String? initialProjectId;
+  final String? initialProjectTitle;
 
   @override
   ConsumerState<GoalForm> createState() => _GoalFormState();
@@ -317,9 +355,16 @@ class _GoalFormState extends ConsumerState<GoalForm> {
   late final TextEditingController _title;
   late final TextEditingController _description;
   late final TextEditingController _parent;
+  late final TextEditingController _outcome;
+  String? _outcomeError;
   late GoalType _type;
   DateTime? _start;
   DateTime? _target;
+  EntityRef? _project;
+  String? _areaId;
+  String? _areaName;
+  String? _areaColor;
+  List<String> _tagIds = const [];
   String? _titleError;
   bool _saving = false;
 
@@ -330,9 +375,22 @@ class _GoalFormState extends ConsumerState<GoalForm> {
     _title = TextEditingController(text: existing?.title ?? '');
     _description = TextEditingController(text: existing?.description ?? '');
     _parent = TextEditingController(text: existing?.parentGoalId ?? '');
+    _outcome = TextEditingController(text: existing?.outcome ?? '');
     _type = existing?.goalType ?? GoalType.longTerm;
     _start = existing?.startDate;
     _target = existing?.targetDate;
+    final projectId = existing?.projectId ?? widget.initialProjectId;
+    _project = projectId == null
+        ? null
+        : EntityRef(
+            type: EntityTypes.project,
+            id: projectId,
+            title: widget.initialProjectTitle ?? '',
+          );
+    _areaId = existing?.areaId ?? widget.initialAreaId;
+    _areaName = existing?.areaName;
+    _areaColor = existing?.areaColor;
+    _tagIds = List.of(existing?.tagIds ?? const []);
   }
 
   @override
@@ -340,6 +398,7 @@ class _GoalFormState extends ConsumerState<GoalForm> {
     _title.dispose();
     _description.dispose();
     _parent.dispose();
+    _outcome.dispose();
     super.dispose();
   }
 
@@ -348,6 +407,14 @@ class _GoalFormState extends ConsumerState<GoalForm> {
     final title = _title.text.trim();
     if (title.isEmpty) {
       setState(() => _titleError = l10n.goalsTitleRequired);
+      return;
+    }
+    final strict = strictGoalErrors(
+      outcome: _outcome.text,
+      targetDate: _target,
+    );
+    if (strict.isNotEmpty) {
+      setState(() => _outcomeError = l10n.p2GoalStrictHint);
       return;
     }
     setState(() {
@@ -363,14 +430,19 @@ class _GoalFormState extends ConsumerState<GoalForm> {
       startDate: _start,
       targetDate: _target,
       parentGoalId: parent.isEmpty ? null : parent,
-      projectId: widget.existing?.projectId,
+      projectId: _project?.id,
+      areaId: _areaId,
+      tagIds: _tagIds,
+      outcome: _outcome.text,
     );
     final error = await saveGoal(ref, existing: widget.existing, draft: draft);
     if (!mounted) return;
     if (error == null) {
       Navigator.of(context).maybePop();
       messenger?.showSnackBar(
-        SnackBar(content: Text(widget.existing == null ? l10n.goalsCreated : l10n.goalsSaved)),
+        SnackBar(
+            content: Text(
+                widget.existing == null ? l10n.goalsCreated : l10n.goalsSaved)),
       );
       return;
     }
@@ -387,7 +459,8 @@ class _GoalFormState extends ConsumerState<GoalForm> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _SheetHeader(title: widget.existing == null ? l10n.goalsNew : l10n.goalsEdit),
+          _SheetHeader(
+              title: widget.existing == null ? l10n.goalsNew : l10n.goalsEdit),
           const SizedBox(height: Space.md),
           AppTextField(
             label: l10n.goalsTitleLabel,
@@ -409,7 +482,18 @@ class _GoalFormState extends ConsumerState<GoalForm> {
             },
           ),
           const SizedBox(height: Space.formRowGap),
-          AppTextField(label: l10n.goalsDescriptionLabel, controller: _description, maxLines: 3),
+          AppTextField(
+              label: l10n.goalsDescriptionLabel,
+              controller: _description,
+              maxLines: 3),
+          const SizedBox(height: Space.formRowGap),
+          AppTextField(
+            label: l10n.p2Outcome,
+            controller: _outcome,
+            hint: l10n.p2OutcomeHint,
+            helper: l10n.p2GoalStrictHint,
+            errorText: _outcomeError,
+          ),
           const SizedBox(height: Space.formRowGap),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -420,7 +504,9 @@ class _GoalFormState extends ConsumerState<GoalForm> {
                   value: _start,
                   onPick: () async {
                     final picked = await pickGoalsDate(context, _start);
-                    if (picked != null && mounted) setState(() => _start = picked);
+                    if (picked != null && mounted) {
+                      setState(() => _start = picked);
+                    }
                   },
                   onClear: () => setState(() => _start = null),
                 ),
@@ -432,7 +518,9 @@ class _GoalFormState extends ConsumerState<GoalForm> {
                   value: _target,
                   onPick: () async {
                     final picked = await pickGoalsDate(context, _target);
-                    if (picked != null && mounted) setState(() => _target = picked);
+                    if (picked != null && mounted) {
+                      setState(() => _target = picked);
+                    }
                   },
                   onClear: () => setState(() => _target = null),
                 ),
@@ -445,6 +533,29 @@ class _GoalFormState extends ConsumerState<GoalForm> {
             controller: _parent,
             hint: l10n.goalsParentHint,
           ),
+          const SizedBox(height: Space.formRowGap),
+          EntityRefField(
+            label: l10n.formProjectLabel,
+            types: const [EntityTypes.project],
+            value: _project,
+            onChanged: (value) => setState(() => _project = value),
+          ),
+          const SizedBox(height: Space.formRowGap),
+          AreaSelectorField(
+            areaId: _areaId,
+            areaName: _areaName,
+            areaColor: _areaColor,
+            onChanged: (area) => setState(() {
+              _areaId = area?.id;
+              _areaName = area?.name;
+              _areaColor = area?.color;
+            }),
+          ),
+          const SizedBox(height: Space.formRowGap),
+          TagSelectorField(
+            tagIds: _tagIds,
+            onChanged: (ids) => setState(() => _tagIds = ids),
+          ),
           const SizedBox(height: Space.lg),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
@@ -452,7 +563,8 @@ class _GoalFormState extends ConsumerState<GoalForm> {
               AppButton(
                 label: l10n.cancel,
                 variant: AppButtonVariant.ghost,
-                onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
+                onPressed:
+                    _saving ? null : () => Navigator.of(context).maybePop(),
               ),
               const SizedBox(width: Space.sm),
               AppButton(label: l10n.save, loading: _saving, onPressed: _save),
@@ -467,6 +579,14 @@ class _GoalFormState extends ConsumerState<GoalForm> {
 /// Create / edit form for a key result (`CreateKeyResultSerializer` /
 /// `UpdateKeyResultSerializer`). Type is create-only: the update serializer
 /// does not accept it, so the dropdown only shows when creating.
+String _entityTypeForSource(String? sourceType) => switch (sourceType) {
+      'habit_adherence' => EntityTypes.habit,
+      'project_completion' => EntityTypes.project,
+      'note_pages' => EntityTypes.note,
+      'envelope_balance' => EntityTypes.transaction,
+      _ => EntityTypes.task,
+    };
+
 class KeyResultForm extends ConsumerStatefulWidget {
   const KeyResultForm({super.key, required this.goalId, this.existing});
 
@@ -484,6 +604,8 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
   late final TextEditingController _unit;
   late final TextEditingController _weight;
   late KeyResultType _type;
+  String? _sourceType;
+  EntityRef? _source;
   String? _titleError;
   String? _numberError;
   bool _saving = false;
@@ -494,10 +616,19 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
     final kr = widget.existing;
     _title = TextEditingController(text: kr?.title ?? '');
     _description = TextEditingController(text: kr?.description ?? '');
-    _target = TextEditingController(text: kr == null ? '' : formatMetric(kr.targetValue));
+    _target = TextEditingController(
+        text: kr == null ? '' : formatMetric(kr.targetValue));
     _unit = TextEditingController(text: kr?.unit ?? '');
     _weight = TextEditingController(text: kr?.weight.toString() ?? '1');
     _type = kr?.keyResultType ?? KeyResultType.number;
+    _sourceType = kr?.sourceType;
+    _source = kr?.sourceId == null
+        ? null
+        : EntityRef(
+            type: _entityTypeForSource(kr!.sourceType),
+            id: kr.sourceId!,
+            title: kr.sourceLabel ?? '',
+          );
   }
 
   @override
@@ -518,7 +649,8 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
     if (title.isEmpty || target == null || weight == null) {
       setState(() {
         _titleError = title.isEmpty ? l10n.goalsTitleRequired : null;
-        _numberError = target == null || weight == null ? l10n.goalsNumberRequired : null;
+        _numberError =
+            target == null || weight == null ? l10n.goalsNumberRequired : null;
       });
       return;
     }
@@ -540,8 +672,13 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
         // New key results start at 0; progress is set via the progress form.
         initialValue: widget.existing?.initialValue ?? 0,
         targetValue: target,
-        unit: _unit.text,
+        // Currency key results default to rial when no unit is typed.
+        unit: _unit.text.trim().isEmpty && _type == KeyResultType.currency
+            ? defaultCurrencyCode
+            : _unit.text,
         weight: weight,
+        sourceType: _sourceType,
+        sourceId: _source?.id,
       ),
     );
     if (!mounted) return;
@@ -549,7 +686,9 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
       Navigator.of(context).maybePop();
       messenger?.showSnackBar(
         SnackBar(
-          content: Text(widget.existing == null ? l10n.goalsKeyResultCreated : l10n.goalsKeyResultSaved),
+          content: Text(widget.existing == null
+              ? l10n.goalsKeyResultCreated
+              : l10n.goalsKeyResultSaved),
         ),
       );
       return;
@@ -567,7 +706,10 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _SheetHeader(title: widget.existing == null ? l10n.goalsKeyResultAdd : l10n.goalsKeyResultEdit),
+          _SheetHeader(
+              title: widget.existing == null
+                  ? l10n.goalsKeyResultAdd
+                  : l10n.goalsKeyResultEdit),
           const SizedBox(height: Space.md),
           AppTextField(
             label: l10n.goalsKeyResultTitleLabel,
@@ -582,7 +724,8 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
               value: _type,
               items: [
                 for (final t in KeyResultType.values)
-                  DropdownMenuItem(value: t, child: Text(keyResultTypeLabel(l10n, t))),
+                  DropdownMenuItem(
+                      value: t, child: Text(keyResultTypeLabel(l10n, t))),
               ],
               onChanged: (v) {
                 if (v != null) setState(() => _type = v);
@@ -590,7 +733,10 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
             ),
           ],
           const SizedBox(height: Space.formRowGap),
-          AppTextField(label: l10n.goalsKeyResultDescriptionLabel, controller: _description, maxLines: 2),
+          AppTextField(
+              label: l10n.goalsKeyResultDescriptionLabel,
+              controller: _description,
+              maxLines: 2),
           const SizedBox(height: Space.formRowGap),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -599,16 +745,47 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
                 child: AppTextField(
                   label: l10n.goalsKeyResultTargetLabel,
                   controller: _target,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
                   errorText: _numberError,
                 ),
               ),
               const SizedBox(width: Space.md),
               Expanded(
-                child: AppTextField(label: l10n.goalsKeyResultUnitLabel, controller: _unit),
+                child: AppTextField(
+                    label: l10n.goalsKeyResultUnitLabel, controller: _unit),
               ),
             ],
           ),
+          const SizedBox(height: Space.formRowGap),
+          _LabeledDropdown<String?>(
+            label: l10n.p2KrSource,
+            value: _sourceType,
+            items: [
+              DropdownMenuItem<String?>(
+                value: null,
+                child: Text(krSourceLabel(l10n, null)),
+              ),
+              for (final source in krSourceTypes)
+                DropdownMenuItem<String?>(
+                  value: source,
+                  child: Text(krSourceLabel(l10n, source)),
+                ),
+            ],
+            onChanged: (v) => setState(() {
+              _sourceType = v;
+              _source = null;
+            }),
+          ),
+          if (_sourceType != null && _sourceType != 'tasks_completed') ...[
+            const SizedBox(height: Space.formRowGap),
+            EntityRefField(
+              label: l10n.p2KrSourcePick,
+              types: [_entityTypeForSource(_sourceType)],
+              value: _source,
+              onChanged: (value) => setState(() => _source = value),
+            ),
+          ],
           const SizedBox(height: Space.formRowGap),
           AppTextField(
             label: l10n.goalsKeyResultWeightLabel,
@@ -622,7 +799,8 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
               AppButton(
                 label: l10n.cancel,
                 variant: AppButtonVariant.ghost,
-                onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
+                onPressed:
+                    _saving ? null : () => Navigator.of(context).maybePop(),
               ),
               const SizedBox(width: Space.sm),
               AppButton(label: l10n.save, loading: _saving, onPressed: _save),
@@ -636,13 +814,15 @@ class _KeyResultFormState extends ConsumerState<KeyResultForm> {
 
 /// Form for `POST /key-results/{id}/progress/`.
 class KeyResultProgressForm extends ConsumerStatefulWidget {
-  const KeyResultProgressForm({super.key, required this.goalId, required this.keyResult});
+  const KeyResultProgressForm(
+      {super.key, required this.goalId, required this.keyResult});
 
   final String goalId;
   final KeyResult keyResult;
 
   @override
-  ConsumerState<KeyResultProgressForm> createState() => _KeyResultProgressFormState();
+  ConsumerState<KeyResultProgressForm> createState() =>
+      _KeyResultProgressFormState();
 }
 
 class _KeyResultProgressFormState extends ConsumerState<KeyResultProgressForm> {
@@ -653,7 +833,8 @@ class _KeyResultProgressFormState extends ConsumerState<KeyResultProgressForm> {
   @override
   void initState() {
     super.initState();
-    _value = TextEditingController(text: formatMetric(widget.keyResult.currentValue));
+    _value = TextEditingController(
+        text: formatMetric(widget.keyResult.currentValue));
   }
 
   @override
@@ -683,7 +864,8 @@ class _KeyResultProgressFormState extends ConsumerState<KeyResultProgressForm> {
     if (!mounted) return;
     if (error == null) {
       Navigator.of(context).maybePop();
-      messenger?.showSnackBar(SnackBar(content: Text(l10n.goalsKeyResultProgressUpdated)));
+      messenger?.showSnackBar(
+          SnackBar(content: Text(l10n.goalsKeyResultProgressUpdated)));
       return;
     }
     setState(() => _saving = false);
@@ -702,11 +884,15 @@ class _KeyResultProgressFormState extends ConsumerState<KeyResultProgressForm> {
         children: [
           _SheetHeader(title: l10n.goalsKeyResultProgressTitle),
           const SizedBox(height: Space.md),
-          Text(kr.title, style: context.type.body, maxLines: 2, overflow: TextOverflow.ellipsis),
+          Text(kr.title,
+              style: context.type.body,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis),
           const SizedBox(height: Space.xs),
           Text(
             '${l10n.goalsKeyResultCurrent}: ${formatMetric(kr.currentValue)}  ·  '
-            '${l10n.goalsKeyResultTarget}: ${formatMetric(kr.targetValue)} ${kr.unit}'.trim(),
+                    '${l10n.goalsKeyResultTarget}: ${formatMetric(kr.targetValue)} ${kr.unit}'
+                .trim(),
             style: context.type.caption,
           ),
           const SizedBox(height: Space.md),
@@ -714,7 +900,8 @@ class _KeyResultProgressFormState extends ConsumerState<KeyResultProgressForm> {
             label: l10n.goalsKeyResultProgressLabel,
             controller: _value,
             autofocus: true,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+            keyboardType: const TextInputType.numberWithOptions(
+                decimal: true, signed: true),
             errorText: _error,
           ),
           const SizedBox(height: Space.lg),
@@ -724,7 +911,8 @@ class _KeyResultProgressFormState extends ConsumerState<KeyResultProgressForm> {
               AppButton(
                 label: l10n.cancel,
                 variant: AppButtonVariant.ghost,
-                onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
+                onPressed:
+                    _saving ? null : () => Navigator.of(context).maybePop(),
               ),
               const SizedBox(width: Space.sm),
               AppButton(label: l10n.save, loading: _saving, onPressed: _save),
@@ -759,7 +947,8 @@ class _MilestoneFormState extends ConsumerState<MilestoneForm> {
   void initState() {
     super.initState();
     _title = TextEditingController(text: widget.existing?.title ?? '');
-    _description = TextEditingController(text: widget.existing?.description ?? '');
+    _description =
+        TextEditingController(text: widget.existing?.description ?? '');
     _due = widget.existing?.dueDate;
   }
 
@@ -798,7 +987,9 @@ class _MilestoneFormState extends ConsumerState<MilestoneForm> {
       Navigator.of(context).maybePop();
       messenger?.showSnackBar(
         SnackBar(
-          content: Text(widget.existing == null ? l10n.goalsMilestoneCreated : l10n.goalsMilestoneSaved),
+          content: Text(widget.existing == null
+              ? l10n.goalsMilestoneCreated
+              : l10n.goalsMilestoneSaved),
         ),
       );
       return;
@@ -816,7 +1007,10 @@ class _MilestoneFormState extends ConsumerState<MilestoneForm> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _SheetHeader(title: widget.existing == null ? l10n.goalsMilestoneAdd : l10n.goalsMilestoneEdit),
+          _SheetHeader(
+              title: widget.existing == null
+                  ? l10n.goalsMilestoneAdd
+                  : l10n.goalsMilestoneEdit),
           const SizedBox(height: Space.md),
           AppTextField(
             label: l10n.goalsMilestoneTitleLabel,
@@ -825,7 +1019,10 @@ class _MilestoneFormState extends ConsumerState<MilestoneForm> {
             errorText: _titleError,
           ),
           const SizedBox(height: Space.formRowGap),
-          AppTextField(label: l10n.goalsMilestoneDescriptionLabel, controller: _description, maxLines: 2),
+          AppTextField(
+              label: l10n.goalsMilestoneDescriptionLabel,
+              controller: _description,
+              maxLines: 2),
           const SizedBox(height: Space.formRowGap),
           _DateField(
             label: l10n.goalsMilestoneDueLabel,
@@ -843,7 +1040,8 @@ class _MilestoneFormState extends ConsumerState<MilestoneForm> {
               AppButton(
                 label: l10n.cancel,
                 variant: AppButtonVariant.ghost,
-                onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
+                onPressed:
+                    _saving ? null : () => Navigator.of(context).maybePop(),
               ),
               const SizedBox(width: Space.sm),
               AppButton(label: l10n.save, loading: _saving, onPressed: _save),

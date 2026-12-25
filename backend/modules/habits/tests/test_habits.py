@@ -761,3 +761,144 @@ class TestHabitsSummaryApi:
         response = self._client(user).get(self.SUMMARY_URL, {"date": "not-a-date"})
 
         assert response.status_code == 400, response.content
+
+
+# ---------------------------------------------------------------------------
+# Slice B regression tests (2026-12-23)
+# ---------------------------------------------------------------------------
+
+
+def _api_client(user):
+    from rest_framework.test import APIClient
+
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client
+
+
+@pytest.mark.django_db
+class TestHabitsApiRegressions:
+    def test_create_frontend_draft_and_actions(self, user):
+        """Frontend draft strings crashed .value access (500)."""
+        client = _api_client(user)
+        today = timezone.now().date().isoformat()
+        response = client.post(
+            "/api/v1/habits/habits/",
+            {
+                "title": "Run",
+                "description": "",
+                "schedule_type": "daily",
+                "frequency": "daily",
+                "interval": 1,
+                "weekdays": [],
+                "month_days": [],
+                "goal_type": "target_count",
+                "start_date": today,
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        habit_id = response.data["id"]
+
+        response = client.get("/api/v1/habits/habits/?status=active")
+        assert response.status_code == 200, response.content
+        assert response.data["total"] == 1
+
+        response = client.post(
+            f"/api/v1/habits/habits/{habit_id}/complete/",
+            {"completion_date": today, "notes": ""},
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+
+        response = client.get("/api/v1/habits/habits/streaks/?min_streak=abc")
+        assert response.status_code == 400, response.content
+
+    def test_weekly_without_weekdays_rejected_on_create_and_update(self, user):
+        client = _api_client(user)
+        today = timezone.now().date().isoformat()
+        response = client.post(
+            "/api/v1/habits/habits/",
+            {
+                "title": "Gym",
+                "schedule_type": "weekly",
+                "frequency": "weekly",
+                "weekdays": [],
+                "start_date": today,
+            },
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+
+        response = client.post(
+            "/api/v1/habits/habits/",
+            {
+                "title": "Read",
+                "schedule_type": "daily",
+                "frequency": "daily",
+                "start_date": today,
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        habit_id = response.data["id"]
+        response = client.patch(
+            f"/api/v1/habits/habits/{habit_id}/",
+            {"schedule_type": "weekly", "weekdays": []},
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+
+    def test_skip_paused_habit_rejected(self, user):
+        client = _api_client(user)
+        today = timezone.now().date().isoformat()
+        response = client.post(
+            "/api/v1/habits/habits/",
+            {
+                "title": "Meditate",
+                "schedule_type": "daily",
+                "frequency": "daily",
+                "start_date": today,
+            },
+            format="json",
+        )
+        habit_id = response.data["id"]
+        response = client.post(
+            f"/api/v1/habits/habits/{habit_id}/pause/", {}, format="json"
+        )
+        assert response.status_code == 200, response.content
+
+        response = client.post(
+            f"/api/v1/habits/habits/{habit_id}/skip/",
+            {"completion_date": today, "notes": ""},
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+
+    def test_pagination_and_ordering_params(self, user):
+        client = _api_client(user)
+        today = timezone.now().date().isoformat()
+        for title in ("Alpha", "Beta"):
+            response = client.post(
+                "/api/v1/habits/habits/",
+                {
+                    "title": title,
+                    "schedule_type": "daily",
+                    "frequency": "daily",
+                    "start_date": today,
+                },
+                format="json",
+            )
+            assert response.status_code == 201, response.content
+
+        response = client.get("/api/v1/habits/habits/?page=1&page_size=1")
+        assert response.status_code == 200, response.content
+        assert response.data["total"] == 2
+        assert len(response.data["items"]) == 1
+
+        response = client.get("/api/v1/habits/habits/?ordering=-title")
+        assert response.status_code == 200, response.content
+        assert response.data["items"][0]["title"] == "Beta"
+
+        response = client.get("/api/v1/habits/habits/?ordering=bogus")
+        assert response.status_code == 400, response.content

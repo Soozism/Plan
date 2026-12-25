@@ -1,10 +1,11 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
 import '../../../core/design_system/components/buttons.dart';
 import '../../../core/design_system/tokens.dart';
 import '../../../core/design_system/typography.dart';
+import '../../../core/utils/jalali.dart';
+import '../../../core/design_system/components/app_date_picker.dart';
 
 /// Desktop: centered dialog; compact: bottom sheet. Matches the project editor.
 Future<void> showFinanceEditor(BuildContext context, Widget child) {
@@ -21,7 +22,8 @@ Future<void> showFinanceEditor(BuildContext context, Widget child) {
             color: ctx.colors.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
           ),
-          child: SafeArea(top: false, child: SingleChildScrollView(child: child)),
+          child:
+              SafeArea(top: false, child: SingleChildScrollView(child: child)),
         ),
       ),
     );
@@ -57,7 +59,10 @@ Future<bool> confirmFinanceAction(
       title: Text(title, style: ctx.type.sectionTitle),
       content: Text(body, style: ctx.type.bodySecondary),
       actions: [
-        AppButton(label: l10n.cancel, variant: AppButtonVariant.ghost, onPressed: () => Navigator.of(ctx).pop(false)),
+        AppButton(
+            label: l10n.cancel,
+            variant: AppButtonVariant.ghost,
+            onPressed: () => Navigator.of(ctx).pop(false)),
         AppButton(
           label: confirmLabel,
           variant: danger ? AppButtonVariant.danger : AppButtonVariant.primary,
@@ -70,7 +75,8 @@ Future<bool> confirmFinanceAction(
 }
 
 void showFinanceSnack(BuildContext context, String message) {
-  ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+  ScaffoldMessenger.maybeOf(context)
+      ?.showSnackBar(SnackBar(content: Text(message)));
 }
 
 /// Editor header with title and close button.
@@ -96,7 +102,11 @@ class FinanceEditorHeader extends StatelessWidget {
 }
 
 class FinanceChoiceChip extends StatelessWidget {
-  const FinanceChoiceChip({super.key, required this.label, required this.selected, required this.onTap});
+  const FinanceChoiceChip(
+      {super.key,
+      required this.label,
+      required this.selected,
+      required this.onTap});
 
   final String label;
   final bool selected;
@@ -117,7 +127,9 @@ class FinanceChoiceChip extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-          child: Text(label, style: t.label.copyWith(color: selected ? c.accentText : c.textSecondary)),
+          child: Text(label,
+              style: t.label
+                  .copyWith(color: selected ? c.accentText : c.textSecondary)),
         ),
       ),
     );
@@ -163,7 +175,11 @@ class FinanceDropdown<T> extends StatelessWidget {
 }
 
 class FinanceDateField extends StatelessWidget {
-  const FinanceDateField({super.key, required this.label, required this.value, required this.onPick});
+  const FinanceDateField(
+      {super.key,
+      required this.label,
+      required this.value,
+      required this.onPick});
 
   final String label;
   final DateTime? value;
@@ -185,7 +201,7 @@ class FinanceDateField extends StatelessWidget {
           onPressed: onPick,
           icon: const Icon(Icons.calendar_today_rounded, size: 14),
           label: Text(
-            value == null ? l10n.financeUnknown : DateFormat.yMMMd(locale).format(value!),
+            value == null ? l10n.financeUnknown : formatAppDate(value!, locale),
             overflow: TextOverflow.ellipsis,
           ),
           style: OutlinedButton.styleFrom(
@@ -203,7 +219,7 @@ class FinanceDateField extends StatelessWidget {
 
 Future<DateTime?> pickFinanceDate(BuildContext context, DateTime initial) {
   final now = DateTime.now();
-  return showDatePicker(
+  return showAppDatePicker(
     context: context,
     initialDate: initial,
     firstDate: DateTime(now.year - 5),

@@ -46,7 +46,8 @@ int? parseApiDurationMinutes(dynamic value) {
     final hours = int.tryParse(iso.group(3) ?? '') ?? 0;
     final minutes = int.tryParse(iso.group(4) ?? '') ?? 0;
     final seconds = double.tryParse(iso.group(5) ?? '') ?? 0;
-    final total = days * 24 * 60 + hours * 60 + minutes + (seconds / 60).round();
+    final total =
+        days * 24 * 60 + hours * 60 + minutes + (seconds / 60).round();
     return iso.group(1) == '-' ? -total : total;
   }
   var rest = raw;

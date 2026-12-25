@@ -1,4 +1,5 @@
 import '../../../core/utils/parsing.dart';
+import '../../relations/domain/relations.dart';
 
 enum HabitStatus {
   active('active'),
@@ -24,7 +25,8 @@ enum HabitScheduleType {
   const HabitScheduleType(this.wire);
   final String wire;
 
-  static HabitScheduleType fromWire(String? value) => HabitScheduleType.values.firstWhere(
+  static HabitScheduleType fromWire(String? value) =>
+      HabitScheduleType.values.firstWhere(
         (e) => e.wire == value,
         orElse: () => HabitScheduleType.daily,
       );
@@ -39,7 +41,8 @@ enum HabitFrequency {
   const HabitFrequency(this.wire);
   final String wire;
 
-  static HabitFrequency fromWire(String? value) => HabitFrequency.values.firstWhere(
+  static HabitFrequency fromWire(String? value) =>
+      HabitFrequency.values.firstWhere(
         (e) => e.wire == value,
         orElse: () => HabitFrequency.daily,
       );
@@ -53,7 +56,8 @@ enum HabitGoalType {
   const HabitGoalType(this.wire);
   final String wire;
 
-  static HabitGoalType fromWire(String? value) => HabitGoalType.values.firstWhere(
+  static HabitGoalType fromWire(String? value) =>
+      HabitGoalType.values.firstWhere(
         (e) => e.wire == value,
         orElse: () => HabitGoalType.streak,
       );
@@ -68,7 +72,8 @@ enum CompletionStatus {
   const CompletionStatus(this.wire);
   final String wire;
 
-  static CompletionStatus fromWire(String? value) => CompletionStatus.values.firstWhere(
+  static CompletionStatus fromWire(String? value) =>
+      CompletionStatus.values.firstWhere(
         (e) => e.wire == value,
         orElse: () => CompletionStatus.pending,
       );
@@ -95,14 +100,12 @@ class HabitSchedule {
 
   static List<int> _intList(dynamic value) {
     if (value is! List) return const [];
-    return value
-        .map(intOrNull)
-        .whereType<int>()
-        .toList(growable: false);
+    return value.map(intOrNull).whereType<int>().toList(growable: false);
   }
 
   factory HabitSchedule.fromJson(Map<String, dynamic> json) => HabitSchedule(
-        scheduleType: HabitScheduleType.fromWire(stringOrNull(json['schedule_type'])),
+        scheduleType:
+            HabitScheduleType.fromWire(stringOrNull(json['schedule_type'])),
         frequency: HabitFrequency.fromWire(stringOrNull(json['frequency'])),
         interval: intOrNull(json['interval']) ?? 1,
         weekdays: _intList(json['weekdays']),
@@ -159,7 +162,8 @@ class HabitStatistics {
   final DateTime? lastCompleted;
   final DateTime? firstCompleted;
 
-  factory HabitStatistics.fromJson(Map<String, dynamic> json) => HabitStatistics(
+  factory HabitStatistics.fromJson(Map<String, dynamic> json) =>
+      HabitStatistics(
         totalCompletions: intOrNull(json['total_completions']) ?? 0,
         totalScheduled: intOrNull(json['total_scheduled']) ?? 0,
         currentStreak: intOrNull(json['current_streak']) ?? 0,
@@ -183,8 +187,20 @@ class Habit {
     this.startDate,
     this.endDate,
     this.archivedAt,
+    this.areaId,
+    this.areaName,
+    this.areaColor,
+    this.tagIds = const [],
+    this.rollup,
     this.createdAt,
     this.updatedAt,
+    this.kind = 'build',
+    this.cue = '',
+    this.stackPeriod,
+    this.stackAfterId,
+    this.isWaitlisted = false,
+    this.strength,
+    this.goalId,
   });
 
   final String id;
@@ -198,8 +214,23 @@ class Habit {
   final DateTime? startDate;
   final DateTime? endDate;
   final DateTime? archivedAt;
+  final String? areaId;
+  final String? areaName;
+  final String? areaColor;
+  final List<String> tagIds;
+  final Rollup? rollup;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+
+  /// Phase 2 (43): build/break/maintain, cue, routine stack,
+  /// waitlist under the active cap, strength score, linked goal.
+  final String kind;
+  final String cue;
+  final String? stackPeriod;
+  final String? stackAfterId;
+  final bool isWaitlisted;
+  final double? strength;
+  final String? goalId;
 
   factory Habit.fromJson(Map<String, dynamic> json) {
     final rawSchedule = json['schedule'];
@@ -208,11 +239,13 @@ class Habit {
     final HabitStatistics? stats;
     if (rawStats is Map) {
       stats = HabitStatistics.fromJson(Map<String, dynamic>.from(rawStats));
-    } else if (json.containsKey('current_streak') || json.containsKey('longest_streak')) {
+    } else if (json.containsKey('current_streak') ||
+        json.containsKey('longest_streak')) {
       stats = HabitStatistics.fromJson(json);
     } else {
       stats = null;
     }
+    final (areaId, areaName, areaColor) = areaFieldsFromJson(json);
     return Habit(
       id: (json['id'] ?? '').toString(),
       ownerId: stringOrNull(json['owner_id']) ?? '',
@@ -222,13 +255,28 @@ class Habit {
       schedule: rawSchedule is Map
           ? HabitSchedule.fromJson(Map<String, dynamic>.from(rawSchedule))
           : const HabitSchedule(),
-      goal: rawGoal is Map ? HabitGoal.fromJson(Map<String, dynamic>.from(rawGoal)) : null,
+      goal: rawGoal is Map
+          ? HabitGoal.fromJson(Map<String, dynamic>.from(rawGoal))
+          : null,
       statistics: stats,
       startDate: parseApiDateTime(json['start_date']),
       endDate: parseApiDateTime(json['end_date']),
       archivedAt: parseApiDateTime(json['archived_at']),
+      areaId: areaId,
+      areaName: areaName,
+      areaColor: areaColor,
+      tagIds: stringIdList(json['tag_ids'] ?? json['tags']),
+      rollup: Rollup.fromJsonOrNull(json['rollup']),
       createdAt: parseApiDateTime(json['created_at']),
       updatedAt: parseApiDateTime(json['updated_at']),
+      kind: stringOrNull(json['kind'] ?? json['habit_kind']) ?? 'build',
+      cue: (json['cue'] ?? '').toString(),
+      stackPeriod: stringOrNull(json['stack_period'] ?? json['stack']),
+      stackAfterId: stringOrNull(json['stack_after_id'] ?? json['stack_after']),
+      isWaitlisted: boolOr(json['is_waitlisted'] ?? json['waitlisted']) ||
+          json['status'] == 'waitlisted',
+      strength: doubleOrNull(json['strength']),
+      goalId: stringOrNull(json['goal_id'] ?? json['linked_goal_id']),
     );
   }
 }
@@ -254,7 +302,8 @@ class HabitCompletion {
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
-  factory HabitCompletion.fromJson(Map<String, dynamic> json) => HabitCompletion(
+  factory HabitCompletion.fromJson(Map<String, dynamic> json) =>
+      HabitCompletion(
         id: (json['id'] ?? '').toString(),
         habitId: stringOrNull(json['habit_id']) ?? '',
         completionDate: parseApiDateTime(json['completion_date']),
@@ -280,25 +329,31 @@ class HabitDue {
   final HabitCompletion? todayCompletion;
   final Map<String, dynamic> streakInfo;
 
-  bool get isCompletedToday => todayCompletion?.status == CompletionStatus.completed;
-  bool get isSkippedToday => todayCompletion?.status == CompletionStatus.skipped;
+  bool get isCompletedToday =>
+      todayCompletion?.status == CompletionStatus.completed;
+  bool get isSkippedToday =>
+      todayCompletion?.status == CompletionStatus.skipped;
 
   int? get currentStreak =>
-      intOrNull(streakInfo['current_streak']) ?? habit.statistics?.currentStreak;
+      intOrNull(streakInfo['current_streak']) ??
+      habit.statistics?.currentStreak;
   int? get longestStreak =>
-      intOrNull(streakInfo['longest_streak']) ?? habit.statistics?.longestStreak;
+      intOrNull(streakInfo['longest_streak']) ??
+      habit.statistics?.longestStreak;
 
   factory HabitDue.fromJson(Map<String, dynamic> json) {
     final rawHabit = json['habit'];
     final rawCompletion = json['today_completion'];
     final rawStreak = json['streak_info'];
     return HabitDue(
-      habit: Habit.fromJson(rawHabit is Map ? Map<String, dynamic>.from(rawHabit) : const {}),
+      habit: Habit.fromJson(
+          rawHabit is Map ? Map<String, dynamic>.from(rawHabit) : const {}),
       isDueToday: boolOr(json['is_due_today'], fallback: true),
       todayCompletion: rawCompletion is Map
           ? HabitCompletion.fromJson(Map<String, dynamic>.from(rawCompletion))
           : null,
-      streakInfo: rawStreak is Map ? Map<String, dynamic>.from(rawStreak) : const {},
+      streakInfo:
+          rawStreak is Map ? Map<String, dynamic>.from(rawStreak) : const {},
     );
   }
 }
@@ -373,6 +428,12 @@ class HabitDraft {
     this.goalTargetDate,
     this.startDate,
     this.endDate,
+    this.areaId,
+    this.tagIds = const [],
+    this.kind = 'build',
+    this.cue = '',
+    this.stackPeriod,
+    this.isWaitlisted = false,
   });
 
   final String title;
@@ -389,6 +450,12 @@ class HabitDraft {
   final DateTime? goalTargetDate;
   final DateTime? startDate;
   final DateTime? endDate;
+  final String? areaId;
+  final List<String> tagIds;
+  final String kind;
+  final String cue;
+  final String? stackPeriod;
+  final bool isWaitlisted;
 
   Map<String, dynamic> toJson() => {
         'title': title.trim(),
@@ -402,8 +469,15 @@ class HabitDraft {
         if (reminderTime != null) 'reminder_time': reminderTime,
         if (goalType != null) 'goal_type': goalType!.wire,
         if (goalTargetValue != null) 'goal_target_value': goalTargetValue,
-        if (goalTargetDate != null) 'goal_target_date': formatApiDate(goalTargetDate!),
+        if (goalTargetDate != null)
+          'goal_target_date': formatApiDate(goalTargetDate!),
         'start_date': startDate == null ? null : formatApiDate(startDate!),
         'end_date': endDate == null ? null : formatApiDate(endDate!),
+        'area_id': areaId,
+        'tag_ids': tagIds,
+        if (kind != 'build') 'kind': kind,
+        if (cue.trim().isNotEmpty) 'cue': cue.trim(),
+        if (stackPeriod != null) 'stack_period': stackPeriod,
+        if (isWaitlisted) 'is_waitlisted': true,
       };
 }

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
 import '../../../app/widgets/global_actions.dart';
@@ -8,9 +8,12 @@ import '../../../core/design_system/components/async_region.dart';
 import '../../../core/design_system/components/buttons.dart';
 import '../../../core/design_system/components/surfaces.dart';
 import '../../../core/design_system/tokens.dart';
-import '../../../core/design_system/typography.dart';
+import '../../boards/presentation/habits_phase2.dart';
+import '../../boards/presentation/module_boards.dart';
 import '../../overview/presentation/overview_page.dart' show TaskRow;
+import '../../phase3/presentation/phase3_pages.dart';
 import 'tasks_controller.dart';
+import '../../../core/utils/jalali.dart';
 
 class MyDayPage extends ConsumerWidget {
   const MyDayPage({super.key});
@@ -19,7 +22,7 @@ class MyDayPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
-    final today = DateFormat.MMMMEEEEd(locale).format(DateTime.now());
+    final today = formatAppFullDate(DateTime.now(), locale);
     final todayTasks = ref.watch(todayTasksProvider);
     final overdue = ref.watch(overdueTasksProvider);
 
@@ -30,6 +33,18 @@ class MyDayPage extends ConsumerWidget {
             title: l10n.navMyDay,
             subtitle: today,
             actions: [
+              AppButton(
+                label: l10n.p3Morning,
+                icon: Icons.wb_sunny_outlined,
+                variant: AppButtonVariant.secondary,
+                onPressed: () => context.go('/planner/ritual'),
+              ),
+              AppButton(
+                label: l10n.p3NavDaily,
+                icon: Icons.today_outlined,
+                variant: AppButtonVariant.secondary,
+                onPressed: () => context.go('/planner/daily'),
+              ),
               AppButton(
                 label: l10n.quickCapture,
                 icon: Icons.add_rounded,
@@ -45,7 +60,9 @@ class MyDayPage extends ConsumerWidget {
             flush: true,
             child: AsyncRegion(
               value: todayTasks,
-              loading: const Padding(padding: EdgeInsets.all(Space.lg), child: SkeletonRows(rows: 5)),
+              loading: const Padding(
+                  padding: EdgeInsets.all(Space.lg),
+                  child: SkeletonRows(rows: 5)),
               isEmpty: (list) => list.isEmpty,
               empty: EmptyState(
                 title: l10n.overviewEmptyTitle,
@@ -62,7 +79,10 @@ class MyDayPage extends ConsumerWidget {
               builder: (list) => Column(
                 children: [
                   for (final task in list)
-                    TaskRow(task: task, showDate: true, onToggle: () => toggleTaskCompletion(ref, task)),
+                    TaskRow(
+                        task: task,
+                        showDate: true,
+                        onToggle: () => toggleTaskCompletion(ref, task)),
                 ],
               ),
             ),
@@ -77,55 +97,36 @@ class MyDayPage extends ConsumerWidget {
             empty: const SizedBox.shrink(),
             onRetry: () => ref.invalidate(overdueTasksProvider),
             builder: (list) => AppPanel(
-              title: 'Overdue',
+              title: l10n.overviewOverdue,
               flush: true,
-              actions: [AppBadge(label: '${list.length}', tone: BadgeTone.error)],
+              actions: [
+                AppBadge(label: '${list.length}', tone: BadgeTone.error)
+              ],
               child: Column(
                 children: [
                   for (final task in list)
-                    TaskRow(task: task, showDate: true, onToggle: () => toggleTaskCompletion(ref, task)),
+                    TaskRow(
+                        task: task,
+                        showDate: true,
+                        onToggle: () => toggleTaskCompletion(ref, task)),
                 ],
               ),
             ),
           ),
         ),
         const SliverToBoxAdapter(child: SizedBox(height: Space.lg)),
-        const SliverToBoxAdapter(child: _SchedulePendingNote()),
+        const SliverToBoxAdapter(child: HabitsTodayCard()),
+        const SliverToBoxAdapter(child: SizedBox(height: Space.lg)),
+        const SliverToBoxAdapter(child: ReachOutTodayCard()),
+        const SliverToBoxAdapter(child: SizedBox(height: Space.lg)),
+        const SliverToBoxAdapter(
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: GlobalCaptureBar(),
+          ),
+        ),
         const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
       ],
-    );
-  }
-}
-
-class _SchedulePendingNote extends StatelessWidget {
-  const _SchedulePendingNote();
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.type;
-    return AppPanel(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.schedule_rounded, size: 16, color: c.textTertiary),
-          const SizedBox(width: Space.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Today’s timeline', style: t.heading),
-                const SizedBox(height: Space.xs),
-                Text(
-                  'Events, time blocks, time tracking and the schedule timeline appear here once the '
-                  'Calendar view is built (Phase 2). Tasks above are live from the planner API.',
-                  style: t.bodySecondary,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

@@ -25,7 +25,7 @@ EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
 CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = True
 CELERY_BROKER_URL = "memory://"
-CELERY_RESULT_BACKEND = "cache://"
+CELERY_RESULT_BACKEND = "cache+memory://"
 
 # Cache - use local memory
 CACHES = {
@@ -64,7 +64,7 @@ class DisableMigrations:
         allowed = {
             "identity", "core", "database", "planner", "projects",
             "people", "finance", "goals", "habits", "notes",
-            "attachments", "ai", "voice", "analytics", "notifications", "search",
+            "attachments", "ai", "voice", "analytics", "notifications", "search", "relations",
             "auth", "contenttypes", "sessions", "admin",
         }
         return item not in allowed
@@ -73,7 +73,7 @@ class DisableMigrations:
         allowed = {
             "identity", "core", "database", "planner", "projects",
             "people", "finance", "goals", "habits", "notes",
-            "attachments", "ai", "voice", "analytics", "notifications", "search",
+            "attachments", "ai", "voice", "analytics", "notifications", "search", "relations",
             "auth", "contenttypes", "sessions", "admin",
         }
         return None

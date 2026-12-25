@@ -8,7 +8,8 @@ import '../data/settings_repository.dart';
 import '../domain/user_settings.dart';
 
 final settingsProvider =
-    AsyncNotifierProvider<SettingsController, UserSettings>(SettingsController.new);
+    AsyncNotifierProvider<SettingsController, UserSettings>(
+        SettingsController.new);
 
 class SettingsController extends AsyncNotifier<UserSettings> {
   @override
@@ -45,7 +46,8 @@ final profileProvider = FutureProvider.autoDispose<AppUser>((ref) async {
   }
 });
 
-final sessionsProvider = FutureProvider.autoDispose<List<UserSessionInfo>>((ref) async {
+final sessionsProvider =
+    FutureProvider.autoDispose<List<UserSessionInfo>>((ref) async {
   ref.watch(sessionEpochProvider);
   final res = await ref.read(settingsRepositoryProvider).listSessions();
   switch (res) {
@@ -57,7 +59,8 @@ final sessionsProvider = FutureProvider.autoDispose<List<UserSessionInfo>>((ref)
 });
 
 /// Saves only the changed keys and adopts the server's canonical response.
-Future<AppError?> saveSettings(WidgetRef ref, Map<String, dynamic> patch) async {
+Future<AppError?> saveSettings(
+    WidgetRef ref, Map<String, dynamic> patch) async {
   if (patch.isEmpty) {
     return null;
   }
@@ -116,6 +119,49 @@ Future<AppError?> revokeSession(WidgetRef ref, String id) async {
   switch (res) {
     case ApiSuccess():
       ref.invalidate(sessionsProvider);
+      return null;
+    case ApiFailure(:final error):
+      return error;
+  }
+}
+
+final tokensProvider =
+    FutureProvider.autoDispose<List<PersonalAccessTokenInfo>>((ref) async {
+  ref.watch(sessionEpochProvider);
+  final res = await ref.read(settingsRepositoryProvider).listTokens();
+  switch (res) {
+    case ApiSuccess(:final data):
+      return data;
+    case ApiFailure(:final error):
+      throw error;
+  }
+});
+
+Future<(PersonalAccessTokenInfo?, AppError?)> createToken(
+  WidgetRef ref, {
+  required String name,
+  required bool canWrite,
+  int? expiresInDays,
+}) async {
+  final res = await ref.read(settingsRepositoryProvider).createToken(
+        name: name,
+        canWrite: canWrite,
+        expiresInDays: expiresInDays,
+      );
+  switch (res) {
+    case ApiSuccess(:final data):
+      ref.invalidate(tokensProvider);
+      return (data, null);
+    case ApiFailure(:final error):
+      return (null, error);
+  }
+}
+
+Future<AppError?> revokeToken(WidgetRef ref, String id) async {
+  final res = await ref.read(settingsRepositoryProvider).revokeToken(id);
+  switch (res) {
+    case ApiSuccess():
+      ref.invalidate(tokensProvider);
       return null;
     case ApiFailure(:final error):
       return error;

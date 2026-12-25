@@ -534,3 +534,215 @@ class TestInteractionPatchResponseId:
         assert response.data["title"] == "After"
         interaction.refresh_from_db()
         assert interaction.title == "After"
+
+
+@pytest.mark.django_db
+class TestPeopleListApiRegression:
+    """Regression: paginated people lists 500'd (missing repo.paginate).
+
+    ``GET /api/v1/people/contacts/?page=1&page_size=100`` raised
+    ``AttributeError: 'ContactRepository' object has no attribute
+    'paginate'`` in production; the same applied to groups,
+    interactions and contact events. There were no API list tests.
+    """
+
+    def _client(self, user):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client
+
+    def _other_user(self):
+        from django.contrib.auth import get_user_model
+
+        return get_user_model().objects.create_user(
+            email="other@example.com", password="password123"
+        )
+
+    def test_contacts_list_exact_frontend_url_empty(self, user):
+        response = self._client(user).get(
+            "/api/v1/people/contacts/?page=1&page_size=100"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["items"] == []
+        assert response.data["total"] == 0
+        assert response.data["page_size"] == 100
+
+    def test_contacts_list_populated_includes_tag_ids_and_category(self, user):
+        # Unified canonical tag/category live in core (feature 3).
+        from modules.core.infrastructure.models import Category, Tag
+
+        tag = Tag.objects.create(owner=user, name="vip")
+        category = Category.objects.create(owner=user, name="clients")
+        contact = Contact.objects.create(
+            owner=user, first_name="Ali", last_name="Rezaei", category=category
+        )
+        contact.tags.add(tag)
+
+        response = self._client(user).get(
+            "/api/v1/people/contacts/?page=1&page_size=100"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["total"] == 1
+        item = response.data["items"][0]
+        assert [str(t) for t in item["tag_ids"]] == [str(tag.id)]
+        assert str(item["category_id"]) == str(category.id)
+        assert str(item["category"]) == str(category.id)
+
+    def test_contacts_list_owner_isolation(self, user):
+        other = self._other_user()
+        Contact.objects.create(owner=user, first_name="Mine")
+        Contact.objects.create(owner=other, first_name="Theirs")
+
+        response = self._client(user).get(
+            "/api/v1/people/contacts/?page=1&page_size=100"
+        )
+        assert response.status_code == 200, response.content
+        names = [item["first_name"] for item in response.data["items"]]
+        assert names == ["Mine"]
+
+    def test_groups_interactions_events_availability_lists(self, user):
+        contact = Contact.objects.create(owner=user, first_name="Ada")
+        ContactGroup.objects.create(owner=user, name="Friends")
+        Interaction.objects.create(
+            owner=user, contact=contact,
+            interaction_type=InteractionType.CALL, title="Call",
+        )
+        ContactEvent.objects.create(
+            owner=user, contact=contact, title="Lunch",
+            start=timezone.now(), end=timezone.now() + timedelta(hours=1),
+        )
+        AvailabilityRule.objects.create(
+            owner=user, contact=contact, weekday=0,
+            start_time=time(9, 0), end_time=time(17, 0),
+        )
+        client = self._client(user)
+        for url in (
+            "/api/v1/people/contact-groups/?page=1&page_size=100",
+            f"/api/v1/people/interactions/?contact_id={contact.id}&page=1&page_size=100",
+            f"/api/v1/people/contact-events/?contact_id={contact.id}&page=1&page_size=100",
+            f"/api/v1/people/availability-rules/?contact_id={contact.id}&page=1&page_size=100",
+        ):
+            response = client.get(url)
+            assert response.status_code == 200, (url, response.content)
+            assert response.data["total"] == 1, url
+            assert response.data["page_size"] == 100, url
+
+    def test_contacts_list_invalid_params_are_400_not_500(self, user):
+        client = self._client(user)
+        for url in (
+            "/api/v1/people/contacts/?relationship_type=alien",
+            "/api/v1/people/contacts/?ordering=nope",
+            "/api/v1/people/contacts/?page=abc&page_size=xyz",
+            "/api/v1/people/contacts/?is_favorite=maybe",
+            "/api/v1/people/interactions/?contact_id=not-a-uuid",
+        ):
+            response = client.get(url)
+            assert response.status_code == 400, (url, response.content)
+        # Comma-separated ordering is valid DRF convention.
+        response = client.get(
+            "/api/v1/people/contacts/?ordering=last_name,first_name"
+        )
+        assert response.status_code == 200, response.content
+
+    def test_contact_create_invalid_enum_and_birthday_are_400(self, user):
+        client = self._client(user)
+        response = client.post(
+            "/api/v1/people/contacts/",
+            {"first_name": "Ada", "relationship_type": "alien"},
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+        response = client.post(
+            "/api/v1/people/contacts/",
+            {"first_name": "Ada", "birthday": "not-a-date"},
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+
+    def test_group_duplicate_is_409_and_patch_works(self, user):
+        client = self._client(user)
+        response = client.post(
+            "/api/v1/people/contact-groups/", {"name": "Friends"}, format="json"
+        )
+        assert response.status_code == 201, response.content
+        group_id = response.data["id"]
+        response = client.post(
+            "/api/v1/people/contact-groups/", {"name": "Friends"}, format="json"
+        )
+        assert response.status_code == 409, response.content
+        response = client.patch(
+            f"/api/v1/people/contact-groups/{group_id}/",
+            {"description": "Close friends"},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["description"] == "Close friends"
+
+    def test_group_detail_includes_contacts(self, user):
+        contact = Contact.objects.create(owner=user, first_name="Ada")
+        group = ContactGroup.objects.create(owner=user, name="Friends")
+        group.add_contact(contact.id)
+        response = self._client(user).get(
+            f"/api/v1/people/contact-groups/{group.id}/"
+        )
+        assert response.status_code == 200, response.content
+        assert [c["id"] for c in response.data["contacts"]] == [str(contact.id)]
+        assert response.data["member_count"] == 1
+
+    def test_contact_event_and_availability_rule_patch_work(self, user):
+        contact = Contact.objects.create(owner=user, first_name="Ada")
+        event = ContactEvent.objects.create(
+            owner=user, contact=contact, title="Lunch",
+            start=timezone.now(), end=timezone.now() + timedelta(hours=1),
+        )
+        rule = AvailabilityRule.objects.create(
+            owner=user, contact=contact, weekday=0,
+            start_time=time(9, 0), end_time=time(17, 0),
+            availability_type="busy",
+        )
+        client = self._client(user)
+        response = client.patch(
+            f"/api/v1/people/contact-events/{event.id}/",
+            {"title": "Dinner"},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["title"] == "Dinner"
+        # Patching only start_time must work (previously required both
+        # and then crashed on increment_version).
+        response = client.patch(
+            f"/api/v1/people/availability-rules/{rule.id}/",
+            {"start_time": "10:00:00"},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["start_time"] == "10:00:00"
+        assert response.data["availability_type"] == "busy"
+
+    def test_mutual_availability_returns_common_slots(self, user):
+        contact = Contact.objects.create(owner=user, first_name="Ada")
+        # 2026-12-21 is a Monday (weekday 0).
+        AvailabilityRule.objects.create(
+            owner=user, contact=contact, weekday=0,
+            start_time=time(9, 0), end_time=time(12, 0),
+            availability_type="free",
+        )
+        response = self._client(user).get(
+            "/api/v1/people/availability/mutual/"
+            f"?contact_ids={contact.id}"
+            "&start_date=2026-12-21&end_date=2026-12-21&duration=60"
+        )
+        assert response.status_code == 200, response.content
+        assert len(response.data) == 3
+
+    def test_contact_patch_other_owner_is_404(self, user):
+        other = self._other_user()
+        contact = Contact.objects.create(owner=other, first_name="Theirs")
+        response = self._client(user).patch(
+            f"/api/v1/people/contacts/{contact.id}/",
+            {"first_name": "Hacked"},
+            format="json",
+        )
+        assert response.status_code == 404, response.content

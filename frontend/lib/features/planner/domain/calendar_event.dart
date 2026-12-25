@@ -1,4 +1,5 @@
-﻿import '../../../core/utils/parsing.dart';
+import '../../../core/utils/parsing.dart';
+import '../../relations/domain/relations.dart' show areaFieldsFromJson;
 
 enum CalendarEventType {
   personal('personal'),
@@ -12,8 +13,9 @@ enum CalendarEventType {
   const CalendarEventType(this.wire);
   final String wire;
 
-  static CalendarEventType fromWire(String? value) => CalendarEventType.values
-      .firstWhere((e) => e.wire == value, orElse: () => CalendarEventType.other);
+  static CalendarEventType fromWire(String? value) =>
+      CalendarEventType.values.firstWhere((e) => e.wire == value,
+          orElse: () => CalendarEventType.other);
 }
 
 enum CalendarEventStatus {
@@ -24,8 +26,9 @@ enum CalendarEventStatus {
   const CalendarEventStatus(this.wire);
   final String wire;
 
-  static CalendarEventStatus fromWire(String? value) => CalendarEventStatus.values
-      .firstWhere((e) => e.wire == value, orElse: () => CalendarEventStatus.confirmed);
+  static CalendarEventStatus fromWire(String? value) =>
+      CalendarEventStatus.values.firstWhere((e) => e.wire == value,
+          orElse: () => CalendarEventStatus.confirmed);
 }
 
 /// Mirrors `CalendarEventSerializer` and tolerates the raw
@@ -53,6 +56,10 @@ class CalendarEvent {
     this.habitId,
     this.habitTitle,
     this.durationMinutes,
+    this.areaId,
+    this.areaName,
+    this.areaColor,
+    this.projectId,
     this.createdAt,
     this.updatedAt,
   });
@@ -76,6 +83,10 @@ class CalendarEvent {
   final String? habitId;
   final String? habitTitle;
   final int? durationMinutes;
+  final String? areaId;
+  final String? areaName;
+  final String? areaColor;
+  final String? projectId;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -85,7 +96,12 @@ class CalendarEvent {
     // DTO shape has no duration field (it is a property); derive it.
     final durationMinutes = parseApiDurationMinutes(json['duration']) ??
         (start != null && end != null ? end.difference(start).inMinutes : null);
+    final (areaId, areaName, areaColor) = areaFieldsFromJson(json);
     return CalendarEvent(
+      areaId: areaId,
+      areaName: areaName,
+      areaColor: areaColor,
+      projectId: stringOrNull(json['project_id'] ?? json['project']),
       id: (json['id'] ?? '').toString(),
       title: (json['title'] ?? '').toString(),
       description: (json['description'] ?? '').toString(),
@@ -98,8 +114,9 @@ class CalendarEvent {
       contactIds: stringIdList(json['contacts'] ?? json['contact_ids']),
       status: CalendarEventStatus.fromWire(json['status']?.toString()),
       recurrenceRule: stringOrNull(json['recurrence_rule']),
-      recurrenceExceptions: (json['recurrence_exceptions'] as List<dynamic>? ?? const [])
-          .toList(growable: false),
+      recurrenceExceptions:
+          (json['recurrence_exceptions'] as List<dynamic>? ?? const [])
+              .toList(growable: false),
       reminderMinutes: (json['reminder_minutes'] as List<dynamic>? ?? const [])
           .map((e) => intOrNull(e))
           .whereType<int>()
@@ -130,6 +147,10 @@ class CalendarEventDraft {
     this.recurrenceRule,
     this.reminderMinutes = const [],
     this.taskId,
+    this.contactIds = const [],
+    this.habitId,
+    this.areaId,
+    this.projectId,
   });
 
   final String title;
@@ -144,6 +165,10 @@ class CalendarEventDraft {
   final String? recurrenceRule;
   final List<int> reminderMinutes;
   final String? taskId;
+  final List<String> contactIds;
+  final String? habitId;
+  final String? areaId;
+  final String? projectId;
 
   Map<String, dynamic> toJson() => {
         'title': title.trim(),
@@ -158,5 +183,11 @@ class CalendarEventDraft {
         'recurrence_rule': recurrenceRule,
         'reminder_minutes': reminderMinutes,
         'task': taskId,
+        'contacts': contactIds,
+        'contact_ids': contactIds,
+        'habit': habitId,
+        'habit_id': habitId,
+        'area_id': areaId,
+        'project_id': projectId,
       };
 }

@@ -2,7 +2,8 @@ import '../../../app/localization/generated/app_localizations.dart';
 import '../../../core/design_system/components/surfaces.dart';
 import '../domain/contact.dart';
 
-String relationshipTypeLabel(AppLocalizations l10n, RelationshipType value) => switch (value) {
+String relationshipTypeLabel(AppLocalizations l10n, RelationshipType value) =>
+    switch (value) {
       RelationshipType.family => l10n.peopleRelationshipFamily,
       RelationshipType.friend => l10n.peopleRelationshipFriend,
       RelationshipType.colleague => l10n.peopleRelationshipColleague,
@@ -20,7 +21,8 @@ BadgeTone relationshipTypeTone(RelationshipType value) => switch (value) {
       RelationshipType.other => BadgeTone.neutral,
     };
 
-String interactionTypeLabel(AppLocalizations l10n, InteractionType value) => switch (value) {
+String interactionTypeLabel(AppLocalizations l10n, InteractionType value) =>
+    switch (value) {
       InteractionType.call => l10n.peopleInteractionTypeCall,
       InteractionType.meeting => l10n.peopleInteractionTypeMeeting,
       InteractionType.message => l10n.peopleInteractionTypeMessage,
@@ -38,7 +40,8 @@ BadgeTone interactionTypeTone(InteractionType value) => switch (value) {
       InteractionType.other => BadgeTone.neutral,
     };
 
-String contactEventTypeLabel(AppLocalizations l10n, ContactEventType value) => switch (value) {
+String contactEventTypeLabel(AppLocalizations l10n, ContactEventType value) =>
+    switch (value) {
       ContactEventType.meeting => l10n.peopleEventTypeMeeting,
       ContactEventType.appointment => l10n.peopleEventTypeAppointment,
       ContactEventType.workSchedule => l10n.peopleEventTypeWorkSchedule,
@@ -56,7 +59,8 @@ BadgeTone contactEventTypeTone(ContactEventType value) => switch (value) {
       ContactEventType.other => BadgeTone.neutral,
     };
 
-String eventSourceLabel(AppLocalizations l10n, ContactEventSource value) => switch (value) {
+String eventSourceLabel(AppLocalizations l10n, ContactEventSource value) =>
+    switch (value) {
       ContactEventSource.confirmed => l10n.peopleSourceConfirmed,
       ContactEventSource.estimated => l10n.peopleSourceEstimated,
       ContactEventSource.assumed => l10n.peopleSourceAssumed,
@@ -68,7 +72,8 @@ BadgeTone eventSourceTone(ContactEventSource value) => switch (value) {
       ContactEventSource.assumed => BadgeTone.neutral,
     };
 
-String availabilityTypeLabel(AppLocalizations l10n, AvailabilityType value) => switch (value) {
+String availabilityTypeLabel(AppLocalizations l10n, AvailabilityType value) =>
+    switch (value) {
       AvailabilityType.free => l10n.peopleAvailabilityFree,
       AvailabilityType.busy => l10n.peopleAvailabilityBusy,
       AvailabilityType.unknown => l10n.peopleAvailabilityUnknown,

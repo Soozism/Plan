@@ -2,7 +2,8 @@ import '../../../app/localization/generated/app_localizations.dart';
 import '../../../core/design_system/components/surfaces.dart';
 import '../domain/habit.dart';
 
-String habitStatusLabel(AppLocalizations l10n, HabitStatus status) => switch (status) {
+String habitStatusLabel(AppLocalizations l10n, HabitStatus status) =>
+    switch (status) {
       HabitStatus.active => l10n.habitsStatusActive,
       HabitStatus.paused => l10n.habitsStatusPaused,
       HabitStatus.completed => l10n.habitsStatusCompleted,
@@ -16,27 +17,31 @@ BadgeTone habitStatusTone(HabitStatus status) => switch (status) {
       HabitStatus.archived => BadgeTone.neutral,
     };
 
-String habitScheduleTypeLabel(AppLocalizations l10n, HabitScheduleType type) => switch (type) {
+String habitScheduleTypeLabel(AppLocalizations l10n, HabitScheduleType type) =>
+    switch (type) {
       HabitScheduleType.daily => l10n.habitsScheduleDaily,
       HabitScheduleType.weekly => l10n.habitsScheduleWeekly,
       HabitScheduleType.monthly => l10n.habitsScheduleMonthly,
       HabitScheduleType.customRrule => l10n.habitsScheduleCustom,
     };
 
-String habitFrequencyLabel(AppLocalizations l10n, HabitFrequency frequency) => switch (frequency) {
+String habitFrequencyLabel(AppLocalizations l10n, HabitFrequency frequency) =>
+    switch (frequency) {
       HabitFrequency.daily => l10n.habitsFrequencyDaily,
       HabitFrequency.weekly => l10n.habitsFrequencyWeekly,
       HabitFrequency.monthly => l10n.habitsFrequencyMonthly,
       HabitFrequency.custom => l10n.habitsFrequencyCustom,
     };
 
-String habitGoalTypeLabel(AppLocalizations l10n, HabitGoalType type) => switch (type) {
+String habitGoalTypeLabel(AppLocalizations l10n, HabitGoalType type) =>
+    switch (type) {
       HabitGoalType.streak => l10n.habitsGoalTypeStreak,
       HabitGoalType.targetCount => l10n.habitsGoalTypeTargetCount,
       HabitGoalType.consistency => l10n.habitsGoalTypeConsistency,
     };
 
-String completionStatusLabel(AppLocalizations l10n, CompletionStatus status) => switch (status) {
+String completionStatusLabel(AppLocalizations l10n, CompletionStatus status) =>
+    switch (status) {
       CompletionStatus.pending => l10n.habitsCompletionPending,
       CompletionStatus.completed => l10n.habitsCompletionCompleted,
       CompletionStatus.skipped => l10n.habitsCompletionSkipped,
@@ -63,8 +68,10 @@ String habitWeekdayLabel(AppLocalizations l10n, int day) => switch (day) {
 /// Human schedule summary for list rows (display only, no metric math).
 String habitScheduleSummary(AppLocalizations l10n, HabitSchedule schedule) {
   final base = habitScheduleTypeLabel(l10n, schedule.scheduleType);
-  if (schedule.scheduleType == HabitScheduleType.weekly && schedule.weekdays.isNotEmpty) {
-    final days = schedule.weekdays.map((d) => habitWeekdayLabel(l10n, d)).join(', ');
+  if (schedule.scheduleType == HabitScheduleType.weekly &&
+      schedule.weekdays.isNotEmpty) {
+    final days =
+        schedule.weekdays.map((d) => habitWeekdayLabel(l10n, d)).join(', ');
     return '$base · $days';
   }
   if (schedule.interval > 1) {

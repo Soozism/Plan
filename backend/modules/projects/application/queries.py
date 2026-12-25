@@ -25,6 +25,7 @@ class ListProjectsQuery(Query):
     status: Optional[List[ProjectStatus]] = None
     priority: Optional[List[ProjectPriority]] = None
     search: Optional[str] = None
+    area_id: Optional[uuid.UUID] = None
     ordering: List[str] = field(default_factory=lambda: ["-created_at"])
 
 

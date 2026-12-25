@@ -1,4 +1,5 @@
 import '../../../core/utils/parsing.dart';
+import '../../relations/domain/relations.dart';
 
 enum RelationshipType {
   family('family'),
@@ -11,8 +12,8 @@ enum RelationshipType {
   const RelationshipType(this.wire);
   final String wire;
 
-  static RelationshipType fromWire(String? value) =>
-      RelationshipType.values.firstWhere((e) => e.wire == value, orElse: () => RelationshipType.other);
+  static RelationshipType fromWire(String? value) => RelationshipType.values
+      .firstWhere((e) => e.wire == value, orElse: () => RelationshipType.other);
 }
 
 enum AvailabilityType {
@@ -24,7 +25,8 @@ enum AvailabilityType {
   final String wire;
 
   static AvailabilityType fromWire(String? value) =>
-      AvailabilityType.values.firstWhere((e) => e.wire == value, orElse: () => AvailabilityType.unknown);
+      AvailabilityType.values.firstWhere((e) => e.wire == value,
+          orElse: () => AvailabilityType.unknown);
 }
 
 enum ContactEventType {
@@ -38,8 +40,8 @@ enum ContactEventType {
   const ContactEventType(this.wire);
   final String wire;
 
-  static ContactEventType fromWire(String? value) =>
-      ContactEventType.values.firstWhere((e) => e.wire == value, orElse: () => ContactEventType.other);
+  static ContactEventType fromWire(String? value) => ContactEventType.values
+      .firstWhere((e) => e.wire == value, orElse: () => ContactEventType.other);
 }
 
 enum InteractionType {
@@ -53,8 +55,8 @@ enum InteractionType {
   const InteractionType(this.wire);
   final String wire;
 
-  static InteractionType fromWire(String? value) =>
-      InteractionType.values.firstWhere((e) => e.wire == value, orElse: () => InteractionType.note);
+  static InteractionType fromWire(String? value) => InteractionType.values
+      .firstWhere((e) => e.wire == value, orElse: () => InteractionType.note);
 }
 
 enum ContactEventSource {
@@ -66,7 +68,8 @@ enum ContactEventSource {
   final String wire;
 
   static ContactEventSource fromWire(String? value) =>
-      ContactEventSource.values.firstWhere((e) => e.wire == value, orElse: () => ContactEventSource.assumed);
+      ContactEventSource.values.firstWhere((e) => e.wire == value,
+          orElse: () => ContactEventSource.assumed);
 }
 
 List<String> _stringList(dynamic value) => stringIdList(value);
@@ -79,7 +82,8 @@ DateTime? _parseDate(dynamic value) {
   final head = raw.length >= 10 ? raw.substring(0, 10) : raw;
   if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(head)) {
     final parts = head.split('-');
-    return DateTime(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
+    return DateTime(
+        int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
   }
   return parseApiDateTime(value);
 }
@@ -109,9 +113,22 @@ class Contact {
     this.tags = const [],
     this.groupIds = const [],
     this.category,
+    this.areaId,
+    this.areaName,
+    this.areaColor,
+    this.tagIds = const [],
+    this.rollup,
     this.archivedAt,
     this.createdAt,
     this.updatedAt,
+    this.cadenceDays,
+    this.lastTouch,
+    this.nextDue,
+    this.cadenceStatus,
+    this.openPromise = '',
+    this.context = '',
+    this.amount,
+    this.currencyCode,
   });
 
   final String id;
@@ -132,6 +149,21 @@ class Contact {
   final List<String> tags;
   final List<String> groupIds;
   final String? category;
+  final String? areaId;
+  final String? areaName;
+  final String? areaColor;
+  final List<String> tagIds;
+  final Rollup? rollup;
+
+  /// Phase 2 cadence (46) + money attached to person (10).
+  final int? cadenceDays;
+  final DateTime? lastTouch;
+  final DateTime? nextDue;
+  final String? cadenceStatus;
+  final String openPromise;
+  final String context;
+  final String? amount;
+  final String? currencyCode;
   final DateTime? archivedAt;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -145,9 +177,11 @@ class Contact {
   factory Contact.fromJson(Map<String, dynamic> json) {
     final archivedAt = parseApiDateTime(json['archived_at']);
     final rawCategory = json['category'] ?? json['category_id'];
+    final (areaId, areaName, areaColor) = areaFieldsFromJson(json);
     return Contact(
       id: (json['id'] ?? '').toString(),
-      ownerId: stringOrNull(json['owner']) ?? stringOrNull(json['owner_id']) ?? '',
+      ownerId:
+          stringOrNull(json['owner']) ?? stringOrNull(json['owner_id']) ?? '',
       firstName: (json['first_name'] ?? '').toString(),
       lastName: (json['last_name'] ?? '').toString(),
       displayName: (json['display_name'] ?? '').toString(),
@@ -156,16 +190,34 @@ class Contact {
       address: (json['address'] ?? '').toString(),
       birthday: _parseDate(json['birthday']),
       timezone: stringOrNull(json['timezone']) ?? 'UTC',
-      relationshipType: RelationshipType.fromWire(json['relationship_type']?.toString()),
+      relationshipType:
+          RelationshipType.fromWire(json['relationship_type']?.toString()),
       description: (json['description'] ?? '').toString(),
       notes: (json['notes'] ?? '').toString(),
       isFavorite: boolOr(json['is_favorite']),
-      isArchived: json['is_archived'] is bool ? json['is_archived'] as bool : archivedAt != null,
+      isArchived: json['is_archived'] is bool
+          ? json['is_archived'] as bool
+          : archivedAt != null,
       tags: _stringList(json['tags'] ?? json['tag_ids']),
       groupIds: _stringList(json['group_ids'] ?? json['groups']),
       category: rawCategory is Map
-          ? (stringOrNull(rawCategory['name']) ?? stringOrNull(rawCategory['id']))
+          ? (stringOrNull(rawCategory['name']) ??
+              stringOrNull(rawCategory['id']))
           : stringOrNull(rawCategory),
+      areaId: areaId,
+      areaName: areaName,
+      areaColor: areaColor,
+      tagIds: stringIdList(json['tag_ids'] ?? json['tags']),
+      rollup: Rollup.fromJsonOrNull(json['rollup']),
+      cadenceDays: intOrNull(json['cadence_days']),
+      lastTouch:
+          parseApiDateTime(json['last_touch'] ?? json['last_contact_at']),
+      nextDue: parseApiDateTime(json['next_due'] ?? json['next_contact_due']),
+      cadenceStatus: stringOrNull(json['cadence_status']),
+      openPromise: (json['open_promise'] ?? '').toString(),
+      context: (json['context'] ?? '').toString(),
+      amount: json['amount']?.toString(),
+      currencyCode: stringOrNull(json['currency_code'] ?? json['currency']),
       archivedAt: archivedAt,
       createdAt: parseApiDateTime(json['created_at']),
       updatedAt: parseApiDateTime(json['updated_at']),
@@ -188,6 +240,9 @@ class ContactDraft {
     this.description = '',
     this.notes = '',
     this.isFavorite = false,
+    this.areaId,
+    this.tagIds = const [],
+    this.cadenceDays,
   });
 
   final String firstName;
@@ -201,6 +256,9 @@ class ContactDraft {
   final String description;
   final String notes;
   final bool isFavorite;
+  final String? areaId;
+  final List<String> tagIds;
+  final int? cadenceDays;
 
   Map<String, dynamic> toJson() => {
         'first_name': firstName.trim(),
@@ -214,6 +272,9 @@ class ContactDraft {
         'description': description.trim(),
         'notes': notes.trim(),
         'is_favorite': isFavorite,
+        'area_id': areaId,
+        'tag_ids': tagIds,
+        if (cadenceDays != null) 'cadence_days': cadenceDays,
       };
 }
 
@@ -243,11 +304,14 @@ class ContactGroup {
 
   factory ContactGroup.fromJson(Map<String, dynamic> json) => ContactGroup(
         id: (json['id'] ?? '').toString(),
-        ownerId: stringOrNull(json['owner']) ?? stringOrNull(json['owner_id']) ?? '',
+        ownerId:
+            stringOrNull(json['owner']) ?? stringOrNull(json['owner_id']) ?? '',
         name: (json['name'] ?? '').toString(),
         description: (json['description'] ?? '').toString(),
         color: stringOrNull(json['color']) ?? '#6366f1',
-        memberCount: intOrNull(json['member_count']) ?? intOrNull(json['contact_count']) ?? 0,
+        memberCount: intOrNull(json['member_count']) ??
+            intOrNull(json['contact_count']) ??
+            0,
         contacts: (json['contacts'] as List<dynamic>? ?? const [])
             .whereType<Map>()
             .map((e) => Contact.fromJson(Map<String, dynamic>.from(e)))
@@ -258,7 +322,8 @@ class ContactGroup {
 }
 
 class ContactGroupDraft {
-  const ContactGroupDraft({this.name = '', this.description = '', this.color = '#6366f1'});
+  const ContactGroupDraft(
+      {this.name = '', this.description = '', this.color = '#6366f1'});
 
   final String name;
   final String description;
@@ -307,7 +372,9 @@ class ContactEvent {
 
   factory ContactEvent.fromJson(Map<String, dynamic> json) => ContactEvent(
         id: (json['id'] ?? '').toString(),
-        contactId: stringOrNull(json['contact']) ?? stringOrNull(json['contact_id']) ?? '',
+        contactId: stringOrNull(json['contact']) ??
+            stringOrNull(json['contact_id']) ??
+            '',
         title: (json['title'] ?? '').toString(),
         description: (json['description'] ?? '').toString(),
         eventType: ContactEventType.fromWire(json['event_type']?.toString()),
@@ -401,15 +468,19 @@ class Interaction {
     } else if (followUpDate != null) {
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
-      final date = DateTime(followUpDate.year, followUpDate.month, followUpDate.day);
+      final date =
+          DateTime(followUpDate.year, followUpDate.month, followUpDate.day);
       due = !date.isAfter(today);
     } else {
       due = false;
     }
     return Interaction(
       id: (json['id'] ?? '').toString(),
-      contactId: stringOrNull(json['contact']) ?? stringOrNull(json['contact_id']) ?? '',
-      interactionType: InteractionType.fromWire(json['interaction_type']?.toString()),
+      contactId: stringOrNull(json['contact']) ??
+          stringOrNull(json['contact_id']) ??
+          '',
+      interactionType:
+          InteractionType.fromWire(json['interaction_type']?.toString()),
       title: (json['title'] ?? '').toString(),
       description: (json['description'] ?? '').toString(),
       occurredAt: parseApiDateTime(json['occurred_at']),
@@ -448,12 +519,14 @@ class InteractionDraft {
         'title': title.trim(),
         'description': description.trim(),
         'occurred_at': formatApiDateTime(occurredAt),
-        'follow_up_date': followUpDate == null ? null : formatApiDate(followUpDate!),
+        'follow_up_date':
+            followUpDate == null ? null : formatApiDate(followUpDate!),
         'follow_up_notes': followUpNotes.trim(),
       };
 
   /// `InteractionUpdateSerializer` does not accept the contact link.
-  Map<String, dynamic> toUpdateJson() => Map<String, dynamic>.from(toJson())..remove('contact');
+  Map<String, dynamic> toUpdateJson() =>
+      Map<String, dynamic>.from(toJson())..remove('contact');
 }
 
 /// Weekly availability rule. `weekday` is 0=Monday .. 6=Sunday.
@@ -484,13 +557,17 @@ class AvailabilityRule {
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
-  factory AvailabilityRule.fromJson(Map<String, dynamic> json) => AvailabilityRule(
+  factory AvailabilityRule.fromJson(Map<String, dynamic> json) =>
+      AvailabilityRule(
         id: (json['id'] ?? '').toString(),
-        contactId: stringOrNull(json['contact']) ?? stringOrNull(json['contact_id']) ?? '',
+        contactId: stringOrNull(json['contact']) ??
+            stringOrNull(json['contact_id']) ??
+            '',
         weekday: intOrNull(json['weekday']) ?? 0,
         startTime: stringOrNull(json['start_time']) ?? '',
         endTime: stringOrNull(json['end_time']) ?? '',
-        availabilityType: AvailabilityType.fromWire(json['availability_type']?.toString()),
+        availabilityType:
+            AvailabilityType.fromWire(json['availability_type']?.toString()),
         validFrom: _parseDate(json['valid_from']),
         validUntil: _parseDate(json['valid_until']),
         source: ContactEventSource.fromWire(json['source']?.toString()),

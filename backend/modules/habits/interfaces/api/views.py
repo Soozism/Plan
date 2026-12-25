@@ -19,7 +19,84 @@ from modules.habits.domain.exceptions import (
 )
 
 
-class HabitViewSet(viewsets.ModelViewSet):
+
+class DomainErrorMixin:
+    """Map domain/input errors to 4xx instead of unhandled 500s.
+
+    Services raise DomainError subclasses, invalid enum/date/UUID query
+    params raise ValueError/Django ValidationError, and unique-constraint
+    clashes raise IntegrityError; none of these were handled, so they
+    surfaced as 500s.
+    """
+
+    def handle_exception(self, exc):
+        from decimal import InvalidOperation
+
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        from django.db import IntegrityError
+
+        from shared.domain.exceptions import ConflictError, DomainError, NotFoundError
+
+        if isinstance(exc, NotFoundError):
+            return Response({"error": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        if isinstance(exc, ConflictError):
+            return Response({"error": str(exc)}, status=status.HTTP_409_CONFLICT)
+        if isinstance(exc, DomainError):
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        if isinstance(exc, IntegrityError):
+            return Response(
+                {"error": "The request conflicts with existing data."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        if isinstance(exc, (ValueError, DjangoValidationError, InvalidOperation)):
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return super().handle_exception(exc)
+
+
+def _list_response(request, serializer_factory, items):
+    """Standard list envelope honouring ?ordering=, ?page=, ?page_size=.
+
+    Custom list() methods bypass DRF pagination/ordering entirely, so
+    those params were silently ignored. Without params the full list is
+    returned (what the frontend expects); ordering on an unknown field
+    is a 400, not a 500.
+    """
+    items = list(items)
+    ordering = request.query_params.get("ordering")
+    if ordering:
+        field = ordering.lstrip("-")
+        if items and not hasattr(items[0], field):
+            raise ValueError(f"Cannot order by '{field}'")
+        def sort_key(item):
+            value = getattr(item, field, None)
+            return (value is None, getattr(value, "value", value))
+        items.sort(key=sort_key, reverse=ordering.startswith("-"))
+    total = len(items)
+    page_param = request.query_params.get("page")
+    page_size_param = request.query_params.get("page_size")
+    if page_param is None and page_size_param is None:
+        page, page_size, page_items = 1, total, items
+    else:
+        page = int(page_param) if page_param is not None else 1
+        page_size = int(page_size_param) if page_size_param is not None else 20
+        if page < 1 or page_size < 1:
+            raise ValueError("page and page_size must be positive")
+        page_size = min(page_size, 100)
+        start = (page - 1) * page_size
+        page_items = items[start:start + page_size]
+    total_pages = (total + page_size - 1) // page_size if page_size else 1
+    return Response({
+        "items": serializer_factory(page_items, many=True).data,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "has_next": page < total_pages,
+        "has_previous": page > 1,
+    })
+
+
+class HabitViewSet(DomainErrorMixin, viewsets.ModelViewSet):
     """Habit viewset."""
 
     serializer_class = HabitSerializer
@@ -41,16 +118,11 @@ class HabitViewSet(viewsets.ModelViewSet):
             schedule_type=request.query_params.get("schedule_type"),
             start_date=request.query_params.get("start_date"),
             end_date=request.query_params.get("end_date"),
+            area_id=(request.query_params.get("area_id")
+                     or request.query_params.get("area")),
         )
         response = self.service.list_habits(query)
-        serializer = self.get_serializer(response.items, many=True)
-        return Response({
-            "items": serializer.data,
-            "total": response.total,
-            "page": response.page,
-            "page_size": response.page_size,
-            "total_pages": response.total_pages,
-        })
+        return _list_response(request, self.get_serializer, response.items)
 
     def retrieve(self, request, *args, **kwargs):
         habit = self.get_object()
@@ -86,6 +158,7 @@ class HabitViewSet(viewsets.ModelViewSet):
         command = UpdateHabitCommand(
             habit_id=habit.id,
             owner_id=request.user.id,
+            fields_set=set(serializer.validated_data.keys()),
             **serializer.validated_data,
         )
         try:
@@ -143,7 +216,7 @@ class HabitViewSet(viewsets.ModelViewSet):
             completion = self.service.skip_habit(command)
             output_serializer = HabitCompletionSerializer(completion)
             return Response(output_serializer.data, status=status.HTTP_201_CREATED)
-        except (HabitNotDueError, DuplicateCompletionError) as e:
+        except (HabitStatusError, HabitNotDueError, DuplicateCompletionError) as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=True, methods=["post"])
@@ -185,6 +258,59 @@ class HabitViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
     @action(detail=True, methods=["get"])
+    def heatmap(self, request, pk=None):
+        """GET /habits/habits/{id}/heatmap/?year_jalali=1405 (21)."""
+        from modules.relations.application.phase2 import habit_heatmap
+        habit = self.get_object()
+        raw = (request.query_params.get("year_jalali")
+               or request.query_params.get("jalali_year")
+               or request.query_params.get("year"))
+        try:
+            year = int(raw) if raw else None
+        except ValueError:
+            return Response({"error": "year_jalali must be an integer"},
+                            status=status.HTTP_400_BAD_REQUEST)
+        return Response(habit_heatmap(request.user, habit, jalali_year=year))
+
+    @action(detail=True, methods=["post"])
+    def freeze(self, request, pk=None):
+        return self._freeze_rest(request, pk, freeze=True)
+
+    @action(detail=True, methods=["post"])
+    def rest(self, request, pk=None):
+        return self._freeze_rest(request, pk, freeze=False)
+
+    def _freeze_rest(self, request, pk, freeze):
+        from datetime import date as _date
+        from modules.habits.infrastructure.models import (
+            HabitCompletionRecord)
+        habit = self.get_object()
+        raw = request.data.get("date") or request.data.get("completion_date")
+        try:
+            day = _date.fromisoformat(raw) if raw else _date.today()
+        except ValueError:
+            return Response({"error": "date must be YYYY-MM-DD"},
+                            status=status.HTTP_400_BAD_REQUEST)
+        record, _ = HabitCompletionRecord.objects.update_or_create(
+            owner=request.user, habit=habit, completion_date=day,
+            defaults={"status": "skipped", "is_freeze": freeze,
+                      "is_rest": not freeze,
+                      "notes": request.data.get("notes", "")})
+        return Response({
+            "habit_id": str(habit.id), "date": day.isoformat(),
+            "status": "freeze" if freeze else "rest",
+            "is_freeze": record.is_freeze, "is_rest": record.is_rest,
+        }, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["get"])
+    def waitlist(self, request):
+        habits = self.get_queryset().filter(waitlisted=True)
+        return Response([{
+            "id": str(h.id), "title": h.title, "status": h.status,
+            "waitlisted": True, "kind": h.kind,
+        } for h in habits])
+
+    @action(detail=True, methods=["get"])
     def statistics(self, request, pk=None):
         habit = self.get_object()
         query = GetHabitStatisticsQuery(habit_id=habit.id, owner_id=request.user.id)
@@ -205,11 +331,7 @@ class HabitViewSet(viewsets.ModelViewSet):
             end_date=end_date,
         )
         response = self.service.get_habit_completions(query)
-        serializer = HabitCompletionSerializer(response.items, many=True)
-        return Response({
-            "items": serializer.data,
-            "total": response.total,
-        })
+        return _list_response(request, HabitCompletionSerializer, response.items)
 
     @action(detail=False, methods=["get"])
     def due_today(self, request):

@@ -10,6 +10,11 @@ router.register(r"projects", ProjectViewSet, basename="projects")
 router.register(r"project-nodes", ProjectNodeViewSet, basename="project-nodes")
 router.register(r"milestones", MilestoneViewSet, basename="milestones")
 
+from modules.relations.interfaces.api.phase3_views import ProjectHealthView
+
 urlpatterns = [
+    # Phase 3 (37).
+    path("projects/<uuid:pk>/health-checkins/",
+         ProjectHealthView.as_view(), name="projects-health-checkins"),
     path("", include(router.urls)),
 ]

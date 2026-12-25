@@ -70,7 +70,8 @@ class Paged<T> {
         .toList(growable: false);
     final total = (json['total'] as num?)?.toInt() ?? items.length;
     final page = (json['page'] as num?)?.toInt() ?? 1;
-    final pageSize = (json['page_size'] as num?)?.toInt() ?? (items.isEmpty ? 20 : items.length);
+    final pageSize = (json['page_size'] as num?)?.toInt() ??
+        (items.isEmpty ? 20 : items.length);
     final totalPages = (json['total_pages'] as num?)?.toInt() ??
         (pageSize == 0 ? 0 : (total / pageSize).ceil());
     final hasNext = json['has_next'] as bool? ?? (page * pageSize < total);

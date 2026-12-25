@@ -60,10 +60,16 @@ class PeopleController extends AsyncNotifier<PeopleListState> {
   Future<void> refresh() async {
     state = await AsyncValue.guard(() => _fetch(_query));
   }
+
+  String? get areaId => _query.areaId;
+
+  Future<void> setAreaFilter(String? areaId) =>
+      applyFilter(_query.copyWith(areaId: areaId, clearArea: areaId == null));
 }
 
 final peopleControllerProvider =
-    AsyncNotifierProvider<PeopleController, PeopleListState>(PeopleController.new);
+    AsyncNotifierProvider<PeopleController, PeopleListState>(
+        PeopleController.new);
 
 /// Everything the detail page renders: contact plus its history, events and
 /// weekly availability rules.
@@ -86,7 +92,8 @@ T _must<T>(ApiResult<T> result) => switch (result) {
       ApiFailure(:final error) => throw error,
     };
 
-final contactDetailProvider = FutureProvider.autoDispose.family<ContactDetailData, String>((ref, contactId) async {
+final contactDetailProvider = FutureProvider.autoDispose
+    .family<ContactDetailData, String>((ref, contactId) async {
   ref.watch(sessionEpochProvider);
   final repo = ref.read(peopleRepositoryProvider);
   final contact = _must(await repo.getContact(contactId));
@@ -103,7 +110,8 @@ final contactDetailProvider = FutureProvider.autoDispose.family<ContactDetailDat
 
 // Contact mutations -----------------------------------------------------------
 
-Future<AppError?> saveContact(WidgetRef ref, {Contact? existing, required ContactDraft draft}) async {
+Future<AppError?> saveContact(WidgetRef ref,
+    {Contact? existing, required ContactDraft draft}) async {
   final repo = ref.read(peopleRepositoryProvider);
   final res = existing == null
       ? await repo.createContact(draft)
@@ -127,9 +135,12 @@ Future<AppError?> deleteContact(WidgetRef ref, String id) async {
   return null;
 }
 
-Future<AppError?> setContactArchived(WidgetRef ref, String id, {required bool archived}) async {
+Future<AppError?> setContactArchived(WidgetRef ref, String id,
+    {required bool archived}) async {
   final repo = ref.read(peopleRepositoryProvider);
-  final res = archived ? await repo.archiveContact(id) : await repo.unarchiveContact(id);
+  final res = archived
+      ? await repo.archiveContact(id)
+      : await repo.unarchiveContact(id);
   if (res.errorOrNull != null) {
     return res.errorOrNull;
   }
@@ -174,7 +185,8 @@ Future<AppError?> deleteInteraction(
   required String contactId,
   required String interactionId,
 }) async {
-  final res = await ref.read(peopleRepositoryProvider).deleteInteraction(interactionId);
+  final res =
+      await ref.read(peopleRepositoryProvider).deleteInteraction(interactionId);
   if (res.errorOrNull != null) {
     return res.errorOrNull;
   }
@@ -189,7 +201,8 @@ Future<AppError?> saveContactEvent(
   required String contactId,
   required ContactEventDraft draft,
 }) async {
-  final res = await ref.read(peopleRepositoryProvider).createContactEvent(draft);
+  final res =
+      await ref.read(peopleRepositoryProvider).createContactEvent(draft);
   if (res.errorOrNull != null) {
     return res.errorOrNull;
   }
@@ -202,7 +215,8 @@ Future<AppError?> deleteContactEvent(
   required String contactId,
   required String eventId,
 }) async {
-  final res = await ref.read(peopleRepositoryProvider).deleteContactEvent(eventId);
+  final res =
+      await ref.read(peopleRepositoryProvider).deleteContactEvent(eventId);
   if (res.errorOrNull != null) {
     return res.errorOrNull;
   }
@@ -217,7 +231,8 @@ Future<AppError?> saveAvailabilityRule(
   required String contactId,
   required AvailabilityRuleDraft draft,
 }) async {
-  final res = await ref.read(peopleRepositoryProvider).createAvailabilityRule(draft);
+  final res =
+      await ref.read(peopleRepositoryProvider).createAvailabilityRule(draft);
   if (res.errorOrNull != null) {
     return res.errorOrNull;
   }
@@ -230,7 +245,8 @@ Future<AppError?> deleteAvailabilityRule(
   required String contactId,
   required String ruleId,
 }) async {
-  final res = await ref.read(peopleRepositoryProvider).deleteAvailabilityRule(ruleId);
+  final res =
+      await ref.read(peopleRepositoryProvider).deleteAvailabilityRule(ruleId);
   if (res.errorOrNull != null) {
     return res.errorOrNull;
   }

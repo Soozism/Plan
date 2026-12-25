@@ -35,6 +35,9 @@ class AccountDTO(BaseDTO):
     is_active: bool
     is_hidden: bool
     sort_order: int
+    area_id: Optional[uuid.UUID] = None
+    area_name: Optional[str] = None
+    area_color: Optional[str] = None
     last_synced: Optional[datetime]
     created_at: datetime
     updated_at: datetime
@@ -65,6 +68,7 @@ class PayeeDTO(BaseDTO):
     address: str
     notes: str
     is_active: bool
+    contact_id: Optional[uuid.UUID] = None
     created_at: datetime
     updated_at: datetime
 
@@ -85,6 +89,9 @@ class CategoryDTO(BaseDTO):
     icon: str
     is_active: bool
     sort_order: int
+    area_id: Optional[uuid.UUID] = None
+    area_name: Optional[str] = None
+    area_color: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     children: List["CategoryDTO"] = []
@@ -171,6 +178,14 @@ class TransactionDTO(BaseDTO):
     is_reconciled: bool
     reconciled_at: Optional[datetime]
     paired_transaction_id: Optional[uuid.UUID]
+    project_id: Optional[uuid.UUID] = None
+    goal_id: Optional[uuid.UUID] = None
+    contact_id: Optional[uuid.UUID] = None
+    area_id: Optional[uuid.UUID] = None
+    area_name: Optional[str] = None
+    area_color: Optional[str] = None
+    recurring_template_id: Optional[uuid.UUID] = None
+    payee_contact_id: Optional[uuid.UUID] = None
     created_at: datetime
     updated_at: datetime
 
@@ -242,6 +257,9 @@ class BudgetDTO(BaseDTO):
     name: str
     category_id: Optional[uuid.UUID]
     category_name: Optional[str]
+    area_id: Optional[uuid.UUID] = None
+    area_name: Optional[str] = None
+    area_color: Optional[str] = None
     amount: Decimal
     currency_code: str
     period: BudgetPeriod
@@ -251,6 +269,13 @@ class BudgetDTO(BaseDTO):
     rollover: bool
     alert_threshold: Decimal
     description: str
+    goal_id: Optional[uuid.UUID] = None
+    project_id: Optional[uuid.UUID] = None
+    spent: Optional[Decimal] = None
+    remaining: Optional[Decimal] = None
+    percent_used: Optional[float] = None
+    funding_status: str = ""
+    alert: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -306,6 +331,9 @@ class RecurringTransactionDTO(BaseDTO):
     status: RecurringTransactionStatus
     last_generated: Optional[date]
     last_error: str
+    project_id: Optional[uuid.UUID] = None
+    goal_id: Optional[uuid.UUID] = None
+    contact_id: Optional[uuid.UUID] = None
     created_at: datetime
     updated_at: datetime
 
@@ -378,7 +406,7 @@ class CashFlowDTO(BaseDTO):
     total_income: Decimal = Decimal("0")
     total_expenses: Decimal = Decimal("0")
     net_cash_flow: Decimal = Decimal("0")
-    currency_code: str = "USD"
+    currency_code: str = "IRR"
 
 
 class CategorySpendingDTO(BaseDTO):
@@ -406,4 +434,4 @@ class SpendingByCategoryDTO(BaseDTO):
     end_date: date
     items: List[CategorySpendingDTO] = []
     total: Decimal = Decimal("0")
-    currency_code: str = "USD"
+    currency_code: str = "IRR"

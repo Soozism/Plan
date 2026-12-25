@@ -17,6 +17,7 @@ class ProjectQuery {
     this.search,
     this.statuses = const [],
     this.ordering,
+    this.areaId,
     this.page = 1,
     this.pageSize = 50,
   });
@@ -24,29 +25,37 @@ class ProjectQuery {
   final String? search;
   final List<ProjectStatus> statuses;
   final String? ordering;
+  final String? areaId;
   final int page;
   final int pageSize;
 
-  ProjectQuery copyWith({int? page}) => ProjectQuery(
+  ProjectQuery copyWith({int? page, String? areaId, bool clearArea = false}) =>
+      ProjectQuery(
         search: search,
         statuses: statuses,
         ordering: ordering,
+        areaId: clearArea ? null : (areaId ?? this.areaId),
         page: page ?? this.page,
         pageSize: pageSize,
       );
 
   Map<String, dynamic> toQuery() => {
-        if (search != null && search!.trim().isNotEmpty) 'search': search!.trim(),
+        if (search != null && search!.trim().isNotEmpty)
+          'search': search!.trim(),
         if (statuses.isNotEmpty) 'status': statuses.map((e) => e.wire).toList(),
         if (ordering != null && ordering!.isNotEmpty) 'ordering': ordering,
+        if (areaId != null) 'area': areaId,
         'page': page,
         'page_size': clampPageSize(pageSize),
       };
 }
 
-Project _project(dynamic d) => Project.fromJson(Map<String, dynamic>.from(d as Map));
-ProjectNode _node(dynamic d) => ProjectNode.fromJson(Map<String, dynamic>.from(d as Map));
-Milestone _milestone(dynamic d) => Milestone.fromJson(Map<String, dynamic>.from(d as Map));
+Project _project(dynamic d) =>
+    Project.fromJson(Map<String, dynamic>.from(d as Map));
+ProjectNode _node(dynamic d) =>
+    ProjectNode.fromJson(Map<String, dynamic>.from(d as Map));
+Milestone _milestone(dynamic d) =>
+    Milestone.fromJson(Map<String, dynamic>.from(d as Map));
 
 class ProjectsRepository {
   ProjectsRepository(this._api);
@@ -54,23 +63,27 @@ class ProjectsRepository {
 
   // Projects -----------------------------------------------------------------
 
-  Future<ApiResult<Paged<Project>>> listProjects(ProjectQuery query, {CancelToken? cancelToken}) {
+  Future<ApiResult<Paged<Project>>> listProjects(ProjectQuery query,
+      {CancelToken? cancelToken}) {
     return _api.get<Paged<Project>>(
       ApiPaths.projects,
       query: query.toQuery(),
       cancelToken: cancelToken,
-      decode: (data) => Paged.fromJson<Project>(Map<String, dynamic>.from(data as Map), Project.fromJson),
+      decode: (data) => Paged.fromJson<Project>(
+          Map<String, dynamic>.from(data as Map), Project.fromJson),
     );
   }
 
   Future<ApiResult<Project>> getProject(String id) =>
       _api.get<Project>('${ApiPaths.projects}$id/', decode: _project);
 
-  Future<ApiResult<Project>> createProject(ProjectDraft draft) =>
-      _api.post<Project>(ApiPaths.projects, body: draft.toJson(), decode: _project);
+  Future<ApiResult<Project>> createProject(ProjectDraft draft) => _api
+      .post<Project>(ApiPaths.projects, body: draft.toJson(), decode: _project);
 
-  Future<ApiResult<Project>> updateProject(String id, Map<String, dynamic> patch) =>
-      _api.patch<Project>('${ApiPaths.projects}$id/', body: patch, decode: _project);
+  Future<ApiResult<Project>> updateProject(
+          String id, Map<String, dynamic> patch) =>
+      _api.patch<Project>('${ApiPaths.projects}$id/',
+          body: patch, decode: _project);
 
   Future<ApiResult<void>> deleteProject(String id) =>
       _api.delete<void>('${ApiPaths.projects}$id/', decode: (_) {});
@@ -79,14 +92,18 @@ class ProjectsRepository {
   Future<ApiResult<Project>> runProjectAction(String id, String action) =>
       _api.post<Project>('${ApiPaths.projects}$id/$action/', decode: _project);
 
-  Future<ApiResult<ProjectTree>> projectTree(String id) => _api.get<ProjectTree>(
+  Future<ApiResult<ProjectTree>> projectTree(String id) =>
+      _api.get<ProjectTree>(
         '${ApiPaths.projects}$id/tree/',
-        decode: (d) => ProjectTree.fromJson(Map<String, dynamic>.from(d as Map)),
+        decode: (d) =>
+            ProjectTree.fromJson(Map<String, dynamic>.from(d as Map)),
       );
 
-  Future<ApiResult<ProjectProgress>> projectProgress(String id) => _api.get<ProjectProgress>(
+  Future<ApiResult<ProjectProgress>> projectProgress(String id) =>
+      _api.get<ProjectProgress>(
         '${ApiPaths.projects}$id/progress/',
-        decode: (d) => ProjectProgress.fromJson(Map<String, dynamic>.from(d as Map)),
+        decode: (d) =>
+            ProjectProgress.fromJson(Map<String, dynamic>.from(d as Map)),
       );
 
   // Nodes --------------------------------------------------------------------
@@ -125,10 +142,13 @@ class ProjectsRepository {
   }
 
   Future<ApiResult<ProjectNode>> createNode(NodeDraft draft) =>
-      _api.post<ProjectNode>(ApiPaths.projectNodes, body: draft.toJson(), decode: _node);
+      _api.post<ProjectNode>(ApiPaths.projectNodes,
+          body: draft.toJson(), decode: _node);
 
-  Future<ApiResult<ProjectNode>> updateNode(String id, Map<String, dynamic> patch) =>
-      _api.patch<ProjectNode>('${ApiPaths.projectNodes}$id/', body: patch, decode: _node);
+  Future<ApiResult<ProjectNode>> updateNode(
+          String id, Map<String, dynamic> patch) =>
+      _api.patch<ProjectNode>('${ApiPaths.projectNodes}$id/',
+          body: patch, decode: _node);
 
   Future<ApiResult<void>> deleteNode(String id) =>
       _api.delete<void>('${ApiPaths.projectNodes}$id/', decode: (_) {});
@@ -152,7 +172,8 @@ class ProjectsRepository {
         query: {
           'project_id': projectId,
           'project_node_id': projectNodeId,
-          if (statuses.isNotEmpty) 'status': statuses.map((e) => e.wire).toList(),
+          if (statuses.isNotEmpty)
+            'status': statuses.map((e) => e.wire).toList(),
           if (overdueOnly) 'overdue_only': 'true',
           'ordering': ordering,
           'page': p,
@@ -169,15 +190,19 @@ class ProjectsRepository {
   }
 
   Future<ApiResult<Milestone>> createMilestone(MilestoneDraft draft) =>
-      _api.post<Milestone>(ApiPaths.projectMilestones, body: draft.toJson(), decode: _milestone);
+      _api.post<Milestone>(ApiPaths.projectMilestones,
+          body: draft.toJson(), decode: _milestone);
 
-  Future<ApiResult<Milestone>> updateMilestone(String id, Map<String, dynamic> patch) =>
-      _api.patch<Milestone>('${ApiPaths.projectMilestones}$id/', body: patch, decode: _milestone);
+  Future<ApiResult<Milestone>> updateMilestone(
+          String id, Map<String, dynamic> patch) =>
+      _api.patch<Milestone>('${ApiPaths.projectMilestones}$id/',
+          body: patch, decode: _milestone);
 
   Future<ApiResult<void>> deleteMilestone(String id) =>
       _api.delete<void>('${ApiPaths.projectMilestones}$id/', decode: (_) {});
 
   /// `complete` or `cancel`.
   Future<ApiResult<Milestone>> runMilestoneAction(String id, String action) =>
-      _api.post<Milestone>('${ApiPaths.projectMilestones}$id/$action/', decode: _milestone);
+      _api.post<Milestone>('${ApiPaths.projectMilestones}$id/$action/',
+          decode: _milestone);
 }

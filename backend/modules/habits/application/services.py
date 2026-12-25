@@ -33,6 +33,17 @@ from modules.habits.application.queries import *
 from modules.habits.application.dtos import *
 
 
+def _to_enum(enum_cls, value):
+    """Tolerate legacy rows storing ``str(enum_member)`` instead of value."""
+    if isinstance(value, enum_cls):
+        return value
+    if isinstance(value, str) and "." in value:
+        member = value.rsplit(".", 1)[-1]
+        if member in enum_cls.__members__:
+            return enum_cls[member]
+    return enum_cls(value)
+
+
 class HabitService(ApplicationService):
     """Habit service."""
 
@@ -65,12 +76,33 @@ class HabitService(ApplicationService):
                 target_date=command.goal_target_date,
             )
 
+        from django.contrib.auth import get_user_model
+        from modules.relations.application.phase2 import enforce_habit_cap
+        owner = get_user_model().objects.get(id=command.owner_id)
+        waitlisted = bool(getattr(command, "waitlisted", False)) or \
+            enforce_habit_cap(owner)
+        if getattr(command, "goal_id", None):
+            from modules.goals.infrastructure.models import Goal
+            if not Goal.objects.filter(
+                    id=command.goal_id, owner_id=command.owner_id,
+                    is_deleted=False).exists():
+                raise NotFoundError("Goal not found")
         with db_transaction.atomic():
             habit = Habit.objects.create(
                 owner_id=command.owner_id,
                 title=command.title,
                 description=command.description,
-                status=HabitStatus.ACTIVE.value,
+                kind=getattr(command, "kind", "build") or "build",
+                cue=getattr(command, "cue", "") or "",
+                routine_stack=getattr(command, "routine_stack", "") or "",
+                routine_order=getattr(command, "routine_order", 0) or 0,
+                xp_per_completion=getattr(
+                    command, "xp_per_completion", 10) or 10,
+                goal_id=getattr(command, "goal_id", None),
+                rest_weekdays=getattr(command, "rest_weekdays", None) or [],
+                waitlisted=waitlisted,
+                status=(HabitStatus.PAUSED.value if waitlisted
+                        else HabitStatus.ACTIVE.value),
                 schedule_type=command.schedule_type.value,
                 frequency=command.frequency.value,
                 interval=command.interval,
@@ -84,6 +116,9 @@ class HabitService(ApplicationService):
                 start_date=command.start_date or date.today(),
                 end_date=command.end_date,
             )
+            self._apply_assignments(command, habit, fields_set={
+                name for name in ("area_id", "category_id", "tag_ids")
+                if getattr(command, name) is not None})
 
         self._record_event("habit_created", {"habit_id": str(habit.id), "title": habit.title})
         return self._habit_to_dto(habit)
@@ -123,8 +158,36 @@ class HabitService(ApplicationService):
             habit.start_date = command.start_date
         if command.end_date is not None:
             habit.end_date = command.end_date
+        for _field in ("kind", "cue", "routine_stack", "routine_order",
+                       "xp_per_completion", "rest_weekdays", "waitlisted"):
+            if getattr(command, _field, None) is not None:
+                setattr(habit, _field, getattr(command, _field))
+        if getattr(command, "goal_id", None) is not None or \
+                "goal_id" in (getattr(command, "fields_set", set()) or set()):
+            habit.goal_id = command.goal_id
+        if command.status is not None and \
+                command.status.value == HabitStatus.ACTIVE.value:
+            from django.contrib.auth import get_user_model
+            from modules.relations.application.phase2 import enforce_habit_cap
+            owner = get_user_model().objects.get(id=command.owner_id)
+            if enforce_habit_cap(owner, habit):
+                habit.waitlisted = True
+                habit.status = HabitStatus.PAUSED.value
+            else:
+                habit.waitlisted = False
+
+        # Validate the merged schedule (update previously skipped this,
+        # so e.g. weekly without weekdays was accepted).
+        schedule_type = _to_enum(HabitScheduleType, habit.schedule_type)
+        if schedule_type == HabitScheduleType.WEEKLY and not habit.weekdays:
+            raise HabitScheduleError("Weekly habits must have at least one weekday")
+        if schedule_type == HabitScheduleType.MONTHLY and not habit.month_days:
+            raise HabitScheduleError("Monthly habits must have at least one month day")
 
         habit.save()
+        self._apply_assignments(
+            command, habit,
+            fields_set=getattr(command, "fields_set", set()) or set())
         self._record_event("habit_updated", {"habit_id": str(habit.id)})
         return self._habit_to_dto(habit)
 
@@ -148,7 +211,10 @@ class HabitService(ApplicationService):
             existing.status = CompletionStatus.COMPLETED.value
             existing.completed_at = timezone.now()
             existing.notes = command.notes
-            existing.save(update_fields=["status", "completed_at", "notes", "updated_at"])
+            existing.is_freeze = False
+            existing.is_rest = False
+            existing.save(update_fields=["status", "completed_at", "notes",
+                                         "is_freeze", "is_rest", "updated_at"])
             completion = existing
         else:
             # Create new completion record
@@ -171,6 +237,9 @@ class HabitService(ApplicationService):
         habit = self.habit_repo.get_by_id(command.habit_id, command.owner_id)
         if not habit:
             raise HabitNotFoundError(str(command.habit_id))
+
+        if habit.status != HabitStatus.ACTIVE.value:
+            raise HabitStatusError(habit.status, "skip")
 
         if not habit.is_due_today(command.completion_date):
             raise HabitNotDueError(str(habit.id), str(command.completion_date))
@@ -200,6 +269,14 @@ class HabitService(ApplicationService):
         if not habit:
             raise HabitNotFoundError(str(command.habit_id))
 
+        from django.contrib.auth import get_user_model
+        from modules.relations.application.phase2 import enforce_habit_cap
+        owner = get_user_model().objects.get(id=command.owner_id)
+        if enforce_habit_cap(owner, habit):
+            habit.waitlisted = True
+            habit.save(update_fields=["waitlisted", "updated_at"])
+            raise HabitStatusError(habit.status, "activate (cap reached, waitlisted)")
+        habit.waitlisted = False
         habit.activate()
         self._record_event("habit_activated", {"habit_id": str(habit.id)})
         return self._habit_to_dto(habit)
@@ -237,7 +314,8 @@ class HabitService(ApplicationService):
             raise HabitNotFoundError(str(command.habit_id))
 
         if command.cascade:
-            habit.completion_records.all().delete()
+            for record in habit.completion_records.filter(is_deleted=False):
+                record.delete()
         habit.delete()
         self._record_event("habit_deleted", {"habit_id": str(command.habit_id)})
 
@@ -257,6 +335,8 @@ class HabitService(ApplicationService):
             filters["start_date__gte"] = query.start_date
         if query.end_date:
             filters["end_date__lte"] = query.end_date
+        if getattr(query, "area_id", None):
+            filters["area_id"] = query.area_id
 
         items, total = self.habit_repo.list(query.owner_id, filters=filters)
         return HabitListResponse(
@@ -492,10 +572,29 @@ class HabitService(ApplicationService):
             "longest_streak", "completion_rate", "updated_at",
         ])
 
+    def _apply_assignments(self, command, habit, fields_set):
+        from django.contrib.auth import get_user_model
+        from modules.relations.application.assignments import apply_assignments
+        owner = get_user_model().objects.get(id=command.owner_id)
+        apply_assignments(owner, habit, {
+            "area_id": command.area_id,
+            "category_id": command.category_id,
+            "tag_ids": command.tag_ids,
+        }, fields_set=fields_set)
+
+    def _rollup(self, habit):
+        try:
+            from django.contrib.auth import get_user_model
+            from modules.relations.application.rollups import habit_rollup
+            owner = get_user_model().objects.get(id=habit.owner_id)
+            return habit_rollup(owner, habit)
+        except Exception:
+            return {}
+
     def _habit_to_dto(self, habit) -> HabitDTO:
         schedule = HabitScheduleDTO(
-            schedule_type=HabitScheduleType(habit.schedule_type),
-            frequency=HabitFrequency(habit.frequency),
+            schedule_type=_to_enum(HabitScheduleType, habit.schedule_type),
+            frequency=_to_enum(HabitFrequency, habit.frequency),
             interval=habit.interval,
             weekdays=habit.weekdays or [],
             month_days=habit.month_days or [],
@@ -506,7 +605,7 @@ class HabitService(ApplicationService):
         goal = None
         if habit.goal_type:
             goal = HabitGoalDTO(
-                goal_type=HabitGoalType(habit.goal_type),
+                goal_type=_to_enum(HabitGoalType, habit.goal_type),
                 target_value=habit.goal_target_value or 0,
                 target_date=habit.goal_target_date,
                 current_streak=habit.current_streak,
@@ -529,16 +628,38 @@ class HabitService(ApplicationService):
             owner_id=habit.owner_id,
             title=habit.title,
             description=habit.description,
-            status=HabitStatus(habit.status),
+            status=_to_enum(HabitStatus, habit.status),
             schedule=schedule,
             goal=goal,
             statistics=statistics,
             start_date=habit.start_date,
             end_date=habit.end_date,
+            area_id=getattr(habit, "area_id", None),
+            area_name=(habit.area.name if getattr(habit, "area_id", None)
+                       else None),
+            area_color=(habit.area.color if getattr(habit, "area_id", None)
+                        else None),
+            category_id=getattr(habit, "category_id", None),
+            tag_ids=[t.id for t in habit.tags.all()],
+            rollup=self._rollup(habit),
+            **self._phase2_fields(habit),
             archived_at=habit.archived_at,
             created_at=habit.created_at,
             updated_at=habit.updated_at,
         )
+
+    def _phase2_fields(self, habit):
+        try:
+            from django.contrib.auth import get_user_model
+            from modules.relations.application.phase2 import habit_payload_extra
+            owner = get_user_model().objects.get(id=habit.owner_id)
+            extra = habit_payload_extra(owner, habit)
+            return {k: extra[k] for k in (
+                "kind", "cue", "routine_stack", "routine_order",
+                "waitlisted", "rest_weekdays", "strength",
+                "strength_score", "xp", "xp_per_completion", "goal_id")}
+        except Exception:
+            return {}
 
     def _habit_to_summary_dto(self, habit, check_date: date) -> HabitSummaryDTO:
         is_due = habit.is_due_today(check_date)
@@ -563,9 +684,11 @@ class HabitService(ApplicationService):
             id=completion.id,
             habit_id=completion.habit_id,
             completion_date=completion.completion_date,
-            status=CompletionStatus(completion.status),
+            status=_to_enum(CompletionStatus, completion.status),
             completed_at=completion.completed_at,
             notes=completion.notes,
+            is_freeze=getattr(completion, "is_freeze", False),
+            is_rest=getattr(completion, "is_rest", False),
             created_at=completion.created_at,
             updated_at=completion.updated_at,
         )

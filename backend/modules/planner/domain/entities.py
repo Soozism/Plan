@@ -65,6 +65,10 @@ class Task(AggregateRoot):
         parent_task_id: Optional[uuid.UUID] = None,
         tags: list[uuid.UUID] = None,
         category_id: Optional[uuid.UUID] = None,
+        area_id: Optional[uuid.UUID] = None,
+        horizon: str = "inbox",
+        milestone_id: Optional[uuid.UUID] = None,
+        board_order: int = 0,
     ):
         super().__init__(id)
         self.owner_id = owner_id
@@ -81,6 +85,11 @@ class Task(AggregateRoot):
         self.parent_task_id = parent_task_id
         self.tags = tags or []
         self.category_id = category_id
+        self.area_id = area_id
+        self.horizon = horizon or "inbox"
+        self.milestone_id = milestone_id
+        self.board_order = board_order or 0
+        self.rollover_count = 0
         self.completed_at: Optional[datetime] = None
         self.cancelled_at: Optional[datetime] = None
         self.archived_at: Optional[datetime] = None
@@ -141,7 +150,7 @@ class Task(AggregateRoot):
         allowed_fields = {
             "title", "description", "status", "priority", "start_date", "due_date",
             "estimated_duration", "project_id", "project_node_id", "goal_id",
-            "parent_task_id", "tags", "category_id",
+            "parent_task_id", "tags", "category_id", "area_id",
         }
         changes = {}
         for key, value in kwargs.items():
@@ -276,6 +285,7 @@ class CalendarEvent(AggregateRoot):
         reminder_minutes: list[int] = None,
         task_id: Optional[uuid.UUID] = None,
         habit_id: Optional[uuid.UUID] = None,
+        area_id: Optional[uuid.UUID] = None,
     ):
         super().__init__(id)
         self.owner_id = owner_id
@@ -294,6 +304,7 @@ class CalendarEvent(AggregateRoot):
         self.reminder_minutes = reminder_minutes or []
         self.task_id = task_id
         self.habit_id = habit_id
+        self.area_id = area_id
 
     def update(self, **kwargs) -> None:
         changes = {}

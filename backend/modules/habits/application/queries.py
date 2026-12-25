@@ -21,6 +21,13 @@ class ListHabitsQuery(Query):
     start_date: Optional[date] = None
     end_date: Optional[date] = None
     due_today: Optional[bool] = None
+    area_id: Optional[uuid.UUID] = None
+
+    def __post_init__(self):
+        if isinstance(self.start_date, str):
+            self.start_date = date.fromisoformat(self.start_date)
+        if isinstance(self.end_date, str):
+            self.end_date = date.fromisoformat(self.end_date)
 
 
 @dataclass
@@ -35,6 +42,13 @@ class GetHabitCompletionsQuery(Query):
     owner_id: uuid.UUID
     start_date: Optional[date] = None
     end_date: Optional[date] = None
+
+    def __post_init__(self):
+        # Query params arrive as ISO strings.
+        if isinstance(self.start_date, str):
+            self.start_date = date.fromisoformat(self.start_date)
+        if isinstance(self.end_date, str):
+            self.end_date = date.fromisoformat(self.end_date)
 
 
 def _coerce_date(value: Optional[date | str]) -> date:

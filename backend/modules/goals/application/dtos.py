@@ -2,7 +2,7 @@
 from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Optional, List
+from typing import Any, Dict, Optional, List
 import uuid
 from pydantic import ConfigDict
 from shared.application.dto import BaseDTO, PaginatedResponse
@@ -24,6 +24,18 @@ class GoalDTO(BaseDTO):
     completed_at: Optional[datetime]
     parent_goal_id: Optional[uuid.UUID]
     project_id: Optional[uuid.UUID]
+    area_id: Optional[uuid.UUID] = None
+    area_name: Optional[str] = None
+    area_color: Optional[str] = None
+    category_id: Optional[uuid.UUID] = None
+    tag_ids: List[uuid.UUID] = []
+    rollup: Dict[str, Any] = {}
+    outcome: str = ""
+    score: Optional[float] = None
+    health: str = ""
+    strict: Dict[str, Any] = {}
+    people: list = []
+    money: Dict[str, Any] = {}
     created_at: datetime
     updated_at: datetime
 
@@ -52,6 +64,11 @@ class KeyResultDTO(BaseDTO):
     target_value: Decimal
     unit: str
     weight: int
+    source_type: str = "manual"
+    source_id: Optional[uuid.UUID] = None
+    computed_current: Optional[Decimal] = None
+    progress: float = 0.0
+    progress_percent: float = 0.0
     created_at: datetime
     updated_at: datetime
 

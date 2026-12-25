@@ -14,10 +14,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy the source (including README.md, which pyproject.toml references)
-# before installing, so the editable install can resolve the project.
-COPY . .
-RUN pip install --upgrade pip && pip install -e ".[dev]"
+# Dependencies first: this layer only rebuilds when pyproject.toml or
+# README.md (referenced by pyproject) changes, not on every code edit.
+# The editable install resolves against the source copied below; the
+# placeholder package dirs let it succeed before the real source lands.
+COPY pyproject.toml README.md ./
+RUN mkdir -p backend scripts && pip install --upgrade pip && pip install -e ".[dev]"
+
+# Real source. In compose this is shadowed by the ./backend bind mount
+# for live editing, but the image must also run standalone.
+COPY backend ./backend
+COPY scripts ./scripts
 
 RUN useradd --create-home --shell /bin/bash appuser && \
     chown -R appuser:appuser /app
@@ -27,5 +34,7 @@ WORKDIR /app/backend
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD curl -f http://localhost:8000/api/health/ || exit 1
+# No HEALTHCHECK here on purpose: celery worker/beat reuse this image
+# and serve no HTTP, so an image-level :8000 probe marked them
+# permanently unhealthy. docker-compose.yml defines the backend
+# healthcheck and disables it for the celery services.

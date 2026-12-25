@@ -28,6 +28,8 @@ class Project(BaseModel):
 
     name = models.CharField(max_length=500)
     description = models.TextField(blank=True)
+    # Phase 2 (36): one-sentence outcome; target_date already exists.
+    outcome = models.CharField(max_length=500, blank=True)
     status = models.CharField(
         max_length=20,
         choices=Status.choices,
@@ -42,10 +44,19 @@ class Project(BaseModel):
     target_date = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     budget = models.DecimalField(max_digits=20, decimal_places=2, null=True, blank=True)
-    budget_currency = models.CharField(max_length=3, default="USD")
+    budget_currency = models.CharField(max_length=3, default="IRR")
     color = models.CharField(max_length=7, default="#6366f1")
     icon = models.CharField(max_length=50, blank=True)
     workflow_stages = models.JSONField(default=list, blank=True)
+    area = models.ForeignKey(
+        "core.Area", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="projects",
+    )
+    category = models.ForeignKey(
+        "core.Category", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="projects",
+    )
+    tags = models.ManyToManyField("core.Tag", related_name="projects", blank=True)
 
     class Meta:
         db_table = "projects_projects"
@@ -53,6 +64,7 @@ class Project(BaseModel):
         indexes = [
             models.Index(fields=["owner", "status"]),
             models.Index(fields=["owner", "target_date"]),
+            models.Index(fields=["owner", "area"]),
         ]
 
     def __str__(self):
@@ -196,3 +208,32 @@ class Milestone(BaseModel):
         """Cancel the milestone."""
         self.status = "cancelled"
         self.save(update_fields=["status", "updated_at"])
+
+
+class ProjectHealthCheckIn(BaseModel):
+    """Phase 3 (37): weekly one-tap project health check-in series.
+
+    ``week_start`` is the Saturday of the Jalali week; one check-in
+    per project per week (re-posting updates it). ``score`` is the
+    1..5 sparkline value derived from health when not given.
+    """
+
+    project = models.ForeignKey(
+        Project, on_delete=models.CASCADE, related_name="health_check_ins")
+    week_start = models.DateField(db_index=True)
+    health = models.CharField(
+        max_length=20, default="on_track",
+        choices=[("on_track", "On track"), ("at_risk", "At risk"),
+                 ("off_track", "Off track")])
+    score = models.IntegerField(null=True, blank=True)  # 1..5
+    note = models.TextField(blank=True)
+
+    class Meta:
+        db_table = "projects_health_check_ins"
+        ordering = ["week_start"]
+        constraints = [models.UniqueConstraint(
+            fields=["owner", "project", "week_start"],
+            name="uniq_project_health_owner_project_week")]
+
+    def __str__(self):
+        return f"{self.project} {self.week_start} {self.health}"

@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
@@ -8,6 +7,11 @@ import '../../../core/design_system/components/async_region.dart';
 import '../../../core/design_system/components/surfaces.dart';
 import '../../../core/design_system/tokens.dart';
 import '../../../core/design_system/typography.dart';
+import '../../analytics/domain/analytics.dart';
+import '../../boards/domain/boards.dart';
+import '../../boards/presentation/board_widgets.dart';
+import '../../phase4/presentation/phase4_pages.dart';
+import '../../analytics/presentation/analytics_controller.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../finance/domain/finance.dart';
 import '../../finance/presentation/finance_controller.dart';
@@ -22,6 +26,8 @@ import '../../habits/domain/habit.dart';
 import '../../planner/data/planner_repository.dart';
 import '../../planner/domain/planner_task.dart';
 import '../../planner/presentation/tasks_controller.dart';
+import '../../../core/utils/jalali.dart';
+import '../../../core/utils/money.dart';
 
 T _unwrap<T>(ApiResult<T> result) => switch (result) {
       ApiSuccess(:final data) => data,
@@ -29,7 +35,8 @@ T _unwrap<T>(ApiResult<T> result) => switch (result) {
     };
 
 class InsightsPlannerSummary {
-  const InsightsPlannerSummary({required this.total, required this.done, required this.overdue});
+  const InsightsPlannerSummary(
+      {required this.total, required this.done, required this.overdue});
 
   final int total;
   final int done;
@@ -37,18 +44,25 @@ class InsightsPlannerSummary {
 }
 
 /// Planner totals come from the backend pagination `total`, not client sums.
-final insightsPlannerSummaryProvider = FutureProvider.autoDispose<InsightsPlannerSummary>((ref) async {
+final insightsPlannerSummaryProvider =
+    FutureProvider.autoDispose<InsightsPlannerSummary>((ref) async {
   ref.watch(sessionEpochProvider);
   final repo = ref.watch(plannerRepositoryProvider);
-  final total = _unwrap(await repo.listTasks(const TaskQuery(pageSize: 1))).total;
+  final total =
+      _unwrap(await repo.listTasks(const TaskQuery(pageSize: 1))).total;
   final done = _unwrap(
-    await repo.listTasks(const TaskQuery(statuses: [TaskStatus.done], pageSize: 1)),
+    await repo
+        .listTasks(const TaskQuery(statuses: [TaskStatus.done], pageSize: 1)),
   ).total;
   // Same filter as `tasks/overdue/`: due before now, excluding done and cancelled.
   final overdue = _unwrap(
     await repo.listTasks(
       TaskQuery(
-        statuses: const [TaskStatus.inbox, TaskStatus.todo, TaskStatus.inProgress],
+        statuses: const [
+          TaskStatus.inbox,
+          TaskStatus.todo,
+          TaskStatus.inProgress
+        ],
         dueBefore: DateTime.now(),
         pageSize: 1,
       ),
@@ -57,7 +71,8 @@ final insightsPlannerSummaryProvider = FutureProvider.autoDispose<InsightsPlanne
   return InsightsPlannerSummary(total: total, done: done, overdue: overdue);
 });
 
-final insightsHabitStreaksProvider = FutureProvider.autoDispose<List<HabitStreak>>((ref) async {
+final insightsHabitStreaksProvider =
+    FutureProvider.autoDispose<List<HabitStreak>>((ref) async {
   ref.watch(sessionEpochProvider);
   return _unwrap(await ref.read(habitsRepositoryProvider).streaks());
 });
@@ -70,12 +85,14 @@ class InsightsGoalProgress {
 }
 
 /// Goal progress is only present on `goals/{id}/summary/`; show it verbatim.
-final insightsGoalProgressProvider = FutureProvider.autoDispose<List<InsightsGoalProgress>>((ref) async {
+final insightsGoalProgressProvider =
+    FutureProvider.autoDispose<List<InsightsGoalProgress>>((ref) async {
   ref.watch(sessionEpochProvider);
   final repo = ref.read(goalsRepositoryProvider);
   final goals = _unwrap(await repo.listGoals(const GoalsQuery())).items;
   if (goals.isEmpty) return const [];
-  final summaries = await Future.wait(goals.map((goal) => repo.goalSummary(goal.id)));
+  final summaries =
+      await Future.wait(goals.map((goal) => repo.goalSummary(goal.id)));
   final result = <InsightsGoalProgress>[];
   for (var i = 0; i < goals.length; i++) {
     final detail = _unwrap(summaries[i]);
@@ -126,15 +143,21 @@ class InsightsPage extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: Space.md),
+          const _DailySeriesChart(),
+          const SizedBox(height: Space.md),
           const _InsightsGrid(),
+          const SizedBox(height: Space.md),
+          const InsightsPhase4Section(),
           const SizedBox(height: Space.xxl),
         ],
       ),
     );
   }
 
-  Future<void> _pick(BuildContext context, WidgetRef ref, ReportRange range, {required bool start}) async {
-    final picked = await pickFinanceDate(context, start ? range.start : range.end);
+  Future<void> _pick(BuildContext context, WidgetRef ref, ReportRange range,
+      {required bool start}) async {
+    final picked =
+        await pickFinanceDate(context, start ? range.start : range.end);
     if (picked == null) return;
     final notifier = ref.read(financeReportRangeProvider.notifier);
     if (start) {
@@ -154,11 +177,13 @@ class _InsightsGrid extends StatelessWidget {
       builder: (context, constraints) {
         const gap = Space.lg;
         final wide = constraints.maxWidth >= 700;
-        final itemWidth = wide ? (constraints.maxWidth - gap) / 2 : constraints.maxWidth;
+        final itemWidth =
+            wide ? (constraints.maxWidth - gap) / 2 : constraints.maxWidth;
         return Wrap(
           spacing: gap,
           runSpacing: gap,
           children: [
+            SizedBox(width: itemWidth, child: const _AnalyticsPanel()),
             SizedBox(width: itemWidth, child: const _PlannerPanel()),
             SizedBox(width: itemWidth, child: const _NetWorthPanel()),
             SizedBox(width: itemWidth, child: const _CashFlowPanel()),
@@ -171,6 +196,142 @@ class _InsightsGrid extends StatelessWidget {
     );
   }
 }
+
+/// BR-10 `GET /analytics/insights/?from=&to=`: productivity / time /
+/// habit / finance series in one shape, rendered generically so new
+/// series from the backend appear without a client change. Money-like
+/// values are formatted as IRR (or the section currency), never converted.
+class _AnalyticsPanel extends ConsumerWidget {
+  const _AnalyticsPanel();
+
+  bool _isMoneyKey(String key) => const [
+        'amount',
+        'income',
+        'expense',
+        'net_worth',
+        'balance',
+        'spending',
+        'revenue',
+        'total_income',
+        'total_expenses',
+        'net_cash_flow',
+        'net',
+        'total_balance',
+      ].any(key.contains);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final t = context.type;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final insights = ref.watch(analyticsInsightsProvider);
+    return AppPanel(
+      title: l10n.insightsAnalyticsTitle,
+      child: AsyncRegion<InsightsData>(
+        value: insights,
+        loading: const SkeletonRows(rows: 4),
+        isEmpty: (d) => d.isEmpty,
+        empty: EmptyState(
+          compact: true,
+          icon: Icons.insights_outlined,
+          title: l10n.insightsSeriesEmpty,
+        ),
+        onRetry: () => ref.invalidate(analyticsInsightsProvider),
+        builder: (data) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final section in data.sections) ...[
+              Text(
+                section.title.isNotEmpty
+                    ? section.title
+                    : _prettyInsightKey(section.key),
+                style: t.heading,
+              ),
+              const SizedBox(height: Space.xs),
+              for (final metric in section.metrics.entries)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    children: [
+                      Expanded(
+                          child: Text(_prettyInsightKey(metric.key),
+                              style: t.bodySecondary)),
+                      Text(
+                        _isMoneyKey(metric.key)
+                            ? formatMoney(
+                                metric.value,
+                                section.currency ?? defaultCurrencyCode,
+                                locale,
+                                unknown: metric.value,
+                              )
+                            : metric.value,
+                        style: t.numeric,
+                      ),
+                    ],
+                  ),
+                ),
+              for (final metric in section.moneyMetrics)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    children: [
+                      Expanded(
+                          child: Text(_prettyInsightKey(metric.label),
+                              style: t.bodySecondary)),
+                      Text(
+                        formatMoney(
+                          metric.amount,
+                          metric.currency ??
+                              section.currency ??
+                              defaultCurrencyCode,
+                          locale,
+                          unknown: metric.amount,
+                        ),
+                        style: t.numeric,
+                      ),
+                    ],
+                  ),
+                ),
+              for (final point in section.points.take(12))
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          point.date != null
+                              ? formatAppDate(point.date!, locale)
+                              : point.label,
+                          style: t.bodySecondary,
+                        ),
+                      ),
+                      if (point.value != null)
+                        Text(
+                          _isMoneyKey(section.key)
+                              ? formatMoney(
+                                  point.value,
+                                  section.currency ?? defaultCurrencyCode,
+                                  locale,
+                                  unknown: point.value!,
+                                )
+                              : point.value!,
+                          style: t.numeric,
+                        ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: Space.md),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _prettyInsightKey(String key) => key
+    .replaceAll('_', ' ')
+    .replaceFirstMapped(RegExp(r'^.'), (m) => m[0]!.toUpperCase());
 
 class _PlannerPanel extends ConsumerWidget {
   const _PlannerPanel();
@@ -227,7 +388,8 @@ class _CountMetric extends StatelessWidget {
       children: [
         Text(label, style: t.caption),
         const SizedBox(height: 2),
-        Text('$value', style: t.pageTitle.copyWith(color: tone ?? c.textPrimary)),
+        Text('$value',
+            style: t.pageTitle.copyWith(color: tone ?? c.textPrimary)),
       ],
     );
   }
@@ -248,7 +410,10 @@ class _NetWorthPanel extends ConsumerWidget {
       child: AsyncRegion<NetWorthReport>(
         value: netWorth,
         loading: const SkeletonRows(rows: 2),
-        isEmpty: (r) => r.netWorth == null && r.totalAssets == null && r.totalLiabilities == null,
+        isEmpty: (r) =>
+            r.netWorth == null &&
+            r.totalAssets == null &&
+            r.totalLiabilities == null,
         empty: EmptyState(
           compact: true,
           icon: Icons.account_balance_wallet_outlined,
@@ -284,7 +449,7 @@ class _NetWorthPanel extends ConsumerWidget {
             if (report.asOf != null) ...[
               const SizedBox(height: Space.sm),
               Text(
-                l10n.financeAsOf(DateFormat.yMMMd(locale).format(report.asOf!)),
+                l10n.financeAsOf(formatAppDate(report.asOf!, locale)),
                 style: t.caption.copyWith(color: c.textSecondary),
               ),
             ],
@@ -308,7 +473,10 @@ class _CashFlowPanel extends ConsumerWidget {
         value: cashFlow,
         loading: const SkeletonRows(rows: 3),
         isEmpty: (r) =>
-            r.points.isEmpty && r.totalIncome == null && r.totalExpenses == null && r.netCashFlow == null,
+            r.points.isEmpty &&
+            r.totalIncome == null &&
+            r.totalExpenses == null &&
+            r.netCashFlow == null,
         empty: EmptyState(
           compact: true,
           icon: Icons.show_chart_rounded,
@@ -359,6 +527,7 @@ class _CashFlowPointRow extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final c = context.colors;
     final t = context.type;
+    final locale = Localizations.localeOf(context).toLanguageTag();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -376,15 +545,19 @@ class _CashFlowPointRow extends StatelessWidget {
                 children: [
                   _InlineStat(
                     label: l10n.financeIncome,
-                    value: '${point.income ?? l10n.financeUnknown} ${point.currencyCode}',
+                    value: formatMoney(point.income, point.currencyCode, locale,
+                        unknown: l10n.financeUnknown),
                   ),
                   _InlineStat(
                     label: l10n.financeExpenses,
-                    value: '${point.expenses ?? l10n.financeUnknown} ${point.currencyCode}',
+                    value: formatMoney(
+                        point.expenses, point.currencyCode, locale,
+                        unknown: l10n.financeUnknown),
                   ),
                   _InlineStat(
                     label: l10n.financeNet,
-                    value: '${point.net ?? l10n.financeUnknown} ${point.currencyCode}',
+                    value: formatMoney(point.net, point.currencyCode, locale,
+                        unknown: l10n.financeUnknown),
                   ),
                 ],
               ),
@@ -477,7 +650,8 @@ class _HabitStreaksPanel extends ConsumerWidget {
       flush: true,
       child: AsyncRegion<List<HabitStreak>>(
         value: streaks,
-        loading: const Padding(padding: EdgeInsets.all(Space.lg), child: SkeletonRows(rows: 3)),
+        loading: const Padding(
+            padding: EdgeInsets.all(Space.lg), child: SkeletonRows(rows: 3)),
         isEmpty: (list) => list.isEmpty,
         empty: EmptyState(
           compact: true,
@@ -510,7 +684,8 @@ class _HabitStreakRow extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final t = context.type;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
+      padding:
+          const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -518,14 +693,20 @@ class _HabitStreakRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(streak.habitTitle, style: t.heading, maxLines: 2, overflow: TextOverflow.ellipsis),
+                Text(streak.habitTitle,
+                    style: t.heading,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis),
                 const SizedBox(height: Space.xs),
                 Wrap(
                   spacing: Space.md,
                   runSpacing: Space.xs,
                   children: [
-                    Text('${l10n.habitsCurrentStreak}: ${streak.currentStreak}', style: t.bodySecondary),
-                    Text('${l10n.habitsLongestStreakLabel}: ${streak.longestStreak}', style: t.bodySecondary),
+                    Text('${l10n.habitsCurrentStreak}: ${streak.currentStreak}',
+                        style: t.bodySecondary),
+                    Text(
+                        '${l10n.habitsLongestStreakLabel}: ${streak.longestStreak}',
+                        style: t.bodySecondary),
                   ],
                 ),
               ],
@@ -556,7 +737,8 @@ class _GoalProgressPanel extends ConsumerWidget {
       flush: true,
       child: AsyncRegion<List<InsightsGoalProgress>>(
         value: goals,
-        loading: const Padding(padding: EdgeInsets.all(Space.lg), child: SkeletonRows(rows: 3)),
+        loading: const Padding(
+            padding: EdgeInsets.all(Space.lg), child: SkeletonRows(rows: 3)),
         isEmpty: (list) => list.isEmpty,
         empty: EmptyState(
           compact: true,
@@ -590,7 +772,8 @@ class _GoalProgressRow extends StatelessWidget {
     final t = context.type;
     final progress = item.progress;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
+      padding:
+          const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -598,10 +781,15 @@ class _GoalProgressRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text(item.goal.title, style: t.heading, maxLines: 2, overflow: TextOverflow.ellipsis),
+                child: Text(item.goal.title,
+                    style: t.heading,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis),
               ),
               const SizedBox(width: Space.sm),
-              AppBadge(label: goalStatusLabel(l10n, item.goal.status), tone: goalStatusTone(item.goal.status)),
+              AppBadge(
+                  label: goalStatusLabel(l10n, item.goal.status),
+                  tone: goalStatusTone(item.goal.status)),
             ],
           ),
           const SizedBox(height: Space.sm),
@@ -613,12 +801,51 @@ class _GoalProgressRow extends StatelessWidget {
               runSpacing: Space.xs,
               children: [
                 Text('${formatMetric(progress.percentage)}%', style: t.numeric),
-                Text(l10n.goalsProgressSummary(progress.completed, progress.total), style: t.caption),
+                Text(
+                    l10n.goalsProgressSummary(
+                        progress.completed, progress.total),
+                    style: t.caption),
               ],
             ),
           ] else
             Text(l10n.insightsGoalNoProgress, style: t.caption),
         ],
+      ),
+    );
+  }
+}
+
+/// Daily series as a real chart (feature 22) instead of text rows:
+/// first dated section from the insights payload, Jalali x labels.
+class _DailySeriesChart extends ConsumerWidget {
+  const _DailySeriesChart();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final insights = ref.watch(analyticsInsightsProvider);
+    return AppPanel(
+      title: l10n.p2DailySeries,
+      child: AsyncRegion<InsightsData>(
+        value: insights,
+        loading: const SkeletonRows(rows: 4),
+        onRetry: () => ref.invalidate(analyticsInsightsProvider),
+        builder: (data) {
+          final section = data.sections.firstWhere(
+            (s) => s.points.any((p) => p.date != null),
+            orElse: () => const InsightSection(key: ''),
+          );
+          return SeriesLineChart(
+            points: [
+              for (final point in section.points)
+                SeriesPoint(
+                  date: point.date,
+                  label: point.label,
+                  value: double.tryParse(point.value ?? '') ?? 0,
+                ),
+            ],
+          );
+        },
       ),
     );
   }

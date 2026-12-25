@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/localization/generated/app_localizations.dart';
 import '../../../core/api/api_result.dart';
 import '../../../core/design_system/components/buttons.dart';
+import '../../../core/design_system/components/motif.dart';
 import '../../../core/design_system/components/fields.dart';
 import '../../../core/design_system/components/surfaces.dart';
 import '../../../core/design_system/tokens.dart';
@@ -15,7 +16,12 @@ import 'auth_controller.dart';
 
 /// Centered, calm auth frame used by every unauthenticated screen.
 class AuthScaffold extends StatelessWidget {
-  const AuthScaffold({super.key, required this.title, this.subtitle, required this.child, this.footer});
+  const AuthScaffold(
+      {super.key,
+      required this.title,
+      this.subtitle,
+      required this.child,
+      this.footer});
 
   final String title;
   final String? subtitle;
@@ -41,23 +47,26 @@ class AuthScaffold extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(9)),
-                        child: const Icon(Icons.circle_outlined, color: Colors.white, size: 18),
-                      ),
+                      const BrandMark(size: 36),
                       const SizedBox(width: Space.sm),
-                      Text(l10n.appName, style: t.heading),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(l10n.daftarShab, style: t.heading),
+                          Text(l10n.appName, style: t.caption),
+                        ],
+                      ),
                     ],
                   ),
                   const SizedBox(height: Space.xl),
                   Container(
                     padding: const EdgeInsets.all(Space.xl),
                     decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: Radii.allLg,
+                      color: c.sheet,
+                      borderRadius: Radii.allXl,
                       border: Border.all(color: c.border),
+                      boxShadow: Elevation.sheet,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -72,7 +81,10 @@ class AuthScaffold extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (footer != null) ...[const SizedBox(height: Space.lg), footer!],
+                  if (footer != null) ...[
+                    const SizedBox(height: Space.lg),
+                    footer!
+                  ],
                 ],
               ),
             ),
@@ -139,6 +151,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final t = context.type;
+    // Surface why the user landed here after a session expiry instead
+    // of silently presenting a bare login form.
+    final auth = ref.watch(authControllerProvider);
+    final sessionExpired = auth is AuthUnauthenticated && auth.expired;
     return AuthScaffold(
       title: l10n.loginTitle,
       subtitle: l10n.loginSubtitle,
@@ -147,7 +163,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         children: [
           Text(l10n.noAccount, style: t.bodySecondary),
           const SizedBox(width: Space.xs),
-          AppButton(label: l10n.createAccount, variant: AppButtonVariant.link, onPressed: () => context.go('/register')),
+          AppButton(
+              label: l10n.createAccount,
+              variant: AppButtonVariant.link,
+              onPressed: () => context.go('/register')),
         ],
       ),
       child: Form(
@@ -156,7 +175,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (_error != null) ...[
-              AppNotice(message: localizedErrorMessage(l10n, _error!), tone: BadgeTone.error),
+              AppNotice(
+                  message: localizedErrorMessage(l10n, _error!),
+                  tone: BadgeTone.error),
+              const SizedBox(height: Space.md),
+            ] else if (sessionExpired) ...[
+              AppNotice(
+                  message: l10n.errorSessionExpired, tone: BadgeTone.warning),
               const SizedBox(height: Space.md),
             ],
             AppTextField(
@@ -174,7 +199,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               obscureText: true,
               textInputAction: TextInputAction.done,
               autofillHints: const [AutofillHints.password],
-              validator: (v) => v == null || v.isEmpty ? l10n.validationPasswordRequired : null,
+              validator: (v) => v == null || v.isEmpty
+                  ? l10n.validationPasswordRequired
+                  : null,
               onSubmitted: (_) => _submit(),
             ),
             const SizedBox(height: Space.sm),
@@ -261,9 +288,13 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(l10n.registerCheckEmailBody(_sentTo!), style: context.type.body),
+            Text(l10n.registerCheckEmailBody(_sentTo!),
+                style: context.type.body),
             const SizedBox(height: Space.lg),
-            AppButton(label: l10n.backToSignIn, expand: true, onPressed: () => context.go('/login')),
+            AppButton(
+                label: l10n.backToSignIn,
+                expand: true,
+                onPressed: () => context.go('/login')),
           ],
         ),
       );
@@ -276,7 +307,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
         children: [
           Text(l10n.haveAccount, style: context.type.bodySecondary),
           const SizedBox(width: Space.xs),
-          AppButton(label: l10n.signInInstead, variant: AppButtonVariant.link, onPressed: () => context.go('/login')),
+          AppButton(
+              label: l10n.signInInstead,
+              variant: AppButtonVariant.link,
+              onPressed: () => context.go('/login')),
         ],
       ),
       child: Form(
@@ -285,15 +319,21 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (_error != null) ...[
-              AppNotice(message: localizedErrorMessage(l10n, _error!), tone: BadgeTone.error),
+              AppNotice(
+                  message: localizedErrorMessage(l10n, _error!),
+                  tone: BadgeTone.error),
               const SizedBox(height: Space.md),
             ],
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: AppTextField(label: l10n.firstNameLabel, controller: _first)),
+                Expanded(
+                    child: AppTextField(
+                        label: l10n.firstNameLabel, controller: _first)),
                 const SizedBox(width: Space.sm),
-                Expanded(child: AppTextField(label: l10n.lastNameLabel, controller: _last)),
+                Expanded(
+                    child: AppTextField(
+                        label: l10n.lastNameLabel, controller: _last)),
               ],
             ),
             const SizedBox(height: Space.md),
@@ -315,7 +355,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               label: l10n.confirmPasswordLabel,
               controller: _confirm,
               obscureText: true,
-              validator: (v) => v != _password.text ? l10n.validationPasswordMismatch : null,
+              validator: (v) =>
+                  v != _password.text ? l10n.validationPasswordMismatch : null,
               onSubmitted: (_) => _submit(),
             ),
             const SizedBox(height: Space.lg),
@@ -353,7 +394,9 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
   Future<void> _submit() async {
     if (_loading || !(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _loading = true);
-    await ref.read(authControllerProvider.notifier).requestPasswordReset(_email.text);
+    await ref
+        .read(authControllerProvider.notifier)
+        .requestPasswordReset(_email.text);
     if (!mounted) return;
     // Always report the same outcome: the backend never reveals account existence.
     setState(() {
@@ -374,7 +417,10 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
               children: [
                 AppNotice(message: l10n.resetSent, tone: BadgeTone.success),
                 const SizedBox(height: Space.lg),
-                AppButton(label: l10n.backToSignIn, expand: true, onPressed: () => context.go('/login')),
+                AppButton(
+                    label: l10n.backToSignIn,
+                    expand: true,
+                    onPressed: () => context.go('/login')),
               ],
             )
           : Form(
@@ -390,9 +436,16 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
                     onSubmitted: (_) => _submit(),
                   ),
                   const SizedBox(height: Space.lg),
-                  AppButton(label: l10n.sendResetLink, loading: _loading, expand: true, onPressed: _loading ? null : _submit),
+                  AppButton(
+                      label: l10n.sendResetLink,
+                      loading: _loading,
+                      expand: true,
+                      onPressed: _loading ? null : _submit),
                   const SizedBox(height: Space.sm),
-                  AppButton(label: l10n.backToSignIn, variant: AppButtonVariant.ghost, onPressed: () => context.go('/login')),
+                  AppButton(
+                      label: l10n.backToSignIn,
+                      variant: AppButtonVariant.ghost,
+                      onPressed: () => context.go('/login')),
                 ],
               ),
             ),
@@ -429,11 +482,12 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
       _loading = true;
       _error = null;
     });
-    final res = await ref.read(authControllerProvider.notifier).confirmPasswordReset(
-          token: widget.token,
-          newPassword: _password.text,
-          newPasswordConfirm: _confirm.text,
-        );
+    final res =
+        await ref.read(authControllerProvider.notifier).confirmPasswordReset(
+              token: widget.token,
+              newPassword: _password.text,
+              newPasswordConfirm: _confirm.text,
+            );
     if (!mounted) return;
     setState(() {
       _loading = false;
@@ -455,7 +509,10 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
           children: [
             AppNotice(message: l10n.errorNotFound, tone: BadgeTone.error),
             const SizedBox(height: Space.lg),
-            AppButton(label: l10n.backToSignIn, expand: true, onPressed: () => context.go('/login')),
+            AppButton(
+                label: l10n.backToSignIn,
+                expand: true,
+                onPressed: () => context.go('/login')),
           ],
         ),
       );
@@ -466,9 +523,13 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                AppNotice(message: l10n.passwordResetDone, tone: BadgeTone.success),
+                AppNotice(
+                    message: l10n.passwordResetDone, tone: BadgeTone.success),
                 const SizedBox(height: Space.lg),
-                AppButton(label: l10n.backToSignIn, expand: true, onPressed: () => context.go('/login')),
+                AppButton(
+                    label: l10n.backToSignIn,
+                    expand: true,
+                    onPressed: () => context.go('/login')),
               ],
             )
           : Form(
@@ -477,20 +538,32 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (_error != null) ...[
-                    AppNotice(message: localizedErrorMessage(l10n, _error!), tone: BadgeTone.error),
+                    AppNotice(
+                        message: localizedErrorMessage(l10n, _error!),
+                        tone: BadgeTone.error),
                     const SizedBox(height: Space.md),
                   ],
-                  AppTextField(label: l10n.newPasswordLabel, controller: _password, obscureText: true, validator: (v) => _validatePassword(l10n, v)),
+                  AppTextField(
+                      label: l10n.newPasswordLabel,
+                      controller: _password,
+                      obscureText: true,
+                      validator: (v) => _validatePassword(l10n, v)),
                   const SizedBox(height: Space.md),
                   AppTextField(
                     label: l10n.confirmPasswordLabel,
                     controller: _confirm,
                     obscureText: true,
-                    validator: (v) => v != _password.text ? l10n.validationPasswordMismatch : null,
+                    validator: (v) => v != _password.text
+                        ? l10n.validationPasswordMismatch
+                        : null,
                     onSubmitted: (_) => _submit(),
                   ),
                   const SizedBox(height: Space.lg),
-                  AppButton(label: l10n.resetPasswordCta, loading: _loading, expand: true, onPressed: _loading ? null : _submit),
+                  AppButton(
+                      label: l10n.resetPasswordCta,
+                      loading: _loading,
+                      expand: true,
+                      onPressed: _loading ? null : _submit),
                 ],
               ),
             ),
@@ -517,7 +590,9 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
 
   Future<bool> _verify() async {
     if (widget.token.isEmpty) return false;
-    final user = await ref.read(authControllerProvider.notifier).verifyEmail(widget.token);
+    final user = await ref
+        .read(authControllerProvider.notifier)
+        .verifyEmail(widget.token);
     return user != null;
   }
 
@@ -541,9 +616,15 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AppNotice(message: ok ? l10n.verifyEmailSuccess : l10n.verifyEmailFailed, tone: ok ? BadgeTone.success : BadgeTone.error),
+              AppNotice(
+                  message:
+                      ok ? l10n.verifyEmailSuccess : l10n.verifyEmailFailed,
+                  tone: ok ? BadgeTone.success : BadgeTone.error),
               const SizedBox(height: Space.lg),
-              AppButton(label: l10n.backToSignIn, expand: true, onPressed: () => context.go('/login')),
+              AppButton(
+                  label: l10n.backToSignIn,
+                  expand: true,
+                  onPressed: () => context.go('/login')),
             ],
           );
         },

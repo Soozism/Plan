@@ -66,6 +66,7 @@ services:
       context: .
       dockerfile: infrastructure/docker/Dockerfile
     container_name: personal-os-backend
+    restart: unless-stopped
     working_dir: /app/backend
     environment:
       - DJANGO_SETTINGS_MODULE=config.settings.development
@@ -91,17 +92,31 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+    # collectstatic is intentionally not in the startup chain: it writes
+    # into the bind-mounted tree as appuser and a failure there used to
+    # kill the container before uvicorn ever started. Run it manually
+    # when admin static assets change.
     command: >
       sh -c "python manage.py migrate &&
-             python manage.py collectstatic --noinput &&
-             uvicorn config.asgi:application --host 0.0.0.0 --port 8000 --reload"
+             exec uvicorn config.asgi:application --host 0.0.0.0 --port 8000 --reload"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 120s
 
   celery_worker:
     build:
       context: .
       dockerfile: infrastructure/docker/Dockerfile
     container_name: personal-os-celery-worker
+    restart: unless-stopped
     working_dir: /app/backend
+    # The Dockerfile HEALTHCHECK probes :8000; celery serves no HTTP,
+    # so inheriting it marked worker/beat permanently unhealthy.
+    healthcheck:
+      disable: true
     environment:
       - DJANGO_SETTINGS_MODULE=config.settings.development
       - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-personal_os}
@@ -127,7 +142,10 @@ services:
       context: .
       dockerfile: infrastructure/docker/Dockerfile
     container_name: personal-os-celery-beat
+    restart: unless-stopped
     working_dir: /app/backend
+    healthcheck:
+      disable: true
     environment:
       - DJANGO_SETTINGS_MODULE=config.settings.development
       - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-personal_os}

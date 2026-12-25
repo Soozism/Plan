@@ -1003,3 +1003,447 @@ class TestFinanceCategoryParentChildrenApi:
         assert response.data["parent"] == str(parent.id)
         assert response.data["children"] == []
 
+
+
+# ---------------------------------------------------------------------------
+# Slice B regression tests (2026-12-23): enum string vs .value 500 family,
+# update-command/serializer mismatches, IRR currency defaults, pagination.
+# ---------------------------------------------------------------------------
+
+
+def _api_client(user):
+    from rest_framework.test import APIClient
+
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client
+
+
+def _make_account(client, name="Cash", balance="1000000"):
+    response = client.post(
+        "/api/v1/finance/accounts/",
+        {
+            "name": name,
+            "account_type": "cash",
+            "initial_balance": balance,
+        },
+        format="json",
+    )
+    assert response.status_code == 201, response.content
+    return response.data
+
+
+@pytest.mark.django_db
+class TestFinanceApiRegressions:
+    def test_category_create_and_type_filter(self, user):
+        """Known bug: create + ?category_type= were 500 (str vs enum)."""
+        client = _api_client(user)
+        response = client.post(
+            "/api/v1/finance/categories/",
+            {"name": "Food", "category_type": "expense"},
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        assert response.data["category_type"] == "expense"
+
+        response = client.get("/api/v1/finance/categories/?category_type=expense")
+        assert response.status_code == 200, response.content
+        assert response.data["total"] == 1
+
+        # Duplicate (owner, parent, name) is a conflict, not a 500.
+        response = client.post(
+            "/api/v1/finance/categories/",
+            {"name": "Food", "category_type": "expense"},
+            format="json",
+        )
+        assert response.status_code == 409, response.content
+
+        # Unknown parent is a 400, not an IntegrityError 500.
+        import uuid
+
+        response = client.post(
+            "/api/v1/finance/categories/",
+            {
+                "name": "Sub",
+                "category_type": "expense",
+                "parent_id": str(uuid.uuid4()),
+            },
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+
+    def test_account_defaults_irr_and_filters(self, user):
+        client = _api_client(user)
+        account = _make_account(client)
+        assert account["currency_code"] == "IRR"
+        assert account["functional_currency_code"] == "IRR"
+
+        response = client.get("/api/v1/finance/accounts/?account_type=cash")
+        assert response.status_code == 200, response.content
+        assert response.data["total"] == 1
+
+        response = client.get("/api/v1/finance/accounts/?account_type=bogus")
+        assert response.status_code == 400, response.content
+
+        response = client.patch(
+            f"/api/v1/finance/accounts/{account['id']}/",
+            {"account_type": "savings"},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["account_type"] == "savings"
+
+    def test_currency_defaults_are_irr(self, user):
+        from django.conf import settings
+
+        from modules.finance.application.queries import GetNetWorthQuery
+        from modules.finance.interfaces.api.serializers import (
+            CreateAccountSerializer,
+            CreateBudgetSerializer,
+        )
+
+        assert settings.PERSONAL_OS["FUNCTIONAL_CURRENCY"] == "IRR"
+        assert FinancialAccount._meta.get_field("currency_code").default == "IRR"
+        assert (
+            FinancialAccount._meta.get_field("functional_currency_code").default
+            == "IRR"
+        )
+        assert Transaction._meta.get_field("currency_code").default == "IRR"
+        assert Budget._meta.get_field("currency_code").default == "IRR"
+        assert (
+            RecurringTransaction._meta.get_field("currency_code").default == "IRR"
+        )
+        assert (
+            JournalEntry._meta.get_field("functional_currency_code").default
+            == "IRR"
+        )
+        assert GetNetWorthQuery(owner_id=user.id).functional_currency == "IRR"
+        serializer = CreateAccountSerializer(
+            data={"name": "A", "account_type": "cash"}
+        )
+        assert serializer.is_valid(), serializer.errors
+        assert serializer.validated_data["currency_code"] == "IRR"
+        serializer = CreateBudgetSerializer(
+            data={
+                "name": "B",
+                "amount": "1000",
+                "period_start": "2026-12-01",
+                "period_end": "2026-12-31",
+            }
+        )
+        assert serializer.is_valid(), serializer.errors
+        assert serializer.validated_data["currency_code"] == "IRR"
+        assert serializer.validated_data["period"] == "monthly"
+
+    def test_budget_create_patch_performance(self, user):
+        client = _api_client(user)
+        today = timezone.now().date()
+        draft = {
+            "name": "Food budget",
+            "amount": "500000",
+            "period": "monthly",
+            "period_start": today.replace(day=1).isoformat(),
+            "period_end": today.isoformat(),
+            "is_active": True,
+            "rollover": False,
+            "alert_threshold": "0.80",
+        }
+        response = client.post("/api/v1/finance/budgets/", draft, format="json")
+        assert response.status_code == 201, response.content
+        assert response.data["currency_code"] == "IRR"
+        budget_id = response.data["id"]
+
+        # Frontend PATCH sends the full draft (incl. currency/period).
+        draft["name"] = "Food budget 2"
+        draft["amount"] = "600000"
+        draft["currency_code"] = "IRR"
+        response = client.patch(
+            f"/api/v1/finance/budgets/{budget_id}/", draft, format="json"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["name"] == "Food budget 2"
+
+        response = client.get(f"/api/v1/finance/budgets/{budget_id}/performance/")
+        assert response.status_code == 200, response.content
+
+    def test_income_expense_transfer_and_delete_reverses_balance(self, user):
+        client = _api_client(user)
+        source = _make_account(client, "Source", "1000")
+        target = _make_account(client, "Target", "0")
+        today = timezone.now().date().isoformat()
+
+        response = client.post(
+            "/api/v1/finance/transactions/income/",
+            {"account_id": source["id"], "amount": "500", "date": today},
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        assert response.data["currency_code"] == "IRR"
+
+        response = client.post(
+            "/api/v1/finance/transactions/expense/",
+            {"account_id": source["id"], "amount": "200", "date": today},
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        expense_id = response.data["id"]
+
+        response = client.post(
+            "/api/v1/finance/transactions/transfer/",
+            {
+                "from_account_id": source["id"],
+                "to_account_id": target["id"],
+                "amount": "300",
+                "date": today,
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        # Stored type must be the value, not "TransactionCategory.TRANSFER".
+        assert (
+            Transaction.objects.filter(transaction_type="transfer").count() == 2
+        )
+        assert not Transaction.objects.filter(
+            transaction_type__contains="TransactionCategory"
+        ).exists()
+
+        response = client.get(
+            "/api/v1/finance/transactions/?transaction_type=transfer"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["total"] == 2
+
+        # Description-only PATCH used to 500 (command.transaction_type).
+        response = client.patch(
+            f"/api/v1/finance/transactions/{expense_id}/",
+            {"description": "groceries"},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+
+        # DELETE reverses the balance effect (1000+500-200-300=1000,
+        # deleting the 200 expense brings it to 1200).
+        response = client.delete(f"/api/v1/finance/transactions/{expense_id}/")
+        assert response.status_code == 204, response.content
+        response = client.get(f"/api/v1/finance/accounts/{source['id']}/")
+        assert Decimal(response.data["current_balance"]) == Decimal("1200")
+
+    def test_summary_scoped_to_account(self, user):
+        client = _api_client(user)
+        first = _make_account(client, "First", "0")
+        second = _make_account(client, "Second", "0")
+        today = timezone.now().date()
+        for account, amount in ((first, "100"), (second, "900")):
+            response = client.post(
+                "/api/v1/finance/transactions/income/",
+                {
+                    "account_id": account["id"],
+                    "amount": amount,
+                    "date": today.isoformat(),
+                },
+                format="json",
+            )
+            assert response.status_code == 201, response.content
+
+        response = client.get(
+            "/api/v1/finance/transactions/summary/"
+            f"?start_date={today.replace(day=1)}&end_date={today}"
+            f"&account_id={first['id']}"
+        )
+        assert response.status_code == 200, response.content
+        assert Decimal(response.data["total_income"]) == Decimal("100")
+        assert response.data["transaction_count"] == 1
+        assert response.data["currency_code"] == "IRR"
+
+    def test_journal_create_without_entry_number_patch_reverse(self, user):
+        client = _api_client(user)
+        debit_account = _make_account(client, "Debit", "0")
+        credit_account = _make_account(client, "Credit", "0")
+        today = timezone.now().date().isoformat()
+        response = client.post(
+            "/api/v1/finance/journal-entries/",
+            {
+                "date": today,
+                "description": "Opening",
+                "lines": [
+                    {
+                        "account_id": debit_account["id"],
+                        "debit": "1000",
+                        "credit": "0",
+                    },
+                    {
+                        "account_id": credit_account["id"],
+                        "debit": "0",
+                        "credit": "1000",
+                    },
+                ],
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        assert response.data["entry_number"]
+        assert response.data["functional_currency_code"] == "IRR"
+        entry_id = response.data["id"]
+
+        response = client.patch(
+            f"/api/v1/finance/journal-entries/{entry_id}/",
+            {"description": "Opening (edited)"},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["description"] == "Opening (edited)"
+
+        response = client.post(
+            f"/api/v1/finance/journal-entries/{entry_id}/post/", {}, format="json"
+        )
+        assert response.status_code == 200, response.content
+
+        # Reverse without entry_id in the body (id is in the URL).
+        response = client.post(
+            f"/api/v1/finance/journal-entries/{entry_id}/reverse/",
+            {"reason": "mistake"},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+
+        response = client.get("/api/v1/finance/journal-entries/?status=draft")
+        assert response.status_code == 200, response.content
+
+    def test_exchange_rate_create_and_patch(self, user):
+        client = _api_client(user)
+        response = client.post(
+            "/api/v1/finance/exchange-rates/",
+            {
+                "from_currency_code": "USD",
+                "to_currency_code": "IRR",
+                "rate": "500000",
+                "provider": "manual",
+                "date": timezone.now().date().isoformat(),
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        rate_id = response.data["id"]
+
+        response = client.patch(
+            f"/api/v1/finance/exchange-rates/{rate_id}/",
+            {"rate": "510000"},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert Decimal(response.data["rate"]) == Decimal("510000")
+
+    def test_recurring_create_patch_generate_advances(self, user):
+        client = _api_client(user)
+        account = _make_account(client)
+        yesterday = timezone.now().date() - timedelta(days=1)
+        response = client.post(
+            "/api/v1/finance/recurring-transactions/",
+            {
+                "name": "Salary",
+                "account_id": account["id"],
+                "amount": "1000",
+                "transaction_type": "income",
+                "frequency": "monthly",
+                "next_date": yesterday.isoformat(),
+                "status": "active",
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        assert response.data["currency_code"] == "IRR"
+        recurring_id = response.data["id"]
+
+        response = client.patch(
+            f"/api/v1/finance/recurring-transactions/{recurring_id}/",
+            {"name": "Salary 2", "account_id": account["id"]},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+
+        response = client.post(
+            "/api/v1/finance/recurring-transactions/generate/", {}, format="json"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["generated"] == 1
+        recurring = RecurringTransaction.objects.get(id=recurring_id)
+        assert recurring.next_date > yesterday
+        assert recurring.last_generated is not None
+
+    def test_reconciliation_patch(self, user):
+        client = _api_client(user)
+        account = _make_account(client, "Recon", "1000")
+        response = client.post(
+            "/api/v1/finance/reconciliations/",
+            {
+                "account_id": account["id"],
+                "statement_date": timezone.now().date().isoformat(),
+                "statement_balance": "1000",
+            },
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        reconciliation_id = response.data["id"]
+
+        response = client.patch(
+            f"/api/v1/finance/reconciliations/{reconciliation_id}/",
+            {"statement_balance": "900"},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+        assert Decimal(response.data["statement_balance"]) == Decimal("900")
+
+    def test_reports_default_irr_and_spending_filter(self, user):
+        client = _api_client(user)
+        _make_account(client)
+        response = client.get("/api/v1/finance/reports/net_worth/")
+        assert response.status_code == 200, response.content
+        assert response.data["functional_currency"] == "IRR"
+
+        today = timezone.now().date()
+        response = client.get(
+            "/api/v1/finance/reports/spending_by_category/"
+            f"?start_date={today.replace(day=1)}&end_date={today}"
+            "&category_type=expense"
+        )
+        assert response.status_code == 200, response.content
+
+        response = client.get(
+            "/api/v1/finance/reports/cash_flow/"
+            f"?start_date={today.replace(day=1)}&end_date={today}"
+        )
+        assert response.status_code == 200, response.content
+
+    def test_invalid_params_are_400_not_500(self, user):
+        client = _api_client(user)
+        for url in (
+            "/api/v1/finance/transactions/?transaction_type=bogus",
+            "/api/v1/finance/transactions/?start_date=not-a-date",
+            "/api/v1/finance/transactions/?account_id=not-a-uuid",
+            "/api/v1/finance/categories/?category_type=bogus",
+            "/api/v1/finance/journal-entries/?status=bogus",
+        ):
+            response = client.get(url)
+            assert response.status_code == 400, (url, response.content)
+
+    def test_pagination_and_ordering_params(self, user):
+        client = _api_client(user)
+        _make_account(client, "Alpha", "0")
+        _make_account(client, "Beta", "0")
+
+        response = client.get("/api/v1/finance/accounts/?page=1&page_size=1")
+        assert response.status_code == 200, response.content
+        assert response.data["total"] == 2
+        assert len(response.data["items"]) == 1
+        assert response.data["total_pages"] == 2
+        assert response.data["has_next"] is True
+
+        response = client.get("/api/v1/finance/accounts/?ordering=-name")
+        assert response.status_code == 200, response.content
+        assert response.data["items"][0]["name"] == "Beta"
+
+        response = client.get("/api/v1/finance/accounts/?ordering=bogus")
+        assert response.status_code == 400, response.content
+
+        response = client.get("/api/v1/finance/accounts/?page=abc")
+        assert response.status_code == 400, response.content

@@ -37,10 +37,16 @@ def user(db):
 
 
 @pytest.fixture
-def authenticated_client(client, user):
-    """Create an authenticated API client."""
+def authenticated_client(user):
+    """Create an authenticated API client.
+
+    Uses DRF's APIClient (the Django test ``client`` fixture has no
+    ``credentials()`` method, so the previous version always errored).
+    """
+    from rest_framework.test import APIClient
     from rest_framework_simplejwt.tokens import RefreshToken
     refresh = RefreshToken.for_user(user)
+    client = APIClient()
     client.credentials(HTTP_AUTHORIZATION=f"Bearer {refresh.access_token}")
     return client
 

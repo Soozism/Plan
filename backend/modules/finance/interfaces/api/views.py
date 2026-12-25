@@ -7,6 +7,8 @@ from django.utils import timezone
 from datetime import date
 from decimal import Decimal
 from django.db import models
+from django.conf import settings
+from shared.domain.exceptions import ValidationError
 from modules.finance.interfaces.api.serializers import *
 from modules.finance.application.services import (
     AccountService,
@@ -34,7 +36,89 @@ from modules.finance.domain.exceptions import (
 )
 
 
-class AccountViewSet(viewsets.ModelViewSet):
+
+class DomainErrorMixin:
+    """Map domain/input errors to 4xx instead of unhandled 500s.
+
+    Services raise DomainError subclasses, invalid enum/date/UUID query
+    params raise ValueError/Django ValidationError, and unique-constraint
+    clashes raise IntegrityError; none of these were handled, so they
+    surfaced as 500s.
+    """
+
+    def handle_exception(self, exc):
+        from decimal import InvalidOperation
+
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        from django.db import IntegrityError
+
+        from shared.domain.exceptions import ConflictError, DomainError, NotFoundError
+
+        if isinstance(exc, NotFoundError):
+            return Response({"error": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        if isinstance(exc, ConflictError):
+            return Response({"error": str(exc)}, status=status.HTTP_409_CONFLICT)
+        if isinstance(exc, DomainError):
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        if isinstance(exc, IntegrityError):
+            return Response(
+                {"error": "The request conflicts with existing data."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        if isinstance(exc, (ValueError, DjangoValidationError, InvalidOperation)):
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return super().handle_exception(exc)
+
+
+def _list_response(request, serializer_factory, items):
+    """Standard list envelope honouring ?ordering=, ?page=, ?page_size=.
+
+    Custom list() methods bypass DRF pagination/ordering entirely, so
+    those params were silently ignored. Without params the full list is
+    returned (what the frontend expects); ordering on an unknown field
+    is a 400, not a 500.
+    """
+    items = list(items)
+    ordering = request.query_params.get("ordering")
+    if ordering:
+        field = ordering.lstrip("-")
+        if items and not hasattr(items[0], field):
+            raise ValueError(f"Cannot order by '{field}'")
+        def sort_key(item):
+            value = getattr(item, field, None)
+            return (value is None, getattr(value, "value", value))
+        items.sort(key=sort_key, reverse=ordering.startswith("-"))
+    total = len(items)
+    page_param = request.query_params.get("page")
+    page_size_param = request.query_params.get("page_size")
+    if page_param is None and page_size_param is None:
+        page, page_size, page_items = 1, total, items
+    else:
+        page = int(page_param) if page_param is not None else 1
+        page_size = int(page_size_param) if page_size_param is not None else 20
+        if page < 1 or page_size < 1:
+            raise ValueError("page and page_size must be positive")
+        page_size = min(page_size, 100)
+        start = (page - 1) * page_size
+        page_items = items[start:start + page_size]
+    total_pages = (total + page_size - 1) // page_size if page_size else 1
+    return Response({
+        "items": serializer_factory(page_items, many=True).data,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "has_next": page < total_pages,
+        "has_previous": page > 1,
+    })
+
+
+def _area_param(request):
+    """?area=<uuid> or ?area_id=<uuid> (area_id wins)."""
+    return request.query_params.get("area_id") or request.query_params.get("area")
+
+
+class AccountViewSet(DomainErrorMixin, viewsets.ModelViewSet):
     """Financial account viewset."""
 
     serializer_class = AccountSerializer
@@ -56,20 +140,17 @@ class AccountViewSet(viewsets.ModelViewSet):
             currency_code=request.query_params.get("currency_code"),
             is_active=request.query_params.get("is_active") == "true" if "is_active" in request.query_params else True,
             include_hidden=request.query_params.get("include_hidden") == "true",
+            area_id=_area_param(request),
         )
         response = self.service.list_accounts(query)
-        serializer = self.get_serializer(response.items, many=True)
-        return Response({
-            "items": serializer.data,
-            "total": response.total,
-            "page": response.page,
-            "page_size": response.page_size,
-            "total_pages": response.total_pages,
-        })
+        return _list_response(request, self.get_serializer, response.items)
 
     def retrieve(self, request, *args, **kwargs):
         account = self.get_object()
-        serializer = self.get_serializer(account)
+        dto = self.service.get_account(
+            GetAccountQuery(account_id=account.id, owner_id=request.user.id)
+        )
+        serializer = self.get_serializer(dto)
         return Response(serializer.data)
 
     def create(self, request, *args, **kwargs):
@@ -95,6 +176,7 @@ class AccountViewSet(viewsets.ModelViewSet):
         command = UpdateAccountCommand(
             account_id=account.id,
             owner_id=request.user.id,
+            fields_set=frozenset(serializer.validated_data.keys()),
             **serializer.validated_data,
         )
         try:
@@ -143,7 +225,7 @@ class AccountViewSet(viewsets.ModelViewSet):
         })
 
 
-class PayeeViewSet(viewsets.ModelViewSet):
+class PayeeViewSet(DomainErrorMixin, viewsets.ModelViewSet):
     """Payee viewset."""
 
     serializer_class = PayeeSerializer
@@ -164,11 +246,7 @@ class PayeeViewSet(viewsets.ModelViewSet):
             is_active=request.query_params.get("is_active") == "true" if "is_active" in request.query_params else True,
         )
         response = self.service.list_payees(query)
-        serializer = self.get_serializer(response.items, many=True)
-        return Response({
-            "items": serializer.data,
-            "total": response.total,
-        })
+        return _list_response(request, self.get_serializer, response.items)
 
     def create(self, request, *args, **kwargs):
         serializer = self.create_serializer_class(data=request.data)
@@ -184,7 +262,10 @@ class PayeeViewSet(viewsets.ModelViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         payee = self.get_object()
-        serializer = self.get_serializer(payee)
+        dto = self.service.get_payee(
+            GetPayeeQuery(payee_id=payee.id, owner_id=request.user.id)
+        )
+        serializer = self.get_serializer(dto)
         return Response(serializer.data)
 
     def update(self, request, *args, **kwargs):
@@ -201,8 +282,12 @@ class PayeeViewSet(viewsets.ModelViewSet):
         output_serializer = self.get_serializer(updated)
         return Response(output_serializer.data)
 
+    def destroy(self, request, *args, **kwargs):
+        self.get_object().delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
-class CategoryViewSet(viewsets.ModelViewSet):
+
+class CategoryViewSet(DomainErrorMixin, viewsets.ModelViewSet):
     """Financial category viewset."""
 
     serializer_class = CategorySerializer
@@ -223,13 +308,10 @@ class CategoryViewSet(viewsets.ModelViewSet):
             parent_id=request.query_params.get("parent_id"),
             is_active=request.query_params.get("is_active") == "true" if "is_active" in request.query_params else True,
             include_children=request.query_params.get("include_children") == "true",
+            area_id=_area_param(request),
         )
         response = self.service.list_categories(query)
-        serializer = self.get_serializer(response.items, many=True)
-        return Response({
-            "items": serializer.data,
-            "total": response.total,
-        })
+        return _list_response(request, self.get_serializer, response.items)
 
     def create(self, request, *args, **kwargs):
         serializer = self.create_serializer_class(data=request.data)
@@ -245,7 +327,10 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         category = self.get_object()
-        serializer = self.get_serializer(category)
+        dto = self.service.get_category(
+            GetCategoryQuery(category_id=category.id, owner_id=request.user.id)
+        )
+        serializer = self.get_serializer(dto)
         return Response(serializer.data)
 
     def update(self, request, *args, **kwargs):
@@ -256,14 +341,19 @@ class CategoryViewSet(viewsets.ModelViewSet):
         command = UpdateCategoryCommand(
             category_id=category.id,
             owner_id=request.user.id,
+            fields_set=frozenset(serializer.validated_data.keys()),
             **serializer.validated_data,
         )
         updated = self.service.update_category(command)
         output_serializer = self.get_serializer(updated)
         return Response(output_serializer.data)
 
+    def destroy(self, request, *args, **kwargs):
+        self.get_object().delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
-class JournalEntryViewSet(viewsets.ModelViewSet):
+
+class JournalEntryViewSet(DomainErrorMixin, viewsets.ModelViewSet):
     """Journal entry viewset."""
 
     serializer_class = JournalEntrySerializer
@@ -287,10 +377,22 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
             reference_type=request.query_params.get("reference_type"),
         )
         response = self.service.list_journal_entries(query)
-        serializer = self.get_serializer(response.items, many=True)
+        return _list_response(request, self.get_serializer, response.items)
+
+    @action(detail=False, methods=["get"], url_path="catch-up")
+    def catch_up(self, request):
+        """GET journal-entries/catch-up/ unposted drafts + references (55)."""
+        items = self.get_queryset().exclude(
+            status__in=["posted", "reversed"]).order_by("date")[:200]
         return Response({
-            "items": serializer.data,
-            "total": response.total,
+            "count": items.count(),
+            "results": [{
+                "id": str(e.id), "date": e.date.isoformat(),
+                "description": e.description, "status": e.status,
+                "reference_type": e.reference_type,
+                "reference_id": (str(e.reference_id)
+                                 if e.reference_id else None),
+            } for e in items],
         })
 
     def create(self, request, *args, **kwargs):
@@ -318,6 +420,24 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(dto)
         return Response(serializer.data)
 
+    def update(self, request, *args, **kwargs):
+        entry = self.get_object()
+        serializer = UpdateJournalEntrySerializer(
+            data=request.data, partial=True
+        )
+        serializer.is_valid(raise_exception=True)
+        command = UpdateJournalEntryCommand(
+            entry_id=entry.id,
+            owner_id=request.user.id,
+            **serializer.validated_data,
+        )
+        updated = self.service.update_journal_entry(command)
+        return Response(self.get_serializer(updated).data)
+
+    def destroy(self, request, *args, **kwargs):
+        self.get_object().delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     @action(detail=True, methods=["post"])
     def post(self, request, pk=None):
         entry = self.get_object()
@@ -340,10 +460,12 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
         serializer = ReverseJournalEntrySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
+        data = dict(serializer.validated_data)
+        data.pop("entry_id", None)  # id comes from the URL
         command = ReverseJournalEntryCommand(
             entry_id=entry.id,
             owner_id=request.user.id,
-            **serializer.validated_data,
+            **data,
         )
         try:
             reversed_entry = self.service.reverse_journal_entry(command)
@@ -372,7 +494,7 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
 
-class TransactionViewSet(viewsets.ModelViewSet):
+class TransactionViewSet(DomainErrorMixin, viewsets.ModelViewSet):
     """Transaction viewset."""
 
     serializer_class = TransactionSerializer
@@ -396,13 +518,11 @@ class TransactionViewSet(viewsets.ModelViewSet):
             start_date=request.query_params.get("start_date"),
             end_date=request.query_params.get("end_date"),
             is_reconciled=request.query_params.get("is_reconciled") == "true" if "is_reconciled" in request.query_params else None,
+            area_id=_area_param(request),
+            project_id=request.query_params.get("project_id") or request.query_params.get("project"),
         )
         response = self.service.list_transactions(query)
-        serializer = self.get_serializer(response.items, many=True)
-        return Response({
-            "items": serializer.data,
-            "total": response.total,
-        })
+        return _list_response(request, self.get_serializer, response.items)
 
     def create(self, request, *args, **kwargs):
         serializer = self.create_serializer_class(data=request.data)
@@ -431,12 +551,13 @@ class TransactionViewSet(viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         txn = self.get_object()
-        serializer = CreateTransactionSerializer(data=request.data, partial=True)
+        serializer = UpdateTransactionSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
 
         command = UpdateTransactionCommand(
             transaction_id=txn.id,
             owner_id=request.user.id,
+            fields_set=frozenset(serializer.validated_data.keys()),
             **serializer.validated_data,
         )
         try:
@@ -445,6 +566,15 @@ class TransactionViewSet(viewsets.ModelViewSet):
             return Response(output_serializer.data)
         except (ImmutableLedgerError, ValidationError) as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+    def destroy(self, request, *args, **kwargs):
+        txn = self.get_object()
+        command = DeleteTransactionCommand(
+            transaction_id=txn.id,
+            owner_id=request.user.id,
+        )
+        self.service.delete_transaction(command)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["post"])
     def reconcile(self, request, pk=None):
@@ -546,7 +676,7 @@ class TransactionViewSet(viewsets.ModelViewSet):
         })
 
 
-class ExchangeRateViewSet(viewsets.ModelViewSet):
+class ExchangeRateViewSet(DomainErrorMixin, viewsets.ModelViewSet):
     """Exchange rate viewset."""
 
     serializer_class = ExchangeRateSerializer
@@ -569,11 +699,7 @@ class ExchangeRateViewSet(viewsets.ModelViewSet):
             end_date=request.query_params.get("end_date"),
         )
         response = self.service.list_rates(query)
-        serializer = self.get_serializer(response.items, many=True)
-        return Response({
-            "items": serializer.data,
-            "total": response.total,
-        })
+        return _list_response(request, self.get_serializer, response.items)
 
     def create(self, request, *args, **kwargs):
         serializer = self.create_serializer_class(data=request.data)
@@ -591,6 +717,24 @@ class ExchangeRateViewSet(viewsets.ModelViewSet):
         rate = self.get_object()
         serializer = self.get_serializer(rate)
         return Response(serializer.data)
+
+    def update(self, request, *args, **kwargs):
+        rate = self.get_object()
+        serializer = UpdateExchangeRateSerializer(
+            data=request.data, partial=True
+        )
+        serializer.is_valid(raise_exception=True)
+        command = UpdateExchangeRateCommand(
+            rate_id=rate.id,
+            owner_id=request.user.id,
+            **serializer.validated_data,
+        )
+        updated = self.service.update_rate(command)
+        return Response(self.get_serializer(updated).data)
+
+    def destroy(self, request, *args, **kwargs):
+        self.get_object().delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, methods=["get"])
     def convert(self, request):
@@ -620,7 +764,7 @@ class ExchangeRateViewSet(viewsets.ModelViewSet):
             return Response({"error": str(e)}, status=status.HTTP_404_NOT_FOUND)
 
 
-class BudgetViewSet(viewsets.ModelViewSet):
+class BudgetViewSet(DomainErrorMixin, viewsets.ModelViewSet):
     """Budget viewset."""
 
     serializer_class = BudgetSerializer
@@ -642,13 +786,10 @@ class BudgetViewSet(viewsets.ModelViewSet):
             period_start=request.query_params.get("period_start"),
             period_end=request.query_params.get("period_end"),
             is_active=request.query_params.get("is_active") == "true" if "is_active" in request.query_params else True,
+            area_id=_area_param(request),
         )
         response = self.service.list_budgets(query)
-        serializer = self.get_serializer(response.items, many=True)
-        return Response({
-            "items": serializer.data,
-            "total": response.total,
-        })
+        return _list_response(request, self.get_serializer, response.items)
 
     def create(self, request, *args, **kwargs):
         serializer = self.create_serializer_class(data=request.data)
@@ -680,11 +821,16 @@ class BudgetViewSet(viewsets.ModelViewSet):
         command = UpdateBudgetCommand(
             budget_id=budget.id,
             owner_id=request.user.id,
+            fields_set=frozenset(serializer.validated_data.keys()),
             **serializer.validated_data,
         )
         updated = self.service.update_budget(command)
         output_serializer = self.get_serializer(updated)
         return Response(output_serializer.data)
+
+    def destroy(self, request, *args, **kwargs):
+        self.get_object().delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["get"])
     def performance(self, request, pk=None):
@@ -701,7 +847,7 @@ class BudgetViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
 
-class RecurringTransactionViewSet(viewsets.ModelViewSet):
+class RecurringTransactionViewSet(DomainErrorMixin, viewsets.ModelViewSet):
     """Recurring transaction viewset."""
 
     serializer_class = RecurringTransactionSerializer
@@ -724,11 +870,7 @@ class RecurringTransactionViewSet(viewsets.ModelViewSet):
             as_of=request.query_params.get("as_of"),
         )
         response = self.service.list_recurring(query)
-        serializer = self.get_serializer(response.items, many=True)
-        return Response({
-            "items": serializer.data,
-            "total": response.total,
-        })
+        return _list_response(request, self.get_serializer, response.items)
 
     def create(self, request, *args, **kwargs):
         serializer = self.create_serializer_class(data=request.data)
@@ -768,6 +910,10 @@ class RecurringTransactionViewSet(viewsets.ModelViewSet):
         output_serializer = self.get_serializer(updated)
         return Response(output_serializer.data)
 
+    def destroy(self, request, *args, **kwargs):
+        self.get_object().delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     @action(detail=False, methods=["post"])
     def generate(self, request):
         as_of = request.query_params.get("as_of")
@@ -782,8 +928,47 @@ class RecurringTransactionViewSet(viewsets.ModelViewSet):
             "transactions": serializer.data,
         })
 
+    @action(detail=True, methods=["post"], url_path="catch-up")
+    def catch_up(self, request, pk=None):
+        """POST recurring-transactions/{id}/catch-up/ {as_of?} (55)."""
+        recurring = self.get_object()
+        raw = request.data.get("as_of") or request.query_params.get("as_of")
+        command = GenerateRecurringTransactionsCommand(
+            owner_id=request.user.id, recurring_id=recurring.id,
+            as_of=date.fromisoformat(raw) if raw else None)
+        generated = self.service.generate_due(command)
+        recurring.refresh_from_db()
+        return Response({
+            "generated": len(generated),
+            "transactions": TransactionSerializer(generated, many=True).data,
+            "recurring": RecurringTransactionSerializer(
+                self.service.get_recurring(GetRecurringTransactionQuery(
+                    recurring_id=recurring.id,
+                    owner_id=request.user.id))).data,
+        })
 
-class ReconciliationViewSet(viewsets.ModelViewSet):
+    @action(detail=False, methods=["get"])
+    def due(self, request):
+        """GET recurring-transactions/due/?as_of= overdue/due templates."""
+        raw = request.query_params.get("as_of")
+        as_of = date.fromisoformat(raw) if raw else date.today()
+        items = self.get_queryset().filter(
+            status="active", next_date__lte=as_of).order_by("next_date")
+        return Response({
+            "as_of": as_of.isoformat(), "count": items.count(),
+            "results": [{
+                "id": str(r.id), "name": r.name,
+                "next_date": r.next_date.isoformat(),
+                "overdue_days": (as_of - r.next_date).days,
+                "amount": str(r.amount), "currency_code": r.currency_code,
+                "project_id": str(r.project_id) if r.project_id else None,
+                "goal_id": str(r.goal_id) if r.goal_id else None,
+                "contact_id": str(r.contact_id) if r.contact_id else None,
+            } for r in items],
+        })
+
+
+class ReconciliationViewSet(DomainErrorMixin, viewsets.ModelViewSet):
     """Reconciliation viewset."""
 
     serializer_class = ReconciliationSerializer
@@ -806,11 +991,7 @@ class ReconciliationViewSet(viewsets.ModelViewSet):
             end_date=request.query_params.get("end_date"),
         )
         response = self.service.list_reconciliations(query)
-        serializer = self.get_serializer(response.items, many=True)
-        return Response({
-            "items": serializer.data,
-            "total": response.total,
-        })
+        return _list_response(request, self.get_serializer, response.items)
 
     def create(self, request, *args, **kwargs):
         serializer = self.create_serializer_class(data=request.data)
@@ -850,6 +1031,10 @@ class ReconciliationViewSet(viewsets.ModelViewSet):
         output_serializer = self.get_serializer(updated)
         return Response(output_serializer.data)
 
+    def destroy(self, request, *args, **kwargs):
+        self.get_object().delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     @action(detail=True, methods=["post"])
     def complete(self, request, pk=None):
         reconciliation = self.get_object()
@@ -861,8 +1046,34 @@ class ReconciliationViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(completed)
         return Response(serializer.data)
 
+    @action(detail=False, methods=["get"])
+    def unreconciled(self, request):
+        """GET reconciliations/unreconciled/?account_id= catch-up list (55)."""
+        from modules.finance.infrastructure.models import Transaction
+        qs = Transaction.objects.filter(
+            owner=request.user, is_deleted=False, is_reconciled=False)
+        if request.query_params.get("account_id"):
+            qs = qs.filter(account_id=request.query_params["account_id"])
+        qs = qs.order_by("date")[:200]
+        return Response({
+            "count": qs.count(),
+            "results": [{
+                "id": str(x.id), "date": x.date.isoformat(),
+                "amount": str(x.amount), "currency_code": x.currency_code,
+                "transaction_type": x.transaction_type,
+                "description": x.description,
+                "account_id": str(x.account_id),
+                "project_id": str(x.project_id) if x.project_id else None,
+                "goal_id": str(x.goal_id) if x.goal_id else None,
+                "contact_id": str(x.contact_id) if x.contact_id else None,
+                "recurring_template_id": (
+                    str(x.recurring_template_id)
+                    if x.recurring_template_id else None),
+            } for x in qs],
+        })
 
-class ReportingViewSet(viewsets.ViewSet):
+
+class ReportingViewSet(DomainErrorMixin, viewsets.ViewSet):
     """Financial reporting viewset."""
 
     def __init__(self, **kwargs):
@@ -872,7 +1083,10 @@ class ReportingViewSet(viewsets.ViewSet):
     @action(detail=False, methods=["get"])
     def net_worth(self, request):
         as_of = request.query_params.get("as_of")
-        functional_currency = request.query_params.get("functional_currency", "USD")
+        functional_currency = request.query_params.get(
+            "functional_currency",
+            getattr(settings, "PERSONAL_OS", {}).get("FUNCTIONAL_CURRENCY", "IRR"),
+        )
 
         query = GetNetWorthQuery(
             owner_id=request.user.id,

@@ -1,4 +1,3 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
@@ -7,6 +6,8 @@ import '../../../core/design_system/tokens.dart';
 import '../../../core/design_system/typography.dart';
 import '../domain/finance.dart';
 import 'finance_labels.dart';
+import '../../../core/utils/jalali.dart';
+import '../../../core/utils/money.dart';
 
 /// One backend-returned amount with its currency code beside it.
 class FinanceMetric extends StatelessWidget {
@@ -28,6 +29,7 @@ class FinanceMetric extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final c = context.colors;
     final t = context.type;
+    final locale = Localizations.localeOf(context).toLanguageTag();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -35,10 +37,12 @@ class FinanceMetric extends StatelessWidget {
         Text(label, style: t.caption),
         const SizedBox(height: 2),
         Text(
-          value ?? l10n.financeUnknown,
-          style: (emphasis ? t.sectionTitle : t.heading).copyWith(color: c.textPrimary),
+          formatMoneyAmount(value, currency, locale) ?? l10n.financeUnknown,
+          style: (emphasis ? t.numericLarge : t.heading)
+              .copyWith(color: c.textPrimary),
         ),
-        Text(currency, style: t.caption.copyWith(color: c.textSecondary)),
+        Text(currencyLabel(currency, locale),
+            style: t.caption.copyWith(color: c.textSecondary)),
       ],
     );
   }
@@ -57,7 +61,8 @@ class FinancePercentBar extends StatelessWidget {
     final factor = percentageBarFactor(percentage);
     return Container(
       height: 6,
-      decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: Radii.allFull),
+      decoration:
+          BoxDecoration(color: c.surfaceSunken, borderRadius: Radii.allFull),
       clipBehavior: Clip.antiAlias,
       child: factor == null || factor <= 0
           ? null
@@ -81,6 +86,7 @@ class FinanceSpendingRow extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final c = context.colors;
     final t = context.type;
+    final locale = Localizations.localeOf(context).toLanguageTag();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: Space.sm),
       child: Column(
@@ -90,11 +96,15 @@ class FinanceSpendingRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text(item.categoryName, style: t.body, maxLines: 1, overflow: TextOverflow.ellipsis),
+                child: Text(item.categoryName,
+                    style: t.body,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
               ),
               const SizedBox(width: Space.sm),
               Text(
-                '${item.amount ?? l10n.financeUnknown} ${item.currencyCode}',
+                formatMoney(item.amount, item.currencyCode, locale,
+                    unknown: l10n.financeUnknown),
                 style: t.body.copyWith(fontWeight: FontWeight.w600),
               ),
             ],
@@ -103,12 +113,14 @@ class FinanceSpendingRow extends StatelessWidget {
           Row(
             children: [
               Text(
-                l10n.financePercentValue(item.percentage ?? l10n.financeUnknown),
+                l10n.financePercentValue(
+                    item.percentage ?? l10n.financeUnknown),
                 style: t.caption.copyWith(color: c.textSecondary),
               ),
               if (item.transactionCount > 0) ...[
                 const Spacer(),
-                Text(l10n.financeTransactionCount(item.transactionCount), style: t.caption),
+                Text(l10n.financeTransactionCount(item.transactionCount),
+                    style: t.caption),
               ],
             ],
           ),
@@ -142,11 +154,13 @@ class FinanceTransactionTile extends StatelessWidget {
     final tx = transaction;
     final title = tx.description.isNotEmpty
         ? tx.description
-        : (tx.categoryName ?? financeTransactionTypeLabel(l10n, tx.transactionType));
+        : (tx.categoryName ??
+            financeTransactionTypeLabel(l10n, tx.transactionType));
     final hasMenu = onDelete != null || onToggleReconciled != null;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
+      padding:
+          const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -154,7 +168,10 @@ class FinanceTransactionTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: t.heading, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(title,
+                    style: t.heading,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
                 const SizedBox(height: Space.xs),
                 Wrap(
                   spacing: Space.xs,
@@ -162,20 +179,27 @@ class FinanceTransactionTile extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     AppBadge(
-                      label: financeTransactionTypeLabel(l10n, tx.transactionType),
+                      label:
+                          financeTransactionTypeLabel(l10n, tx.transactionType),
                       tone: financeTransactionTone(tx.transactionType),
                     ),
                     AppBadge(
-                      label: tx.isReconciled ? l10n.financeReconciled : l10n.financeUnreconciled,
-                      tone: tx.isReconciled ? BadgeTone.success : BadgeTone.neutral,
+                      label: tx.isReconciled
+                          ? l10n.financeReconciled
+                          : l10n.financeUnreconciled,
+                      tone: tx.isReconciled
+                          ? BadgeTone.success
+                          : BadgeTone.neutral,
                       dot: tx.isReconciled,
                     ),
                     if (tx.date != null)
-                      Text(DateFormat.yMMMd(locale).format(tx.date!), style: t.caption),
-                    if (tx.accountName != null) Text(tx.accountName!, style: t.caption),
+                      Text(formatAppDate(tx.date!, locale), style: t.caption),
+                    if (tx.accountName != null)
+                      Text(tx.accountName!, style: t.caption),
                     if (tx.categoryName != null && tx.description.isNotEmpty)
                       Text(tx.categoryName!, style: t.caption),
-                    if (tx.payeeName != null) Text(tx.payeeName!, style: t.caption),
+                    if (tx.payeeName != null)
+                      Text(tx.payeeName!, style: t.caption),
                   ],
                 ),
               ],
@@ -186,7 +210,8 @@ class FinanceTransactionTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                '${tx.amount ?? l10n.financeUnknown} ${tx.currencyCode}',
+                formatMoney(tx.amount, tx.currencyCode, locale,
+                    unknown: l10n.financeUnknown),
                 style: t.heading.copyWith(color: c.textPrimary),
               ),
               if (hasMenu)
@@ -196,7 +221,8 @@ class FinanceTransactionTile extends StatelessWidget {
                   surfaceTintColor: Colors.transparent,
                   position: PopupMenuPosition.under,
                   padding: EdgeInsets.zero,
-                  icon: Icon(Icons.more_horiz_rounded, size: 18, color: c.textTertiary),
+                  icon: Icon(Icons.more_horiz_rounded,
+                      size: 18, color: c.textTertiary),
                   onSelected: (v) {
                     if (v == 'reconcile') onToggleReconciled?.call();
                     if (v == 'delete') onDelete?.call();
@@ -206,11 +232,17 @@ class FinanceTransactionTile extends StatelessWidget {
                       _menuItem(
                         ctx,
                         'reconcile',
-                        tx.isReconciled ? Icons.undo_rounded : Icons.check_circle_outline_rounded,
-                        tx.isReconciled ? l10n.financeUnreconcileAction : l10n.financeReconcileAction,
+                        tx.isReconciled
+                            ? Icons.undo_rounded
+                            : Icons.check_circle_outline_rounded,
+                        tx.isReconciled
+                            ? l10n.financeUnreconcileAction
+                            : l10n.financeReconcileAction,
                       ),
                     if (onDelete != null)
-                      _menuItem(ctx, 'delete', Icons.delete_outline_rounded, l10n.delete, danger: true),
+                      _menuItem(ctx, 'delete', Icons.delete_outline_rounded,
+                          l10n.delete,
+                          danger: true),
                   ],
                 ),
             ],
@@ -236,7 +268,8 @@ PopupMenuItem<String> _menuItem(
       children: [
         Icon(icon, size: 15, color: danger ? c.error : c.textSecondary),
         const SizedBox(width: Space.sm),
-        Text(label, style: context.type.body.copyWith(color: danger ? c.error : null)),
+        Text(label,
+            style: context.type.body.copyWith(color: danger ? c.error : null)),
       ],
     ),
   );

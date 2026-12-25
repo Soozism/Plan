@@ -1,0 +1,19 @@
+[project]
+name = "personal-os-mcp"
+version = "1.0.0"
+description = "MCP server for Personal OS (areas, tasks, goals, habits, finance, people, notes, calendar)"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp==2.4.1",
+    "uvicorn>=0.30,<1",
+]
+
+[project.scripts]
+personal-os-mcp = "mcp_server.server:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["mcp_server"]

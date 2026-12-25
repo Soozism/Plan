@@ -50,13 +50,19 @@ class GoalsController extends AsyncNotifier<GoalListState> {
   Future<void> refresh() async {
     state = await AsyncValue.guard(() => _fetch(_query));
   }
+
+  String? get areaId => _query.areaId;
+
+  Future<void> setAreaFilter(String? areaId) =>
+      applyFilter(_query.copyWith(areaId: areaId, clearArea: areaId == null));
 }
 
 final goalsControllerProvider =
     AsyncNotifierProvider<GoalsController, GoalListState>(GoalsController.new);
 
 /// `GET /goals/{id}/summary/`: goal + key results + milestones + progress.
-final goalDetailProvider = FutureProvider.autoDispose.family<GoalDetail, String>((ref, goalId) async {
+final goalDetailProvider =
+    FutureProvider.autoDispose.family<GoalDetail, String>((ref, goalId) async {
   ref.watch(sessionEpochProvider);
   final res = await ref.read(goalsRepositoryProvider).goalSummary(goalId);
   switch (res) {
@@ -135,7 +141,8 @@ Future<AppError?> deleteKeyResult(
   required String goalId,
   required String keyResultId,
 }) async {
-  final res = await ref.read(goalsRepositoryProvider).deleteKeyResult(keyResultId);
+  final res =
+      await ref.read(goalsRepositoryProvider).deleteKeyResult(keyResultId);
   if (res.errorOrNull != null) return res.errorOrNull;
   ref.invalidate(goalDetailProvider(goalId));
   return null;
@@ -163,7 +170,8 @@ Future<AppError?> completeMilestone(
   required String goalId,
   required String milestoneId,
 }) async {
-  final res = await ref.read(goalsRepositoryProvider).completeMilestone(milestoneId);
+  final res =
+      await ref.read(goalsRepositoryProvider).completeMilestone(milestoneId);
   if (res.errorOrNull != null) return res.errorOrNull;
   ref.invalidate(goalDetailProvider(goalId));
   return null;
@@ -174,7 +182,8 @@ Future<AppError?> deleteMilestone(
   required String goalId,
   required String milestoneId,
 }) async {
-  final res = await ref.read(goalsRepositoryProvider).deleteMilestone(milestoneId);
+  final res =
+      await ref.read(goalsRepositoryProvider).deleteMilestone(milestoneId);
   if (res.errorOrNull != null) return res.errorOrNull;
   ref.invalidate(goalDetailProvider(goalId));
   return null;

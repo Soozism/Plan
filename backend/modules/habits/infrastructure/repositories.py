@@ -21,7 +21,7 @@ class HabitRepository(BaseRepository):
         return qs.select_related("owner")
 
     def get_by_id(self, habit_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[Habit]:
-        qs = self.model.objects.filter(id=habit_id)
+        qs = self.model.objects.filter(is_deleted=False, id=habit_id)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
         return qs.first()
@@ -66,19 +66,19 @@ class HabitCompletionRepository(BaseRepository):
         return qs.select_related("habit")
 
     def get_by_id(self, completion_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[HabitCompletionRecord]:
-        qs = self.model.objects.filter(id=completion_id)
+        qs = self.model.objects.filter(is_deleted=False, id=completion_id)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
         return qs.first()
 
     def get_for_habit(self, habit_id: uuid.UUID, owner_id: uuid.UUID = None) -> List[HabitCompletionRecord]:
-        qs = self.model.objects.filter(habit_id=habit_id)
+        qs = self.model.objects.filter(habit_id=habit_id, is_deleted=False)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
         return list(qs.order_by("-completion_date"))
 
     def get_for_date(self, habit_id: uuid.UUID, completion_date: date, owner_id: uuid.UUID = None) -> Optional[HabitCompletionRecord]:
-        qs = self.model.objects.filter(habit_id=habit_id, completion_date=completion_date)
+        qs = self.model.objects.filter(habit_id=habit_id, completion_date=completion_date, is_deleted=False)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
         return qs.first()
@@ -86,6 +86,7 @@ class HabitCompletionRepository(BaseRepository):
     def get_for_date_range(self, habit_id: uuid.UUID, start_date: date, end_date: date, owner_id: uuid.UUID = None) -> List[HabitCompletionRecord]:
         qs = self.model.objects.filter(
             habit_id=habit_id,
+            is_deleted=False,
             completion_date__gte=start_date,
             completion_date__lte=end_date,
         )

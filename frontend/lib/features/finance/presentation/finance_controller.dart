@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/api_result.dart';
 import '../../../core/errors/app_error.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../relations/presentation/relations_providers.dart';
 import '../data/finance_repository.dart';
 import '../domain/finance.dart';
 
@@ -13,12 +14,16 @@ T _unwrap<T>(ApiResult<T> res) => switch (res) {
 
 // Accounts, categories, payees ------------------------------------------------
 
-final financeAccountsProvider = FutureProvider<List<FinanceAccount>>((ref) async {
+final financeAccountsProvider =
+    FutureProvider<List<FinanceAccount>>((ref) async {
   ref.watch(sessionEpochProvider);
-  return _unwrap(await ref.read(financeRepositoryProvider).listAccounts());
+  final areaId = ref.watch(financeAreaFilterProvider);
+  return _unwrap(
+      await ref.read(financeRepositoryProvider).listAccounts(areaId: areaId));
 });
 
-final financeCategoriesProvider = FutureProvider<List<FinanceCategory>>((ref) async {
+final financeCategoriesProvider =
+    FutureProvider<List<FinanceCategory>>((ref) async {
   ref.watch(sessionEpochProvider);
   return _unwrap(await ref.read(financeRepositoryProvider).listCategories());
 });
@@ -38,7 +43,9 @@ class TransactionFilter {
 
   @override
   bool operator ==(Object other) =>
-      other is TransactionFilter && other.accountId == accountId && other.transactionType == transactionType;
+      other is TransactionFilter &&
+      other.accountId == accountId &&
+      other.transactionType == transactionType;
 
   @override
   int get hashCode => Object.hash(accountId, transactionType);
@@ -52,6 +59,7 @@ class TransactionsController extends AsyncNotifier<List<FinanceTransaction>> {
   @override
   Future<List<FinanceTransaction>> build() async {
     ref.watch(sessionEpochProvider);
+    ref.watch(financeAreaFilterProvider);
     return _fetch(_filter);
   }
 
@@ -59,6 +67,7 @@ class TransactionsController extends AsyncNotifier<List<FinanceTransaction>> {
     final res = await ref.read(financeRepositoryProvider).listTransactions(
           accountId: filter.accountId,
           type: filter.transactionType,
+          areaId: ref.read(financeAreaFilterProvider),
         );
     return _unwrap(res);
   }
@@ -75,7 +84,8 @@ class TransactionsController extends AsyncNotifier<List<FinanceTransaction>> {
 }
 
 final transactionsControllerProvider =
-    AsyncNotifierProvider<TransactionsController, List<FinanceTransaction>>(TransactionsController.new);
+    AsyncNotifierProvider<TransactionsController, List<FinanceTransaction>>(
+        TransactionsController.new);
 
 // Budgets with server performance ---------------------------------------------
 
@@ -86,11 +96,14 @@ class BudgetOverview {
   final BudgetPerformance? performance;
 }
 
-final financeBudgetOverviewProvider = FutureProvider<List<BudgetOverview>>((ref) async {
+final financeBudgetOverviewProvider =
+    FutureProvider<List<BudgetOverview>>((ref) async {
   ref.watch(sessionEpochProvider);
+  final areaId = ref.watch(financeAreaFilterProvider);
   final repo = ref.read(financeRepositoryProvider);
-  final budgets = _unwrap(await repo.listBudgets());
-  final results = await Future.wait(budgets.map((b) => repo.budgetPerformance(b.id)));
+  final budgets = _unwrap(await repo.listBudgets(areaId: areaId));
+  final results =
+      await Future.wait(budgets.map((b) => repo.budgetPerformance(b.id)));
   return [
     for (var i = 0; i < budgets.length; i++)
       BudgetOverview(budget: budgets[i], performance: results[i].dataOrNull),
@@ -114,7 +127,8 @@ class ReportRange {
   }
 
   @override
-  bool operator ==(Object other) => other is ReportRange && other.start == start && other.end == end;
+  bool operator ==(Object other) =>
+      other is ReportRange && other.start == start && other.end == end;
 
   @override
   int get hashCode => Object.hash(start, end);
@@ -130,7 +144,8 @@ class ReportRangeController extends Notifier<ReportRange> {
 }
 
 final financeReportRangeProvider =
-    NotifierProvider<ReportRangeController, ReportRange>(ReportRangeController.new);
+    NotifierProvider<ReportRangeController, ReportRange>(
+        ReportRangeController.new);
 
 final financeNetWorthProvider = FutureProvider<NetWorthReport>((ref) async {
   ref.watch(sessionEpochProvider);
@@ -140,15 +155,19 @@ final financeNetWorthProvider = FutureProvider<NetWorthReport>((ref) async {
 final financeCashFlowProvider = FutureProvider<CashFlowReport>((ref) async {
   ref.watch(sessionEpochProvider);
   final range = ref.watch(financeReportRangeProvider);
-  final res = await ref.read(financeRepositoryProvider).cashFlow(startDate: range.start, endDate: range.end);
+  final res = await ref
+      .read(financeRepositoryProvider)
+      .cashFlow(startDate: range.start, endDate: range.end);
   return _unwrap(res);
 });
 
-final financeSpendingProvider = FutureProvider<SpendingByCategoryReport>((ref) async {
+final financeSpendingProvider =
+    FutureProvider<SpendingByCategoryReport>((ref) async {
   ref.watch(sessionEpochProvider);
   final range = ref.watch(financeReportRangeProvider);
-  final res =
-      await ref.read(financeRepositoryProvider).spendingByCategory(startDate: range.start, endDate: range.end);
+  final res = await ref
+      .read(financeRepositoryProvider)
+      .spendingByCategory(startDate: range.start, endDate: range.end);
   return _unwrap(res);
 });
 
@@ -162,9 +181,12 @@ void _invalidateLedger(WidgetRef ref) {
   ref.invalidate(financeBudgetOverviewProvider);
 }
 
-Future<AppError?> saveAccount(WidgetRef ref, {FinanceAccount? existing, required AccountDraft draft}) async {
+Future<AppError?> saveAccount(WidgetRef ref,
+    {FinanceAccount? existing, required AccountDraft draft}) async {
   final repo = ref.read(financeRepositoryProvider);
-  final res = existing == null ? await repo.createAccount(draft) : await repo.updateAccount(existing.id, draft);
+  final res = existing == null
+      ? await repo.createAccount(draft)
+      : await repo.updateAccount(existing.id, draft);
   if (res.errorOrNull != null) return res.errorOrNull;
   ref.invalidate(financeAccountsProvider);
   ref.invalidate(financeNetWorthProvider);
@@ -180,7 +202,8 @@ Future<AppError?> deleteAccount(WidgetRef ref, String id) async {
 }
 
 Future<AppError?> saveTransaction(WidgetRef ref, TransactionDraft draft) async {
-  final res = await ref.read(financeRepositoryProvider).createTransaction(draft);
+  final res =
+      await ref.read(financeRepositoryProvider).createTransaction(draft);
   if (res.errorOrNull != null) return res.errorOrNull;
   _invalidateLedger(ref);
   await ref.read(transactionsControllerProvider.notifier).refresh();
@@ -195,16 +218,22 @@ Future<AppError?> deleteTransaction(WidgetRef ref, String id) async {
   return null;
 }
 
-Future<AppError?> setTransactionReconciled(WidgetRef ref, String id, {required bool reconciled}) async {
-  final res = await ref.read(financeRepositoryProvider).setTransactionReconciled(id, reconciled);
+Future<AppError?> setTransactionReconciled(WidgetRef ref, String id,
+    {required bool reconciled}) async {
+  final res = await ref
+      .read(financeRepositoryProvider)
+      .setTransactionReconciled(id, reconciled);
   if (res.errorOrNull != null) return res.errorOrNull;
   await ref.read(transactionsControllerProvider.notifier).refresh();
   return null;
 }
 
-Future<AppError?> saveBudget(WidgetRef ref, {FinanceBudget? existing, required BudgetDraft draft}) async {
+Future<AppError?> saveBudget(WidgetRef ref,
+    {FinanceBudget? existing, required BudgetDraft draft}) async {
   final repo = ref.read(financeRepositoryProvider);
-  final res = existing == null ? await repo.createBudget(draft) : await repo.updateBudget(existing.id, draft);
+  final res = existing == null
+      ? await repo.createBudget(draft)
+      : await repo.updateBudget(existing.id, draft);
   if (res.errorOrNull != null) return res.errorOrNull;
   ref.invalidate(financeBudgetOverviewProvider);
   return null;

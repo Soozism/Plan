@@ -3,7 +3,8 @@ Identity API serializers.
 """
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
-from modules.identity.infrastructure.models import User, UserSession
+from shared.domain.value_objects import Timezone
+from modules.identity.infrastructure.models import PersonalAccessToken, User, UserSession
 from modules.identity.application.services import IdentityService
 
 UserModel = get_user_model()
@@ -25,6 +26,30 @@ class UserSerializer(serializers.ModelSerializer):
             "id", "is_active", "is_verified", "is_staff",
             "last_login", "date_joined",
         ]
+
+    def validate_email(self, value):
+        value = value.strip().lower()
+        qs = UserModel.objects.filter(email__iexact=value)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError(
+                "A user with this email already exists."
+            )
+        return value
+
+    def validate_timezone(self, value):
+        try:
+            return Timezone(name=value).name
+        except ValueError:
+            raise serializers.ValidationError(f"Invalid timezone: {value}")
+
+    def update(self, instance, validated_data):
+        # A changed email is unverified until proven again.
+        new_email = validated_data.get("email")
+        if new_email and new_email.lower() != instance.email.lower():
+            instance.is_verified = False
+        return super().update(instance, validated_data)
 
 
 class UserRegistrationSerializer(serializers.Serializer):
@@ -110,3 +135,28 @@ class UserSessionSerializer(serializers.ModelSerializer):
         else:
             session_key = getattr(auth, "session_key", None)
         return session_key is not None and obj.session_key == session_key
+
+
+class PersonalAccessTokenSerializer(serializers.ModelSerializer):
+    """Token metadata only — never the secret or its hash."""
+
+    is_active = serializers.BooleanField(source="is_active_token", read_only=True)
+
+    class Meta:
+        model = PersonalAccessToken
+        fields = [
+            "id", "name", "prefix", "scopes", "expires_at",
+            "last_used_at", "revoked_at", "is_active", "created_at",
+        ]
+        read_only_fields = fields
+
+
+class CreatePersonalAccessTokenSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=120)
+    scopes = serializers.ListField(
+        child=serializers.ChoiceField(choices=PersonalAccessToken.ALL_SCOPES),
+        required=False, default=["read"],
+    )
+    expires_in_days = serializers.IntegerField(
+        required=False, allow_null=True, min_value=1, max_value=3650,
+    )

@@ -26,7 +26,8 @@ class TaskListState {
   final bool hasNext;
   final TaskQuery query;
 
-  TaskListState copyWith({List<PlannerTask>? items, int? total, int? page, bool? hasNext}) =>
+  TaskListState copyWith(
+          {List<PlannerTask>? items, int? total, int? page, bool? hasNext}) =>
       TaskListState(
         items: items ?? this.items,
         total: total ?? this.total,
@@ -75,6 +76,11 @@ class TasksController extends AsyncNotifier<TaskListState> {
     final next = await AsyncValue.guard(() => _fetch(_query));
     state = next;
   }
+
+  String? get areaId => _query.areaId;
+
+  Future<void> setAreaFilter(String? areaId) =>
+      applyFilter(_query.copyWith(areaId: areaId, clearArea: areaId == null));
 
   Future<void> loadMore() async {
     final current = state.value;
@@ -126,7 +132,9 @@ class TasksController extends AsyncNotifier<TaskListState> {
     final action = task.isDone ? 'reopen' : 'complete';
     final optimistic = _optimisticCopy(task, done: !task.isDone);
     state = AsyncData(current.copyWith(
-      items: current.items.map((t) => t.id == task.id ? optimistic : t).toList(growable: false),
+      items: current.items
+          .map((t) => t.id == task.id ? optimistic : t)
+          .toList(growable: false),
     ));
     final res = await _repo.runTaskAction(task.id, action);
     if (res is ApiSuccess<PlannerTask>) {
@@ -138,7 +146,8 @@ class TasksController extends AsyncNotifier<TaskListState> {
     return (res as ApiFailure<PlannerTask>).error;
   }
 
-  PlannerTask _optimisticCopy(PlannerTask t, {required bool done}) => PlannerTask(
+  PlannerTask _optimisticCopy(PlannerTask t, {required bool done}) =>
+      PlannerTask(
         id: t.id,
         title: t.title,
         description: t.description,
@@ -170,7 +179,9 @@ class TasksController extends AsyncNotifier<TaskListState> {
     final exists = current.items.any((t) => t.id == updated.id);
     state = AsyncData(current.copyWith(
       items: exists
-          ? current.items.map((t) => t.id == updated.id ? updated : t).toList(growable: false)
+          ? current.items
+              .map((t) => t.id == updated.id ? updated : t)
+              .toList(growable: false)
           : current.items,
     ));
   }
@@ -200,7 +211,8 @@ final tasksControllerProvider =
     AsyncNotifierProvider<TasksController, TaskListState>(TasksController.new);
 
 /// Today's tasks for Overview and My Day. Separate cache from the Tasks view.
-final todayTasksProvider = FutureProvider.autoDispose<List<PlannerTask>>((ref) async {
+final todayTasksProvider =
+    FutureProvider.autoDispose<List<PlannerTask>>((ref) async {
   ref.watch(sessionEpochProvider);
   final res = await ref.read(plannerRepositoryProvider).todayTasks();
   return switch (res) {
@@ -209,7 +221,8 @@ final todayTasksProvider = FutureProvider.autoDispose<List<PlannerTask>>((ref) a
   };
 });
 
-final overdueTasksProvider = FutureProvider.autoDispose<List<PlannerTask>>((ref) async {
+final overdueTasksProvider =
+    FutureProvider.autoDispose<List<PlannerTask>>((ref) async {
   ref.watch(sessionEpochProvider);
   final res = await ref.read(plannerRepositoryProvider).overdueTasks();
   return switch (res) {

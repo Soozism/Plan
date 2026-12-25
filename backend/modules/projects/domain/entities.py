@@ -58,12 +58,13 @@ class Project(AggregateRoot):
         owner_id: uuid.UUID | None = None,
         name: str = "",
         description: str = "",
+        outcome: str = "",
         status: ProjectStatus = ProjectStatus.IDEA,
         priority: ProjectPriority = ProjectPriority.MEDIUM,
         start_date: Optional[datetime] = None,
         target_date: Optional[datetime] = None,
         budget: Optional[float] = None,
-        budget_currency: str = "USD",
+        budget_currency: str = "IRR",
         color: str = "#6366f1",
         icon: str = "",
         workflow_stages: List[str] = None,
@@ -72,6 +73,7 @@ class Project(AggregateRoot):
         self.owner_id = owner_id
         self.name = name
         self.description = description
+        self.outcome = outcome
         self.status = status
         self.priority = priority
         self.start_date = start_date

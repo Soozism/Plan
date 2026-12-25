@@ -1,44 +1,54 @@
+"""Production settings: HTTPS behind Caddy, debug off, env-driven hosts.
+
+Required env: SECRET_KEY, JWT_SECRET_KEY, DATABASE_URL, ALLOWED_HOSTS,
+CORS_ALLOWED_ORIGINS. Refuses to boot with the insecure dev defaults.
 """
-Production settings for Personal OS.
-"""
-from .base import *
+import os
+
+from .base import *  # noqa: F401,F403
+from .base import env
 
 DEBUG = False
 
-# Security
-SECURE_SSL_REDIRECT = True
-SESSION_COOKIE_SECURE = True
-CSRF_COOKIE_SECURE = True
-SECURE_BROWSER_XSS_FILTER = True
-SECURE_CONTENT_TYPE_NOSNIFF = True
-SECURE_HSTS_SECONDS = 31536000
-SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-SECURE_HSTS_PRELOAD = True
-X_FRAME_OPTIONS = "DENY"
+_insecure = {
+    "django-insecure-dev-secret-key-for-local-development-only",
+    "django-insecure-jwt-secret-key-for-local-development-only",
+    "",
+}
+if SECRET_KEY in _insecure or len(SECRET_KEY) < 32:  # noqa: F405
+    raise RuntimeError("Set a strong SECRET_KEY (>=32 chars) for production.")
+_jwt_secret = os.environ.get("JWT_SECRET_KEY", "")
+if _jwt_secret in _insecure or len(_jwt_secret) < 32:
+    raise RuntimeError("Set a strong JWT_SECRET_KEY (>=32 chars) for production.")
 
-# CORS - restrict to specific origins
+ALLOWED_HOSTS = env("ALLOWED_HOSTS")  # noqa: F405
+CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")  # noqa: F405
 CORS_ALLOW_ALL_ORIGINS = False
 
-# Static files with manifest storage
-STORAGES["staticfiles"]["BACKEND"] = "django.contrib.staticfiles.storage.ManifestStaticFilesStorage"
+# Behind Caddy (TLS terminator on the same compose network).
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=True)  # noqa: F405
+SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SECURE = True
+REFRESH_COOKIE_SECURE = True
+SECURE_HSTS_SECONDS = env.int("SECURE_HSTS_SECONDS", default=31536000)  # noqa: F405
+SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
+CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS
 
-# Database connection pooling
-DATABASES["default"]["CONN_MAX_AGE"] = 60
-
-# Cache
-CACHES["default"]["OPTIONS"]["CONNECTION_POOL_KWARGS"] = {
-    "max_connections": 50,
+# Rate limiting (per user / per PAT via user key; anon for login etc.).
+REST_FRAMEWORK = {  # noqa: F405
+    **REST_FRAMEWORK,  # noqa: F405
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": env("THROTTLE_ANON", default="60/min"),  # noqa: F405
+        "user": env("THROTTLE_USER", default="600/min"),  # noqa: F405
+    },
 }
 
-# Logging - JSON format for production
-LOGGING["handlers"]["console"]["formatter"] = "json"
-LOGGING["root"]["level"] = "INFO"
-LOGGING["loggers"]["personal_os"]["level"] = "INFO"
-
-# Email
-EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-
-# Celery
-CELERY_TASK_ALWAYS_EAGER = False
-CELERY_WORKER_PREFETCH_MULTIPLIER = 4
-CELERY_WORKER_MAX_TASKS_PER_CHILD = 1000
+LOGGING["loggers"]["personal_os"]["level"] = "INFO"  # noqa: F405
+STRUCTLOG_JSON_LOGS = True

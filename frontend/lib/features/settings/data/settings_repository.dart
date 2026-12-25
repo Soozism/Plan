@@ -17,8 +17,10 @@ final settingsRepositoryProvider = Provider<SettingsRepository>(
   (ref) => SettingsRepository(ref.watch(apiClientProvider)),
 );
 
-UserSettings _settings(dynamic d) => UserSettings.fromJson(Map<String, dynamic>.from(d as Map));
-AppUser _user(dynamic d) => AppUser.fromJson(Map<String, dynamic>.from(d as Map));
+UserSettings _settings(dynamic d) =>
+    UserSettings.fromJson(Map<String, dynamic>.from(d as Map));
+AppUser _user(dynamic d) =>
+    AppUser.fromJson(Map<String, dynamic>.from(d as Map));
 String _message(dynamic d) => d is Map ? (d['message'] ?? '').toString() : '';
 
 /// Settings, profile and security endpoints (identity + core).
@@ -61,7 +63,8 @@ class SettingsRepository {
         decode: _message,
       );
 
-  Future<ApiResult<List<UserSessionInfo>>> listSessions() => _api.get<List<UserSessionInfo>>(
+  Future<ApiResult<List<UserSessionInfo>>> listSessions() =>
+      _api.get<List<UserSessionInfo>>(
         ApiPaths.mySessions,
         decode: (d) => parseList<UserSessionInfo>(d, UserSessionInfo.fromJson),
       );
@@ -74,6 +77,35 @@ class SettingsRepository {
 
   Future<ApiResult<void>> revokeSession(String id) => _api.delete<void>(
         '${ApiPaths.sessions}$id/',
+        decode: (_) {},
+      );
+
+  Future<ApiResult<List<PersonalAccessTokenInfo>>> listTokens() =>
+      _api.get<List<PersonalAccessTokenInfo>>(
+        ApiPaths.personalAccessTokens,
+        decode: (d) =>
+            parseList<PersonalAccessTokenInfo>(d, PersonalAccessTokenInfo.fromJson),
+      );
+
+  /// The response carries the plaintext token exactly once.
+  Future<ApiResult<PersonalAccessTokenInfo>> createToken({
+    required String name,
+    required bool canWrite,
+    int? expiresInDays,
+  }) =>
+      _api.post<PersonalAccessTokenInfo>(
+        ApiPaths.personalAccessTokens,
+        body: {
+          'name': name,
+          'scopes': canWrite ? ['read', 'write'] : ['read'],
+          if (expiresInDays != null) 'expires_in_days': expiresInDays,
+        },
+        decode: (d) => PersonalAccessTokenInfo.fromJson(
+            Map<String, dynamic>.from(d as Map)),
+      );
+
+  Future<ApiResult<void>> revokeToken(String id) => _api.delete<void>(
+        '${ApiPaths.personalAccessTokens}$id/',
         decode: (_) {},
       );
 }

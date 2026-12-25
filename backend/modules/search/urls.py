@@ -1,6 +1,4 @@
-"""search module URLs."""
-from django.urls import path, include
+"""search module URLs (mounted at /api/v1/search/)."""
+from django.urls import include, path
 
-urlpatterns = [
-    # path("", include("modules.search.interfaces.api.urls")),
-]
+urlpatterns = [path("", include("modules.search.interfaces.api.urls"))]

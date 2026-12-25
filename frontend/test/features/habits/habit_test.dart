@@ -344,6 +344,8 @@ void main() {
         'reminder_time': '07:30',
         'start_date': '2026-12-01',
         'end_date': '2027-06-01',
+        'area_id': null,
+        'tag_ids': <String>[],
       });
       expect(json.containsKey('goal_type'), isFalse);
       expect(json.containsKey('goal_target_value'), isFalse);

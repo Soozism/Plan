@@ -15,13 +15,13 @@ __all__ = [
 ]
 
 
-class TimeConflictError(BusinessRuleError):
+class TimeConflictError(ConflictError):
     """Time conflict detected."""
     code = "TIME_CONFLICT"
     message = "Time slot conflicts with existing event"
 
 
-class TimerAlreadyRunningError(BusinessRuleError):
+class TimerAlreadyRunningError(ConflictError):
     """Timer is already running for this owner."""
     code = "TIMER_ALREADY_RUNNING"
     message = "A timer is already running"

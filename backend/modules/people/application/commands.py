@@ -26,6 +26,9 @@ class CreateContactCommand(Command):
     description: str = ""
     notes: str = ""
     is_favorite: bool = False
+    tag_ids: List[uuid.UUID] = field(default_factory=list)
+    category_id: Optional[uuid.UUID] = None
+    area_id: Optional[uuid.UUID] = None
 
 
 @dataclass
@@ -43,6 +46,12 @@ class UpdateContactCommand(Command):
     description: Optional[str] = None
     notes: Optional[str] = None
     is_favorite: Optional[bool] = None
+    # None = leave unchanged; [] / explicit category_id=None with
+    # "category_id" in fields_set clears the value.
+    tag_ids: Optional[List[uuid.UUID]] = None
+    category_id: Optional[uuid.UUID] = None
+    area_id: Optional[uuid.UUID] = None
+    fields_set: frozenset = frozenset()
 
 
 @dataclass

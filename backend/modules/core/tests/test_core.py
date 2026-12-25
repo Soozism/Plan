@@ -90,7 +90,7 @@ class TestUserSettings:
 
         assert settings.owner == user
         assert settings.timezone == "UTC"
-        assert settings.default_currency == "USD"
+        assert settings.default_currency == "IRR"
 
     def test_user_settings_defaults(self, user):
         """Test user settings default values."""
@@ -141,3 +141,92 @@ class TestCategoryReorderApi:
         second.refresh_from_db()
         third.refresh_from_db()
         assert (first.sort_order, second.sort_order, third.sort_order) == (0, 1, 2)
+
+
+@pytest.mark.django_db
+class TestCoreAuditRegression:
+    """Regression tests from the Slice A audit."""
+
+    def _client(self, user):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client
+
+    def _other_user(self):
+        return UserModel.objects.create_user(
+            email="other@example.com", password="password123"
+        )
+
+    def test_tag_duplicate_is_400_and_recreate_after_delete_restores(self, user):
+        client = self._client(user)
+        response = client.post(
+            "/api/v1/core/tags/", {"name": "vip"}, format="json"
+        )
+        assert response.status_code == 201, response.content
+        tag_id = response.data["id"]
+        response = client.post(
+            "/api/v1/core/tags/", {"name": "vip"}, format="json"
+        )
+        assert response.status_code == 400, response.content
+        response = client.delete(f"/api/v1/core/tags/{tag_id}/")
+        assert response.status_code == 204, response.content
+        response = client.post(
+            "/api/v1/core/tags/", {"name": "vip"}, format="json"
+        )
+        assert response.status_code == 201, response.content
+        assert response.data["id"] == tag_id
+
+    def test_category_parent_other_owner_and_cycle_are_400(self, user):
+        other = self._other_user()
+        foreign = Category.objects.create(owner=other, name="Foreign")
+        client = self._client(user)
+        response = client.post(
+            "/api/v1/core/categories/",
+            {"name": "Mine", "parent": str(foreign.id)},
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+
+        parent = Category.objects.create(owner=user, name="Parent")
+        child = Category.objects.create(owner=user, name="Child", parent=parent)
+        response = client.patch(
+            f"/api/v1/core/categories/{parent.id}/",
+            {"parent": str(child.id)},
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+
+    def test_category_duplicate_root_move_bad_uuid_reorder_string(self, user):
+        client = self._client(user)
+        response = client.post(
+            "/api/v1/core/categories/", {"name": "Root"}, format="json"
+        )
+        assert response.status_code == 201, response.content
+        category_id = response.data["id"]
+        response = client.post(
+            "/api/v1/core/categories/", {"name": "Root"}, format="json"
+        )
+        assert response.status_code == 400, response.content
+        response = client.post(
+            f"/api/v1/core/categories/{category_id}/move/",
+            {"parent_id": "not-a-uuid"},
+            format="json",
+        )
+        assert response.status_code == 404, response.content
+        response = client.post(
+            f"/api/v1/core/categories/{category_id}/reorder/",
+            {"sort_order": "first"},
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+
+    def test_settings_invalid_week_start_day_is_400(self, user):
+        nil_uuid = "00000000-0000-0000-0000-000000000000"
+        response = self._client(user).patch(
+            f"/api/v1/core/settings/{nil_uuid}/",
+            {"week_start_day": 9},
+            format="json",
+        )
+        assert response.status_code == 400, response.content

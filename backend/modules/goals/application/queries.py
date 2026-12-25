@@ -21,6 +21,7 @@ class ListGoalsQuery(Query):
     parent_goal_id: Optional[uuid.UUID] = None
     project_id: Optional[uuid.UUID] = None
     include_sub_goals: bool = False
+    area_id: Optional[uuid.UUID] = None
 
 
 @dataclass
@@ -53,6 +54,11 @@ class ListMilestonesQuery(Query):
     goal_id: Optional[uuid.UUID] = None
     status: Optional[str] = None
     upcoming_days: Optional[int] = None
+
+    def __post_init__(self):
+        # Query params arrive as strings; timedelta(days="7") 500s.
+        if self.upcoming_days is not None:
+            self.upcoming_days = int(self.upcoming_days)
 
 
 @dataclass

@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.db import models
 from django.conf import settings
 from django.utils import timezone
-from shared.database.models import BaseModel, TaggedModel, CategorizedModel
+from shared.database.models import BaseModel
 from shared.domain.enums import HabitStatus
 from modules.habits.domain.enums import (
     HabitFrequency,
@@ -17,7 +17,7 @@ from modules.habits.domain.enums import (
 HABIT_STATUS_CHOICES = [(s.value, s.value.title()) for s in HabitStatus]
 
 
-class Habit(BaseModel, TaggedModel, CategorizedModel):
+class Habit(BaseModel):
     """Habit model."""
 
     owner = models.ForeignKey(
@@ -27,6 +27,24 @@ class Habit(BaseModel, TaggedModel, CategorizedModel):
     )
     title = models.CharField(max_length=500)
     description = models.TextField(blank=True)
+    # Phase 2 (43/44): build/break/maintain, cue + routine stack,
+    # waitlist when the active cap is hit, XP feeding a linked goal.
+    kind = models.CharField(max_length=20, default="build", choices=[
+        ("build", "Build"), ("break", "Break"), ("maintain", "Maintain")])
+    cue = models.CharField(max_length=300, blank=True)
+    routine_stack = models.CharField(max_length=40, blank=True, choices=[
+        ("morning", "Morning"), ("evening", "Evening"),
+        ("work_start", "Work start"), ("work_end", "Work end"),
+        ("custom", "Custom")])
+    routine_order = models.IntegerField(default=0)
+    waitlisted = models.BooleanField(default=False, db_index=True)
+    xp_per_completion = models.IntegerField(default=10)
+    goal = models.ForeignKey(
+        "goals.Goal", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="habits")
+    rest_weekdays = models.JSONField(default=list)  # Python weekday()s
+    # Phase 4 (45): shrink suggestion dismissed until this date.
+    shrink_dismissed_until = models.DateField(null=True, blank=True)
     status = models.CharField(
         max_length=20,
         choices=HABIT_STATUS_CHOICES,
@@ -68,6 +86,24 @@ class Habit(BaseModel, TaggedModel, CategorizedModel):
     start_date = models.DateField(default=date.today)
     end_date = models.DateField(null=True, blank=True)
     archived_at = models.DateTimeField(null=True, blank=True)
+    area = models.ForeignKey(
+        "core.Area", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="habits",
+    )
+    category = models.ForeignKey(
+        "core.Category", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="habits",
+    )
+    legacy_category = models.ForeignKey(
+        "database.Category", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="habits_legacy",
+    )
+    tags = models.ManyToManyField(
+        "core.Tag", related_name="habits", blank=True,
+    )
+    legacy_tags = models.ManyToManyField(
+        "database.Tag", related_name="habits_legacy", blank=True,
+    )
 
     class Meta:
         db_table = "habits_habits"
@@ -153,6 +189,9 @@ class HabitCompletionRecord(BaseModel):
     )
     completed_at = models.DateTimeField(null=True, blank=True)
     notes = models.TextField(blank=True)
+    # Phase 2 (21): freeze/rest days do not break streak or strength.
+    is_freeze = models.BooleanField(default=False)
+    is_rest = models.BooleanField(default=False)
 
     class Meta:
         db_table = "habits_completion_records"

@@ -1,0 +1,52 @@
+# Automatic HTTPS via Let's Encrypt. DOMAIN comes from .env.prod.
+# Only 80/443 are public; every app service stays on the internal network.
+{$DOMAIN} {
+	encode gzip
+
+	# MCP endpoint for Muse: https://DOMAIN/mcp (PAT bearer required,
+	# enforced by the MCP server; rate limited here and in the app).
+	@mcppost {
+		path /mcp /mcp/*
+		method POST
+	}
+	rate_limit @mcppost {
+		zone mcp {
+			key {remote_host}
+			events 240
+			window 1m
+		}
+	}
+	handle /mcp* {
+		reverse_proxy mcp:8765
+	}
+
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+	handle /admin/* {
+		reverse_proxy backend:8000
+	}
+	handle /static/* {
+		reverse_proxy backend:8000
+	}
+	handle /media/* {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		reverse_proxy frontend:80
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

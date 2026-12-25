@@ -31,7 +31,8 @@ class AppUser {
     final first = firstName.trim();
     final last = lastName.trim();
     if (first.isNotEmpty || last.isNotEmpty) {
-      return '${first.isEmpty ? '' : first[0]}${last.isEmpty ? '' : last[0]}'.toUpperCase();
+      return '${first.isEmpty ? '' : first[0]}${last.isEmpty ? '' : last[0]}'
+          .toUpperCase();
     }
     return email.isEmpty ? '?' : email[0].toUpperCase();
   }

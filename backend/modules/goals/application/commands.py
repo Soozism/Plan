@@ -1,12 +1,26 @@
 """Goals application commands."""
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import List
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 import uuid
 from shared.application.commands import Command
 from modules.goals.domain.enums import GoalType, KeyResultType, MilestoneStatus
+
+def _coerce_enum(enum_cls, value):
+    """Accept an enum member or its raw wire string (serializer/query param).
+
+    Serializers (ChoiceField) and query params deliver raw strings while
+    the services expect enum members (``.value``); without this every
+    such call 500s with ``'str' object has no attribute 'value'``.
+    Invalid values raise ValueError, which the API layer maps to 400.
+    """
+    if value is None or isinstance(value, enum_cls):
+        return value
+    return enum_cls(value)
+
 
 
 @dataclass
@@ -19,6 +33,17 @@ class CreateGoalCommand(Command):
     target_date: Optional[date] = None
     parent_goal_id: Optional[uuid.UUID] = None
     project_id: Optional[uuid.UUID] = None
+    area_id: Optional[uuid.UUID] = None
+    category_id: Optional[uuid.UUID] = None
+    tag_ids: Optional[List[uuid.UUID]] = None
+    outcome: str = ""
+    score: Optional[Decimal] = None
+    health: str = ""
+    key_results: Optional[list] = None
+    strict: bool = False
+
+    def __post_init__(self):
+        self.goal_type = _coerce_enum(GoalType, self.goal_type)
 
 
 @dataclass
@@ -32,6 +57,17 @@ class UpdateGoalCommand(Command):
     target_date: Optional[date] = None
     parent_goal_id: Optional[uuid.UUID] = None
     project_id: Optional[uuid.UUID] = None
+    area_id: Optional[uuid.UUID] = None
+    category_id: Optional[uuid.UUID] = None
+    tag_ids: Optional[List[uuid.UUID]] = None
+    outcome: Optional[str] = None
+    score: Optional[Decimal] = None
+    health: Optional[str] = None
+    strict: bool = False
+    fields_set: set = field(default_factory=set)
+
+    def __post_init__(self):
+        self.goal_type = _coerce_enum(GoalType, self.goal_type)
 
 
 @dataclass
@@ -76,6 +112,12 @@ class CreateKeyResultCommand(Command):
     unit: str = ""
     weight: int = 1
     description: str = ""
+    source_type: str = "manual"
+    source_id: Optional[uuid.UUID] = None
+    current_value: Optional[Decimal] = None
+
+    def __post_init__(self):
+        self.key_result_type = _coerce_enum(KeyResultType, self.key_result_type)
 
 
 @dataclass
@@ -87,6 +129,9 @@ class UpdateKeyResultCommand(Command):
     target_value: Optional[Decimal] = None
     unit: Optional[str] = None
     weight: Optional[int] = None
+    source_type: Optional[str] = None
+    source_id: Optional[uuid.UUID] = None
+    fields_set: set = field(default_factory=set)
 
 
 @dataclass

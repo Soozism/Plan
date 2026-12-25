@@ -1,4 +1,6 @@
 import '../../../core/utils/parsing.dart';
+import '../../../core/utils/money.dart';
+import '../../relations/domain/relations.dart';
 
 enum ProjectStatus {
   idea('idea'),
@@ -13,10 +15,11 @@ enum ProjectStatus {
   const ProjectStatus(this.wire);
   final String wire;
 
-  static ProjectStatus fromWire(String? value) =>
-      ProjectStatus.values.firstWhere((e) => e.wire == value, orElse: () => ProjectStatus.idea);
+  static ProjectStatus fromWire(String? value) => ProjectStatus.values
+      .firstWhere((e) => e.wire == value, orElse: () => ProjectStatus.idea);
 
-  bool get isClosed => this == ProjectStatus.completed || this == ProjectStatus.cancelled;
+  bool get isClosed =>
+      this == ProjectStatus.completed || this == ProjectStatus.cancelled;
 }
 
 enum ProjectPriority {
@@ -28,8 +31,8 @@ enum ProjectPriority {
   const ProjectPriority(this.wire);
   final String wire;
 
-  static ProjectPriority fromWire(String? value) =>
-      ProjectPriority.values.firstWhere((e) => e.wire == value, orElse: () => ProjectPriority.medium);
+  static ProjectPriority fromWire(String? value) => ProjectPriority.values
+      .firstWhere((e) => e.wire == value, orElse: () => ProjectPriority.medium);
 }
 
 enum MilestoneStatus {
@@ -43,9 +46,11 @@ enum MilestoneStatus {
   final String wire;
 
   static MilestoneStatus fromWire(String? value) =>
-      MilestoneStatus.values.firstWhere((e) => e.wire == value, orElse: () => MilestoneStatus.notStarted);
+      MilestoneStatus.values.firstWhere((e) => e.wire == value,
+          orElse: () => MilestoneStatus.notStarted);
 
-  bool get isClosed => this == MilestoneStatus.completed || this == MilestoneStatus.cancelled;
+  bool get isClosed =>
+      this == MilestoneStatus.completed || this == MilestoneStatus.cancelled;
 }
 
 enum WorkflowStage {
@@ -58,8 +63,8 @@ enum WorkflowStage {
   const WorkflowStage(this.wire);
   final String wire;
 
-  static WorkflowStage fromWire(String? value) =>
-      WorkflowStage.values.firstWhere((e) => e.wire == value, orElse: () => WorkflowStage.backlog);
+  static WorkflowStage fromWire(String? value) => WorkflowStage.values
+      .firstWhere((e) => e.wire == value, orElse: () => WorkflowStage.backlog);
 }
 
 List<String> _stringList(dynamic value) {
@@ -80,14 +85,23 @@ class Project {
     this.targetDate,
     this.completedAt,
     this.budget,
-    this.budgetCurrency = 'USD',
+    this.budgetCurrency = defaultCurrencyCode,
     this.color = '',
     this.icon = '',
     this.workflowStages = const [],
     this.nodeCount = 0,
     this.milestoneCount = 0,
+    this.areaId,
+    this.areaName,
+    this.areaColor,
+    this.tagIds = const [],
+    this.rollup,
     this.createdAt,
     this.updatedAt,
+    this.outcome = '',
+    this.health,
+    this.currentStage,
+    this.hasNextAction,
   });
 
   final String id;
@@ -105,30 +119,60 @@ class Project {
   final List<String> workflowStages;
   final int nodeCount;
   final int milestoneCount;
+  final String? areaId;
+  final String? areaName;
+  final String? areaColor;
+  final List<String> tagIds;
+
+  /// Phase-1 cross-module rollup; absent on older payloads.
+  final Rollup? rollup;
+
+  /// Phase 2: outcome sentence (36), health, workflow stage (16),
+  /// next-action presence (9/14). Money rides on [rollup].
+  final String outcome;
+  final String? health;
+  final String? currentStage;
+  final bool? hasNextAction;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
   bool get isClosed => status.isClosed;
 
-  factory Project.fromJson(Map<String, dynamic> json) => Project(
-        id: (json['id'] ?? '').toString(),
-        title: (json['title'] ?? json['name'] ?? '').toString(),
-        description: (json['description'] ?? '').toString(),
-        status: ProjectStatus.fromWire(json['status'] as String?),
-        priority: ProjectPriority.fromWire(json['priority'] as String?),
-        startDate: parseApiDateTime(json['start_date']),
-        targetDate: parseApiDateTime(json['target_date']),
-        completedAt: parseApiDateTime(json['completed_at']),
-        budget: doubleOrNull(json['budget']),
-        budgetCurrency: (json['budget_currency'] ?? 'USD').toString(),
-        color: (json['color'] ?? '').toString(),
-        icon: (json['icon'] ?? '').toString(),
-        workflowStages: _stringList(json['workflow_stages']),
-        nodeCount: intOrNull(json['node_count']) ?? 0,
-        milestoneCount: intOrNull(json['milestone_count']) ?? 0,
-        createdAt: parseApiDateTime(json['created_at']),
-        updatedAt: parseApiDateTime(json['updated_at']),
-      );
+  factory Project.fromJson(Map<String, dynamic> json) {
+    final (areaId, areaName, areaColor) = areaFieldsFromJson(json);
+    return Project(
+      id: (json['id'] ?? '').toString(),
+      title: (json['title'] ?? json['name'] ?? '').toString(),
+      description: (json['description'] ?? '').toString(),
+      status: ProjectStatus.fromWire(json['status'] as String?),
+      priority: ProjectPriority.fromWire(json['priority'] as String?),
+      startDate: parseApiDateTime(json['start_date']),
+      targetDate: parseApiDateTime(json['target_date']),
+      completedAt: parseApiDateTime(json['completed_at']),
+      budget: doubleOrNull(json['budget']),
+      budgetCurrency:
+          (json['budget_currency'] ?? defaultCurrencyCode).toString(),
+      color: (json['color'] ?? '').toString(),
+      icon: (json['icon'] ?? '').toString(),
+      workflowStages: _stringList(json['workflow_stages']),
+      nodeCount: intOrNull(json['node_count']) ?? 0,
+      milestoneCount: intOrNull(json['milestone_count']) ?? 0,
+      areaId: areaId,
+      areaName: areaName,
+      areaColor: areaColor,
+      tagIds: stringIdList(json['tag_ids'] ?? json['tags']),
+      rollup: Rollup.fromJsonOrNull(json['rollup']),
+      createdAt: parseApiDateTime(json['created_at']),
+      updatedAt: parseApiDateTime(json['updated_at']),
+      outcome: (json['outcome'] ?? '').toString(),
+      health: stringOrNull(json['health']),
+      currentStage: stringOrNull(
+          json['current_stage'] ?? json['workflow_stage'] ?? json['stage']),
+      hasNextAction: json['has_next_action'] == null
+          ? null
+          : boolOr(json['has_next_action']),
+    );
+  }
 }
 
 /// Node in the project hierarchy. List responses use `project_id`/`parent_id`;
@@ -166,15 +210,19 @@ class ProjectNode {
 
   factory ProjectNode.fromJson(Map<String, dynamic> json) => ProjectNode(
         id: (json['id'] ?? '').toString(),
-        projectId: stringOrNull(json['project']) ?? stringOrNull(json['project_id']) ?? '',
-        parentId: stringOrNull(json['parent']) ?? stringOrNull(json['parent_id']),
+        projectId: stringOrNull(json['project']) ??
+            stringOrNull(json['project_id']) ??
+            '',
+        parentId:
+            stringOrNull(json['parent']) ?? stringOrNull(json['parent_id']),
         name: (json['name'] ?? '').toString(),
         description: (json['description'] ?? '').toString(),
         color: (json['color'] ?? '').toString(),
         icon: (json['icon'] ?? '').toString(),
         isActive: boolOr(json['is_active'], fallback: true),
         sortOrder: intOrNull(json['sort_order']) ?? 0,
-        workflowStage: WorkflowStage.fromWire(json['workflow_stage'] as String?),
+        workflowStage:
+            WorkflowStage.fromWire(json['workflow_stage'] as String?),
         children: (json['children'] as List<dynamic>? ?? const [])
             .whereType<Map>()
             .map((e) => ProjectNode.fromJson(Map<String, dynamic>.from(e)))
@@ -234,8 +282,11 @@ class Milestone {
 
   factory Milestone.fromJson(Map<String, dynamic> json) => Milestone(
         id: (json['id'] ?? '').toString(),
-        projectId: stringOrNull(json['project']) ?? stringOrNull(json['project_id']) ?? '',
-        projectNodeId: stringOrNull(json['project_node']) ?? stringOrNull(json['project_node_id']),
+        projectId: stringOrNull(json['project']) ??
+            stringOrNull(json['project_id']) ??
+            '',
+        projectNodeId: stringOrNull(json['project_node']) ??
+            stringOrNull(json['project_node_id']),
         title: (json['title'] ?? '').toString(),
         description: (json['description'] ?? '').toString(),
         status: MilestoneStatus.fromWire(json['status'] as String?),
@@ -269,7 +320,8 @@ class ProjectProgress {
   /// Percentage, 0–100.
   final double overallProgress;
 
-  factory ProjectProgress.fromJson(Map<String, dynamic> json) => ProjectProgress(
+  factory ProjectProgress.fromJson(Map<String, dynamic> json) =>
+      ProjectProgress(
         projectId: (json['project_id'] ?? '').toString(),
         totalNodes: intOrNull(json['total_nodes']) ?? 0,
         completedNodes: intOrNull(json['completed_nodes']) ?? 0,
@@ -302,7 +354,9 @@ class ProjectTree {
 List<ProjectNode> flattenNodes(List<ProjectNode> roots) {
   final out = <ProjectNode>[];
   void walk(ProjectNode node, String? parentId) {
-    final normalized = parentId != null && node.parentId == null ? node.withParent(parentId) : node;
+    final normalized = parentId != null && node.parentId == null
+        ? node.withParent(parentId)
+        : node;
     out.add(normalized);
     for (final child in normalized.children) {
       walk(child, normalized.id);
@@ -325,10 +379,13 @@ class ProjectDraft {
     this.startDate,
     this.targetDate,
     this.budget,
-    this.budgetCurrency = 'USD',
+    this.budgetCurrency = defaultCurrencyCode,
     this.color = '',
     this.icon = '',
     this.workflowStages = const [],
+    this.areaId,
+    this.tagIds = const [],
+    this.outcome = '',
   });
 
   final String title;
@@ -342,6 +399,9 @@ class ProjectDraft {
   final String color;
   final String icon;
   final List<String> workflowStages;
+  final String? areaId;
+  final List<String> tagIds;
+  final String outcome;
 
   Map<String, dynamic> toJson() => {
         'title': title.trim(),
@@ -355,6 +415,9 @@ class ProjectDraft {
         if (color.isNotEmpty) 'color': color,
         if (icon.isNotEmpty) 'icon': icon,
         if (workflowStages.isNotEmpty) 'workflow_stages': workflowStages,
+        'area_id': areaId,
+        'tag_ids': tagIds,
+        if (outcome.trim().isNotEmpty) 'outcome': outcome.trim(),
       };
 }
 

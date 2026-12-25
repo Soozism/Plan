@@ -1,6 +1,4 @@
-"""notes module URLs."""
-from django.urls import path, include
+"""notes module URLs (mounted at /api/v1/notes/)."""
+from django.urls import include, path
 
-urlpatterns = [
-    # path("", include("modules.notes.interfaces.api.urls")),
-]
+urlpatterns = [path("", include("modules.notes.interfaces.api.urls"))]

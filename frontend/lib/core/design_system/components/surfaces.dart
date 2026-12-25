@@ -13,6 +13,7 @@ class AppPanel extends StatelessWidget {
     this.title,
     this.actions,
     this.flush = false,
+    this.threadColor,
   });
 
   final Widget child;
@@ -22,6 +23,9 @@ class AppPanel extends StatelessWidget {
 
   /// When true the body is not padded (tables and lists that draw edge to edge).
   final bool flush;
+
+  /// Optional jewel thread on the start edge (identity, not decoration).
+  final Color? threadColor;
 
   @override
   Widget build(BuildContext context) {
@@ -34,23 +38,57 @@ class AppPanel extends StatelessWidget {
         border: Border.all(color: c.border),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (title != null)
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(Space.lg, Space.md, Space.sm, Space.sm),
-              child: Row(
-                children: [
-                  Expanded(child: Text(title!, style: t.sectionTitle)),
-                  if (actions != null) ...actions!,
-                ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Exact-height allocation (Expanded panel): body gets the
+          // remaining bounded height. Loose/unbounded: shrink-wrap.
+          final fillHeight = constraints.hasBoundedHeight &&
+              constraints.minHeight >= constraints.maxHeight;
+          final body =
+              Padding(padding: flush ? EdgeInsets.zero : padding, child: child);
+          final column = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: fillHeight ? MainAxisSize.max : MainAxisSize.min,
+            children: [
+              if (title != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(
+                      Space.lg, Space.md, Space.sm, Space.sm),
+                  child: Row(
+                    children: [
+                      Container(
+                          width: 3,
+                          height: 18,
+                          decoration: BoxDecoration(
+                              color: threadColor ?? c.accent,
+                              borderRadius: Radii.allFull)),
+                      const SizedBox(width: Space.sm),
+                      Expanded(
+                          child: Semantics(
+                              header: true,
+                              child: Text(title!, style: t.heading))),
+                      if (actions != null) ...actions!,
+                    ],
+                  ),
+                ),
+              if (title != null && flush) Divider(height: 1, color: c.divider),
+              if (fillHeight) Expanded(child: body) else body,
+            ],
+          );
+          if (threadColor == null) return column;
+          return Stack(
+            fit: fillHeight ? StackFit.expand : StackFit.loose,
+            children: [
+              column,
+              PositionedDirectional(
+                start: 0,
+                top: 0,
+                bottom: 0,
+                child: Container(width: 3, color: threadColor),
               ),
-            ),
-          if (title != null && flush) Divider(height: 1, color: c.divider),
-          Padding(padding: flush ? EdgeInsets.zero : padding, child: child),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -86,16 +124,23 @@ class AppBadge extends StatelessWidget {
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(color: bg, borderRadius: Radii.allFull),
+      decoration: BoxDecoration(color: bg, borderRadius: Radii.allXs),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (dot) ...[
-            Container(width: 6, height: 6, decoration: BoxDecoration(color: fg, shape: BoxShape.circle)),
+            Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(color: fg, shape: BoxShape.circle)),
             const SizedBox(width: 5),
           ],
-          if (icon != null) ...[Icon(icon, size: 11, color: fg), const SizedBox(width: 4)],
-          Text(label, style: t.label.copyWith(color: fg, fontSize: 11, height: 1.4)),
+          if (icon != null) ...[
+            Icon(icon, size: 11, color: fg),
+            const SizedBox(width: 4)
+          ],
+          Text(label,
+              style: t.label.copyWith(color: fg, fontSize: 11, height: 1.4)),
         ],
       ),
     );
@@ -113,10 +158,12 @@ class AppAvatar extends StatelessWidget {
   static const _hues = [158, 205, 30, 265, 5, 100, 18, 215];
 
   String get _initials {
-    final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    final parts =
+        name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
     if (parts.isEmpty) return '?';
     if (parts.length == 1) return parts.first.characters.first.toUpperCase();
-    return (parts.first.characters.first + parts.last.characters.first).toUpperCase();
+    return (parts.first.characters.first + parts.last.characters.first)
+        .toUpperCase();
   }
 
   @override
@@ -133,7 +180,7 @@ class AppAvatar extends StatelessWidget {
         color: Theme.of(context).brightness == Brightness.dark
             ? HSLColor.fromAHSL(1, hue, 0.25, 0.24).toColor()
             : bg,
-        shape: BoxShape.circle,
+        borderRadius: BorderRadius.circular(size * 0.32),
       ),
       child: Text(
         _initials,
@@ -152,16 +199,24 @@ class AppAvatar extends StatelessWidget {
 
 /// Page header used by every module: title, optional subtitle, primary actions.
 class PageHeader extends StatelessWidget {
-  const PageHeader({super.key, required this.title, this.subtitle, this.actions, this.leading});
+  const PageHeader(
+      {super.key,
+      required this.title,
+      this.subtitle,
+      this.actions,
+      this.leading,
+      this.eyebrow});
 
   final String title;
   final String? subtitle;
   final List<Widget>? actions;
   final Widget? leading;
+  final String? eyebrow;
 
   @override
   Widget build(BuildContext context) {
     final t = context.type;
+    final c = context.colors;
     return LayoutBuilder(builder: (context, constraints) {
       final compact = constraints.maxWidth < 560;
       final titleBlock = Row(
@@ -173,11 +228,24 @@ class PageHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(title, style: t.pageTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (eyebrow != null) ...[
+                  Text(eyebrow!.toUpperCase(), style: t.label.copyWith(color: c.accentText)),
+                  const SizedBox(height: Space.xs),
+                ],
+                Semantics(
+                  header: true,
+                  child: Text(title,
+                      style: t.pageTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                ),
                 if (subtitle != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(subtitle!, style: t.bodySecondary, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    child: Text(subtitle!,
+                        style: t.bodySecondary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis),
                   ),
               ],
             ),
@@ -210,7 +278,11 @@ class PageHeader extends StatelessWidget {
 
 /// Small inline message strip for notices inside a surface.
 class AppNotice extends StatelessWidget {
-  const AppNotice({super.key, required this.message, this.tone = BadgeTone.info, this.action});
+  const AppNotice(
+      {super.key,
+      required this.message,
+      this.tone = BadgeTone.info,
+      this.action});
 
   final String message;
   final BadgeTone tone;
@@ -227,13 +299,19 @@ class AppNotice extends StatelessWidget {
       _ => (c.info, c.infoSubtle),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
-      decoration: BoxDecoration(color: bg, borderRadius: Radii.allMd, border: Border.all(color: fg.withValues(alpha: 0.22))),
+      padding:
+          const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
+      decoration: BoxDecoration(
+          color: bg,
+          borderRadius: Radii.allMd,
+          border: Border.all(color: fg.withValues(alpha: 0.22))),
       child: Row(
         children: [
           Icon(Icons.info_outline_rounded, size: 16, color: fg),
           const SizedBox(width: Space.sm),
-          Expanded(child: Text(message, style: t.bodySecondary.copyWith(color: c.textPrimary))),
+          Expanded(
+              child: Text(message,
+                  style: t.bodySecondary.copyWith(color: c.textPrimary))),
           if (action != null) ...[const SizedBox(width: Space.sm), action!],
         ],
       ),

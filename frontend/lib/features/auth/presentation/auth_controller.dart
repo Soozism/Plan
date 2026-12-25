@@ -34,21 +34,45 @@ class AuthController extends Notifier<AuthState> {
 
   AuthRepository get _repo => ref.read(authRepositoryProvider);
 
-  Future<void> bootstrap() async {
+  Future<void>? _bootstrapping;
+
+  /// Bumped whenever the session is established or dropped outside
+  /// bootstrap, so a slow restore can never overwrite a fresher
+  /// login/logout that happened while it was in flight.
+  int _generation = 0;
+
+  Future<void> bootstrap() {
+    // Single-flight: two concurrent restores would both present the
+    // same refresh token; with rotation the second one is rejected
+    // and would clear the token the first one just stored.
+    return _bootstrapping ??=
+        _bootstrap().whenComplete(() => _bootstrapping = null);
+  }
+
+  Future<void> _bootstrap() async {
+    final generation = _generation;
     state = const AuthUnknown();
     final result = await _repo.restoreSession();
+    if (generation != _generation) return;
     switch (result) {
       case ApiSuccess(:final data):
         state = AuthAuthenticated(data);
       case ApiFailure(:final error):
-        state = AuthUnauthenticated(expired: error is UnauthorizedError);
+        // "Expired" only when a stored session was actually rejected;
+        // a first run with no token (or a transient failure) is a
+        // plain signed-out state, not an expiry.
+        state = AuthUnauthenticated(
+          expired: error is UnauthorizedError && error.expired,
+        );
     }
   }
 
-  Future<AppError?> login({required String email, required String password}) async {
+  Future<AppError?> login(
+      {required String email, required String password}) async {
     final result = await _repo.login(email: email, password: password);
     switch (result) {
       case ApiSuccess(:final data):
+        _generation++;
         state = AuthAuthenticated(data.user);
         return null;
       case ApiFailure(:final error):
@@ -118,6 +142,7 @@ class AuthController extends Notifier<AuthState> {
   }
 
   void _dropSession({required bool expired}) {
+    _generation++;
     state = AuthUnauthenticated(expired: expired);
     ref.read(sessionEpochProvider.notifier).bump();
   }
@@ -130,5 +155,7 @@ class SessionEpoch extends Notifier<int> {
   void bump() => state = state + 1;
 }
 
-final authControllerProvider = NotifierProvider<AuthController, AuthState>(AuthController.new);
-final sessionEpochProvider = NotifierProvider<SessionEpoch, int>(SessionEpoch.new);
+final authControllerProvider =
+    NotifierProvider<AuthController, AuthState>(AuthController.new);
+final sessionEpochProvider =
+    NotifierProvider<SessionEpoch, int>(SessionEpoch.new);

@@ -21,7 +21,8 @@ class AuthRepository {
   final ApiClient _api;
   final TokenStore _tokens;
 
-  Future<ApiResult<LoginResult>> login({required String email, required String password}) async {
+  Future<ApiResult<LoginResult>> login(
+      {required String email, required String password}) async {
     String? access;
     String? refresh;
     final res = await _api.post<LoginResult>(
@@ -41,6 +42,10 @@ class AuthRepository {
         return const ApiFailure(UnauthorizedError());
       }
       // Tokens are persisted only after a successful, fully parsed login.
+      // Clear first: a login response without a refresh token must not
+      // leave a previous account's stored refresh token behind, or the
+      // next reload would restore the wrong user.
+      await _tokens.clear();
       await _tokens.writeTokens(access: access!, refresh: refresh);
       await _cacheUser(res.data.user);
     }
@@ -51,7 +56,8 @@ class AuthRepository {
 
   Future<void> _cacheUser(AppUser user) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kCachedUser, jsonEncode(user.toJson()..['id'] = user.id));
+    await prefs.setString(
+        _kCachedUser, jsonEncode(user.toJson()..['id'] = user.id));
   }
 
   Future<AppUser?> _readCachedUser() async {
@@ -59,7 +65,8 @@ class AuthRepository {
     final raw = prefs.getString(_kCachedUser);
     if (raw == null) return null;
     try {
-      return AppUser.fromJson(Map<String, dynamic>.from(jsonDecode(raw) as Map));
+      return AppUser.fromJson(
+          Map<String, dynamic>.from(jsonDecode(raw) as Map));
     } catch (_) {
       return null;
     }
@@ -78,7 +85,9 @@ class AuthRepository {
   /// [restoreSession] does not resurrect the stale copy.
   Future<void> cacheUser(AppUser user) => _cacheUser(user);
 
-  /// Restores a native session from the stored refresh token (rotation applies).
+  /// Restores a session from the stored refresh token (rotation applies).
+  /// Works on web too: the refresh token is persisted there as well, so
+  /// a page reload lands back in the app instead of on the login page.
   Future<ApiResult<AppUser>> restoreSession() async {
     final refresh = await _tokens.readRefreshToken();
     if (refresh == null) return const ApiFailure(UnauthorizedError());
@@ -94,10 +103,21 @@ class AuthRepository {
         return access != null;
       },
     );
-    if (refreshed is! ApiSuccess<bool> || access == null) {
-      await _tokens.clear();
-      await _clearCache();
-      return const ApiFailure(UnauthorizedError(expired: true));
+    if (refreshed is ApiFailure<bool>) {
+      final error = refreshed.error;
+      // Only an auth rejection proves the stored refresh token is dead.
+      // A transient failure (offline, timeout, 5xx) must not destroy a
+      // still-valid session: keep the token so the next reload can
+      // restore it, and surface the real error instead of "expired".
+      if (error is UnauthorizedError || error is ForbiddenError) {
+        await _tokens.clear();
+        await _clearCache();
+        return const ApiFailure(UnauthorizedError(expired: true));
+      }
+      return ApiFailure(error);
+    }
+    if (access == null) {
+      return const ApiFailure(UnknownError());
     }
     await _tokens.writeTokens(access: access!, refresh: newRefresh);
     final cached = await _readCachedUser();
@@ -120,7 +140,8 @@ class AuthRepository {
           'email': email.trim(),
           'password': password,
           'password_confirm': passwordConfirm,
-          if (firstName != null && firstName.isNotEmpty) 'first_name': firstName,
+          if (firstName != null && firstName.isNotEmpty)
+            'first_name': firstName,
           if (lastName != null && lastName.isNotEmpty) 'last_name': lastName,
         },
         decode: (d) => AppUser.fromJson(Map<String, dynamic>.from(d as Map)),
@@ -132,7 +153,8 @@ class AuthRepository {
         decode: (d) => AppUser.fromJson(Map<String, dynamic>.from(d as Map)),
       );
 
-  Future<ApiResult<String>> requestPasswordReset(String email) => _api.post<String>(
+  Future<ApiResult<String>> requestPasswordReset(String email) =>
+      _api.post<String>(
         ApiPaths.passwordReset,
         body: {'email': email.trim()},
         decode: (d) => ((d as Map)['message'] ?? '').toString(),

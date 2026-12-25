@@ -3,6 +3,12 @@
 .venv
 venv
 frontend
+docs
+frontend_prompt.md
+prompt.md
+backend/staticfiles
+backend/media
+media
 **/__pycache__
 *.egg-info
 .pytest_cache

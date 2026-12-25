@@ -15,6 +15,10 @@ class HabitListState {
 
 /// Server state for the Habits list.
 class HabitsController extends AsyncNotifier<HabitListState> {
+  String? _areaId;
+
+  String? get areaId => _areaId;
+
   @override
   Future<HabitListState> build() async {
     ref.watch(sessionEpochProvider);
@@ -22,7 +26,8 @@ class HabitsController extends AsyncNotifier<HabitListState> {
   }
 
   Future<HabitListState> _fetch() async {
-    final res = await ref.read(habitsRepositoryProvider).listHabits();
+    final res =
+        await ref.read(habitsRepositoryProvider).listHabits(areaId: _areaId);
     switch (res) {
       case ApiSuccess(:final data):
         return HabitListState(items: data.items, total: data.total);
@@ -34,10 +39,17 @@ class HabitsController extends AsyncNotifier<HabitListState> {
   Future<void> refresh() async {
     state = await AsyncValue.guard(_fetch);
   }
+
+  Future<void> setAreaFilter(String? areaId) async {
+    _areaId = areaId;
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(_fetch);
+  }
 }
 
 final habitsControllerProvider =
-    AsyncNotifierProvider<HabitsController, HabitListState>(HabitsController.new);
+    AsyncNotifierProvider<HabitsController, HabitListState>(
+        HabitsController.new);
 
 /// `GET /habits/due_today/`.
 final dueTodayProvider = FutureProvider.autoDispose<DueToday>((ref) async {
@@ -53,14 +65,15 @@ final dueTodayProvider = FutureProvider.autoDispose<DueToday>((ref) async {
 
 /// Detail panel data: backend statistics plus completion history.
 class HabitDetailData {
-  const HabitDetailData({required this.statistics, this.completions = const []});
+  const HabitDetailData(
+      {required this.statistics, this.completions = const []});
 
   final HabitStatistics statistics;
   final List<HabitCompletion> completions;
 }
 
-final habitDetailProvider =
-    FutureProvider.autoDispose.family<HabitDetailData, String>((ref, habitId) async {
+final habitDetailProvider = FutureProvider.autoDispose
+    .family<HabitDetailData, String>((ref, habitId) async {
   ref.watch(sessionEpochProvider);
   final repo = ref.read(habitsRepositoryProvider);
   final statsRes = await repo.habitStatistics(habitId);
@@ -108,8 +121,10 @@ Future<AppError?> deleteHabit(WidgetRef ref, String id) async {
   return null;
 }
 
-Future<AppError?> runHabitAction(WidgetRef ref, String habitId, String action) async {
-  final res = await ref.read(habitsRepositoryProvider).runHabitAction(habitId, action);
+Future<AppError?> runHabitAction(
+    WidgetRef ref, String habitId, String action) async {
+  final res =
+      await ref.read(habitsRepositoryProvider).runHabitAction(habitId, action);
   if (res.errorOrNull != null) return res.errorOrNull;
   ref.invalidate(dueTodayProvider);
   ref.invalidate(habitDetailProvider(habitId));
@@ -117,7 +132,8 @@ Future<AppError?> runHabitAction(WidgetRef ref, String habitId, String action) a
   return null;
 }
 
-Future<AppError?> completeHabit(WidgetRef ref, String habitId, {String notes = ''}) async {
+Future<AppError?> completeHabit(WidgetRef ref, String habitId,
+    {String notes = ''}) async {
   final res = await ref
       .read(habitsRepositoryProvider)
       .completeHabit(habitId, date: DateTime.now(), notes: notes);
@@ -128,7 +144,8 @@ Future<AppError?> completeHabit(WidgetRef ref, String habitId, {String notes = '
   return null;
 }
 
-Future<AppError?> skipHabit(WidgetRef ref, String habitId, {String notes = ''}) async {
+Future<AppError?> skipHabit(WidgetRef ref, String habitId,
+    {String notes = ''}) async {
   final res = await ref
       .read(habitsRepositoryProvider)
       .skipHabit(habitId, date: DateTime.now(), notes: notes);

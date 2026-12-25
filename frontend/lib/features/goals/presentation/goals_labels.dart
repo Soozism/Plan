@@ -2,7 +2,8 @@ import '../../../app/localization/generated/app_localizations.dart';
 import '../../../core/design_system/components/surfaces.dart';
 import '../domain/goal.dart';
 
-String goalStatusLabel(AppLocalizations l10n, GoalStatus status) => switch (status) {
+String goalStatusLabel(AppLocalizations l10n, GoalStatus status) =>
+    switch (status) {
       GoalStatus.notStarted => l10n.goalStatusNotStarted,
       GoalStatus.inProgress => l10n.goalStatusInProgress,
       GoalStatus.completed => l10n.goalStatusCompleted,
@@ -24,7 +25,8 @@ String goalTypeLabel(AppLocalizations l10n, GoalType type) => switch (type) {
       GoalType.objective => l10n.goalTypeObjective,
     };
 
-String keyResultTypeLabel(AppLocalizations l10n, KeyResultType type) => switch (type) {
+String keyResultTypeLabel(AppLocalizations l10n, KeyResultType type) =>
+    switch (type) {
       KeyResultType.number => l10n.goalKeyResultTypeNumber,
       KeyResultType.percentage => l10n.goalKeyResultTypePercentage,
       KeyResultType.boolean => l10n.goalKeyResultTypeBoolean,
@@ -32,7 +34,8 @@ String keyResultTypeLabel(AppLocalizations l10n, KeyResultType type) => switch (
       KeyResultType.duration => l10n.goalKeyResultTypeDuration,
     };
 
-String milestoneStatusLabel(AppLocalizations l10n, MilestoneStatus status) => switch (status) {
+String milestoneStatusLabel(AppLocalizations l10n, MilestoneStatus status) =>
+    switch (status) {
       MilestoneStatus.pending => l10n.goalMilestoneStatusPending,
       MilestoneStatus.inProgress => l10n.goalMilestoneStatusInProgress,
       MilestoneStatus.completed => l10n.goalMilestoneStatusCompleted,

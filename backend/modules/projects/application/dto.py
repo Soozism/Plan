@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Optional, List
 import uuid
 from pydantic import BaseModel, Field
+from typing import Any, Dict
 from shared.application.dto import BaseDTO, PaginatedResponse
 from modules.projects.domain.enums import ProjectStatus, ProjectPriority, MilestoneStatus
 
@@ -13,18 +14,25 @@ class ProjectDTO(BaseDTO):
     owner_id: uuid.UUID
     title: str
     description: str
+    outcome: str = ""
     status: ProjectStatus
     priority: ProjectPriority
     start_date: Optional[datetime] = None
     target_date: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     budget: Optional[float] = None
-    budget_currency: str = "USD"
+    budget_currency: str = "IRR"
     color: str = "#6366f1"
     icon: str = ""
     workflow_stages: List[str] = Field(default_factory=list)
     node_count: int = 0
     milestone_count: int = 0
+    area_id: Optional[uuid.UUID] = None
+    area_name: Optional[str] = None
+    area_color: Optional[str] = None
+    category_id: Optional[uuid.UUID] = None
+    tag_ids: List[uuid.UUID] = Field(default_factory=list)
+    rollup: Dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime
 
@@ -73,6 +81,9 @@ class ProjectProgressDTO(BaseDTO):
     total_milestones: int
     completed_milestones: int
     overall_progress: float
+    total_tasks: int = 0
+    completed_tasks: int = 0
+    in_progress_tasks: int = 0
 
 
 class ProjectFinancialSummaryDTO(BaseDTO):
@@ -81,7 +92,7 @@ class ProjectFinancialSummaryDTO(BaseDTO):
     total_expenses: float
     net_amount: float
     budget: Optional[float] = None
-    budget_currency: str = "USD"
+    budget_currency: str = "IRR"
     budget_utilization: Optional[float] = None
 
 

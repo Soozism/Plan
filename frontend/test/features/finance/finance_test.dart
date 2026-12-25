@@ -51,7 +51,7 @@ void main() {
       final a = FinanceAccount.fromJson({'id': 7, 'account_type': 'mystery'});
       expect(a.id, '7');
       expect(a.accountType, FinanceAccountType.other);
-      expect(a.currencyCode, 'USD');
+      expect(a.currencyCode, 'IRR');
       expect(a.currentBalance, isNull);
       expect(a.isActive, isTrue);
     });

@@ -19,43 +19,63 @@ class ContactQuery {
   const ContactQuery({
     this.search,
     this.filter = ContactFilter.all,
+    this.areaId,
     this.page = 1,
     this.pageSize = maxPageSize,
   });
 
   final String? search;
   final ContactFilter filter;
+  final String? areaId;
+
+  ContactQuery copyWith({String? areaId, bool clearArea = false}) =>
+      ContactQuery(
+        search: search,
+        filter: filter,
+        areaId: clearArea ? null : (areaId ?? this.areaId),
+        page: page,
+        pageSize: pageSize,
+      );
   final int page;
   final int pageSize;
 
   Map<String, dynamic> toQuery() => {
-        if (search != null && search!.trim().isNotEmpty) 'search': search!.trim(),
+        if (search != null && search!.trim().isNotEmpty)
+          'search': search!.trim(),
         if (filter == ContactFilter.favorites) ...{
           'is_favorite': 'true',
           'is_archived': 'false',
         },
         if (filter == ContactFilter.archived) 'is_archived': 'true',
+        if (areaId != null) 'area': areaId,
         'page': page,
         'page_size': clampPageSize(pageSize),
       };
 }
 
-Contact _contact(dynamic d) => Contact.fromJson(Map<String, dynamic>.from(d as Map));
-ContactGroup _group(dynamic d) => ContactGroup.fromJson(Map<String, dynamic>.from(d as Map));
-ContactEvent _event(dynamic d) => ContactEvent.fromJson(Map<String, dynamic>.from(d as Map));
-Interaction _interaction(dynamic d) => Interaction.fromJson(Map<String, dynamic>.from(d as Map));
-AvailabilityRule _rule(dynamic d) => AvailabilityRule.fromJson(Map<String, dynamic>.from(d as Map));
+Contact _contact(dynamic d) =>
+    Contact.fromJson(Map<String, dynamic>.from(d as Map));
+ContactGroup _group(dynamic d) =>
+    ContactGroup.fromJson(Map<String, dynamic>.from(d as Map));
+ContactEvent _event(dynamic d) =>
+    ContactEvent.fromJson(Map<String, dynamic>.from(d as Map));
+Interaction _interaction(dynamic d) =>
+    Interaction.fromJson(Map<String, dynamic>.from(d as Map));
+AvailabilityRule _rule(dynamic d) =>
+    AvailabilityRule.fromJson(Map<String, dynamic>.from(d as Map));
 
-Paged<Contact> _contactPage(dynamic data) =>
-    Paged.fromJson<Contact>(Map<String, dynamic>.from(data as Map), Contact.fromJson);
-Paged<ContactGroup> _groupPage(dynamic data) =>
-    Paged.fromJson<ContactGroup>(Map<String, dynamic>.from(data as Map), ContactGroup.fromJson);
-Paged<ContactEvent> _eventPage(dynamic data) =>
-    Paged.fromJson<ContactEvent>(Map<String, dynamic>.from(data as Map), ContactEvent.fromJson);
+Paged<Contact> _contactPage(dynamic data) => Paged.fromJson<Contact>(
+    Map<String, dynamic>.from(data as Map), Contact.fromJson);
+Paged<ContactGroup> _groupPage(dynamic data) => Paged.fromJson<ContactGroup>(
+    Map<String, dynamic>.from(data as Map), ContactGroup.fromJson);
+Paged<ContactEvent> _eventPage(dynamic data) => Paged.fromJson<ContactEvent>(
+    Map<String, dynamic>.from(data as Map), ContactEvent.fromJson);
 Paged<Interaction> _interactionPage(dynamic data) =>
-    Paged.fromJson<Interaction>(Map<String, dynamic>.from(data as Map), Interaction.fromJson);
+    Paged.fromJson<Interaction>(
+        Map<String, dynamic>.from(data as Map), Interaction.fromJson);
 Paged<AvailabilityRule> _rulePage(dynamic data) =>
-    Paged.fromJson<AvailabilityRule>(Map<String, dynamic>.from(data as Map), AvailabilityRule.fromJson);
+    Paged.fromJson<AvailabilityRule>(
+        Map<String, dynamic>.from(data as Map), AvailabilityRule.fromJson);
 
 class PeopleRepository {
   PeopleRepository(this._api);
@@ -63,7 +83,8 @@ class PeopleRepository {
 
   // Contacts -----------------------------------------------------------------
 
-  Future<ApiResult<Paged<Contact>>> listContacts(ContactQuery query, {CancelToken? cancelToken}) {
+  Future<ApiResult<Paged<Contact>>> listContacts(ContactQuery query,
+      {CancelToken? cancelToken}) {
     return _api.get<Paged<Contact>>(
       ApiPaths.contacts,
       query: query.toQuery(),
@@ -75,11 +96,13 @@ class PeopleRepository {
   Future<ApiResult<Contact>> getContact(String id) =>
       _api.get<Contact>('${ApiPaths.contacts}$id/', decode: _contact);
 
-  Future<ApiResult<Contact>> createContact(ContactDraft draft) =>
-      _api.post<Contact>(ApiPaths.contacts, body: draft.toJson(), decode: _contact);
+  Future<ApiResult<Contact>> createContact(ContactDraft draft) => _api
+      .post<Contact>(ApiPaths.contacts, body: draft.toJson(), decode: _contact);
 
-  Future<ApiResult<Contact>> updateContact(String id, Map<String, dynamic> patch) =>
-      _api.patch<Contact>('${ApiPaths.contacts}$id/', body: patch, decode: _contact);
+  Future<ApiResult<Contact>> updateContact(
+          String id, Map<String, dynamic> patch) =>
+      _api.patch<Contact>('${ApiPaths.contacts}$id/',
+          body: patch, decode: _contact);
 
   Future<ApiResult<void>> deleteContact(String id) =>
       _api.delete<void>('${ApiPaths.contacts}$id/', decode: (_) {});
@@ -87,8 +110,8 @@ class PeopleRepository {
   Future<ApiResult<Contact>> archiveContact(String id) =>
       _api.post<Contact>('${ApiPaths.contacts}$id/archive/', decode: _contact);
 
-  Future<ApiResult<Contact>> unarchiveContact(String id) =>
-      _api.post<Contact>('${ApiPaths.contacts}$id/unarchive/', decode: _contact);
+  Future<ApiResult<Contact>> unarchiveContact(String id) => _api
+      .post<Contact>('${ApiPaths.contacts}$id/unarchive/', decode: _contact);
 
   // Contact groups -----------------------------------------------------------
 
@@ -109,22 +132,27 @@ class PeopleRepository {
   }
 
   Future<ApiResult<ContactGroup>> createGroup(ContactGroupDraft draft) =>
-      _api.post<ContactGroup>(ApiPaths.contactGroups, body: draft.toJson(), decode: _group);
+      _api.post<ContactGroup>(ApiPaths.contactGroups,
+          body: draft.toJson(), decode: _group);
 
-  Future<ApiResult<ContactGroup>> updateGroup(String id, ContactGroupDraft draft) =>
-      _api.patch<ContactGroup>('${ApiPaths.contactGroups}$id/', body: draft.toJson(), decode: _group);
+  Future<ApiResult<ContactGroup>> updateGroup(
+          String id, ContactGroupDraft draft) =>
+      _api.patch<ContactGroup>('${ApiPaths.contactGroups}$id/',
+          body: draft.toJson(), decode: _group);
 
   Future<ApiResult<void>> deleteGroup(String id) =>
       _api.delete<void>('${ApiPaths.contactGroups}$id/', decode: (_) {});
 
-  Future<ApiResult<ContactGroup>> addContactToGroup(String groupId, String contactId) =>
+  Future<ApiResult<ContactGroup>> addContactToGroup(
+          String groupId, String contactId) =>
       _api.post<ContactGroup>(
         '${ApiPaths.contactGroups}$groupId/add_contact/',
         body: {'contact_id': contactId},
         decode: _group,
       );
 
-  Future<ApiResult<ContactGroup>> removeContactFromGroup(String groupId, String contactId) =>
+  Future<ApiResult<ContactGroup>> removeContactFromGroup(
+          String groupId, String contactId) =>
       _api.post<ContactGroup>(
         '${ApiPaths.contactGroups}$groupId/remove_contact/',
         body: {'contact_id': contactId},
@@ -144,7 +172,11 @@ class PeopleRepository {
     return fetchAllPages<Interaction>(
       (p) => _api.get<Paged<Interaction>>(
         ApiPaths.interactions,
-        query: {'contact_id': contactId, 'page': p, 'page_size': clampPageSize(pageSize)},
+        query: {
+          'contact_id': contactId,
+          'page': p,
+          'page_size': clampPageSize(pageSize)
+        },
         cancelToken: cancelToken,
         decode: _interactionPage,
       ),
@@ -153,10 +185,13 @@ class PeopleRepository {
   }
 
   Future<ApiResult<Interaction>> createInteraction(InteractionDraft draft) =>
-      _api.post<Interaction>(ApiPaths.interactions, body: draft.toJson(), decode: _interaction);
+      _api.post<Interaction>(ApiPaths.interactions,
+          body: draft.toJson(), decode: _interaction);
 
-  Future<ApiResult<Interaction>> updateInteraction(String id, Map<String, dynamic> patch) =>
-      _api.patch<Interaction>('${ApiPaths.interactions}$id/', body: patch, decode: _interaction);
+  Future<ApiResult<Interaction>> updateInteraction(
+          String id, Map<String, dynamic> patch) =>
+      _api.patch<Interaction>('${ApiPaths.interactions}$id/',
+          body: patch, decode: _interaction);
 
   Future<ApiResult<void>> deleteInteraction(String id) =>
       _api.delete<void>('${ApiPaths.interactions}$id/', decode: (_) {});
@@ -174,7 +209,11 @@ class PeopleRepository {
     return fetchAllPages<ContactEvent>(
       (p) => _api.get<Paged<ContactEvent>>(
         ApiPaths.contactEvents,
-        query: {'contact_id': contactId, 'page': p, 'page_size': clampPageSize(pageSize)},
+        query: {
+          'contact_id': contactId,
+          'page': p,
+          'page_size': clampPageSize(pageSize)
+        },
         cancelToken: cancelToken,
         decode: _eventPage,
       ),
@@ -183,7 +222,8 @@ class PeopleRepository {
   }
 
   Future<ApiResult<ContactEvent>> createContactEvent(ContactEventDraft draft) =>
-      _api.post<ContactEvent>(ApiPaths.contactEvents, body: draft.toJson(), decode: _event);
+      _api.post<ContactEvent>(ApiPaths.contactEvents,
+          body: draft.toJson(), decode: _event);
 
   Future<ApiResult<void>> deleteContactEvent(String id) =>
       _api.delete<void>('${ApiPaths.contactEvents}$id/', decode: (_) {});
@@ -201,7 +241,11 @@ class PeopleRepository {
     return fetchAllPages<AvailabilityRule>(
       (p) => _api.get<Paged<AvailabilityRule>>(
         ApiPaths.availabilityRules,
-        query: {'contact_id': contactId, 'page': p, 'page_size': clampPageSize(pageSize)},
+        query: {
+          'contact_id': contactId,
+          'page': p,
+          'page_size': clampPageSize(pageSize)
+        },
         cancelToken: cancelToken,
         decode: _rulePage,
       ),
@@ -209,8 +253,10 @@ class PeopleRepository {
     );
   }
 
-  Future<ApiResult<AvailabilityRule>> createAvailabilityRule(AvailabilityRuleDraft draft) =>
-      _api.post<AvailabilityRule>(ApiPaths.availabilityRules, body: draft.toJson(), decode: _rule);
+  Future<ApiResult<AvailabilityRule>> createAvailabilityRule(
+          AvailabilityRuleDraft draft) =>
+      _api.post<AvailabilityRule>(ApiPaths.availabilityRules,
+          body: draft.toJson(), decode: _rule);
 
   Future<ApiResult<void>> deleteAvailabilityRule(String id) =>
       _api.delete<void>('${ApiPaths.availabilityRules}$id/', decode: (_) {});

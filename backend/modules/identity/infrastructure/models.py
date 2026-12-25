@@ -15,11 +15,18 @@ class UserManager(BaseUserManager):
     def create_user(self, email, password=None, **extra_fields):
         if not email:
             raise ValueError("Email is required")
-        email = self.normalize_email(email)
+        # Emails are case-insensitive identifiers here; store lowercased
+        # so uniqueness/login behave consistently.
+        email = self.normalize_email(email.strip().lower())
         user = self.model(email=email, **extra_fields)
         user.set_password(password)
         user.save(using=self._db)
         return user
+
+    def get_by_natural_key(self, email):
+        # Login must not depend on the case the user typed (or the case
+        # stored before emails were lowercased).
+        return self.get(email__iexact=email)
 
     def create_superuser(self, email, password=None, **extra_fields):
         extra_fields.setdefault("is_staff", True)
@@ -141,6 +148,52 @@ class UserSession(UUIDModel, TimestampedModel):
 
     def is_active(self) -> bool:
         return self.revoked_at is None and timezone.now() < self.expires_at
+
+    def revoke(self):
+        self.revoked_at = timezone.now()
+        self.save(update_fields=["revoked_at", "updated_at"])
+
+
+class PersonalAccessToken(UUIDModel, TimestampedModel):
+    """Personal access token for API/MCP clients (e.g. Muse).
+
+    Only a SHA-256 hash of the secret is stored; the plaintext is shown
+    exactly once at creation. ``prefix`` is the public lookup part of
+    the token (``pos_pat_<prefix>.<secret>``) and is safe to display.
+    Scopes: ``read`` (safe methods) and optionally ``write``.
+    """
+
+    SCOPE_READ = "read"
+    SCOPE_WRITE = "write"
+    ALL_SCOPES = (SCOPE_READ, SCOPE_WRITE)
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="personal_access_tokens"
+    )
+    name = models.CharField(max_length=120)
+    prefix = models.CharField(max_length=32, unique=True, db_index=True)
+    token_hash = models.CharField(max_length=64)
+    scopes = models.JSONField(default=list)
+    expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "identity_personal_access_tokens"
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["user", "revoked_at"])]
+
+    def __str__(self):
+        return f"{self.name} ({self.prefix})"
+
+    @property
+    def is_active_token(self) -> bool:
+        if self.revoked_at is not None:
+            return False
+        return self.expires_at is None or timezone.now() < self.expires_at
+
+    def has_scope(self, scope: str) -> bool:
+        return scope in (self.scopes or [])
 
     def revoke(self):
         self.revoked_at = timezone.now()

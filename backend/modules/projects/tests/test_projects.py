@@ -460,3 +460,172 @@ class TestProjectsApiRegression:
         assert response.data["owner"] == str(user.id)
         assert response.data["project"] == str(project.id)
         assert response.data["project_node"] is None
+
+
+@pytest.mark.django_db
+class TestProjectsListApiRegression:
+    """Regression: paginated projects lists 500'd (missing repo.paginate).
+
+    ``GET /api/v1/projects/projects/?ordering=-created_at&page=1&
+    page_size=50`` raised ``AttributeError: 'ProjectRepository' object
+    has no attribute 'paginate'``; nodes/milestones shared the bug, and
+    enum filters/search/ordering had their own 500 families.
+    """
+
+    def _client(self, user):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client
+
+    def _other_user(self):
+        from django.contrib.auth import get_user_model
+
+        return get_user_model().objects.create_user(
+            email="other@example.com", password="password123"
+        )
+
+    def test_projects_list_exact_frontend_url_empty(self, user):
+        response = self._client(user).get(
+            "/api/v1/projects/projects/?ordering=-created_at&page=1&page_size=50"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["items"] == []
+        assert response.data["total"] == 0
+        assert response.data["page_size"] == 50
+
+    def test_projects_list_populated_and_owner_isolation(self, user):
+        other = self._other_user()
+        Project.objects.create(owner=user, name="Mine")
+        Project.objects.create(owner=other, name="Theirs")
+        response = self._client(user).get(
+            "/api/v1/projects/projects/?ordering=-created_at&page=1&page_size=50"
+        )
+        assert response.status_code == 200, response.content
+        titles = [item["title"] for item in response.data["items"]]
+        assert titles == ["Mine"]
+
+    def test_projects_list_status_priority_filters(self, user):
+        Project.objects.create(
+            owner=user, name="Active",
+            status=ProjectStatus.IN_PROGRESS, priority=ProjectPriority.HIGH,
+        )
+        Project.objects.create(owner=user, name="Idea")
+        client = self._client(user)
+        response = client.get(
+            "/api/v1/projects/projects/?status=in_progress&status=idea"
+            "&page=1&page_size=50"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["total"] == 2
+        response = client.get(
+            "/api/v1/projects/projects/?priority=high&page=1&page_size=50"
+        )
+        assert response.status_code == 200, response.content
+        assert [i["title"] for i in response.data["items"]] == ["Active"]
+        response = client.get("/api/v1/projects/projects/?status=bogus")
+        assert response.status_code == 400, response.content
+
+    def test_projects_list_search_and_ordering(self, user):
+        Project.objects.create(owner=user, name="Beta")
+        Project.objects.create(owner=user, name="Alpha")
+        client = self._client(user)
+        response = client.get("/api/v1/projects/projects/?search=alph")
+        assert response.status_code == 200, response.content
+        assert [i["title"] for i in response.data["items"]] == ["Alpha"]
+        # ``title`` is the API name; the model field is ``name``.
+        response = client.get("/api/v1/projects/projects/?ordering=title")
+        assert response.status_code == 200, response.content
+        assert [i["title"] for i in response.data["items"]] == ["Alpha", "Beta"]
+        response = client.get(
+            "/api/v1/projects/projects/?ordering=-created_at,title"
+        )
+        assert response.status_code == 200, response.content
+        response = client.get("/api/v1/projects/projects/?ordering=nope")
+        assert response.status_code == 400, response.content
+        response = client.get("/api/v1/projects/projects/?page=abc")
+        assert response.status_code == 400, response.content
+
+    def test_nodes_and_milestones_lists_with_filters(self, user):
+        project = Project.objects.create(owner=user, name="Alpha")
+        ProjectNode.objects.create(
+            owner=user, project=project, name="Node", is_active=True
+        )
+        Milestone.objects.create(owner=user, project=project, title="Mile")
+        client = self._client(user)
+        response = client.get(
+            f"/api/v1/projects/project-nodes/?project_id={project.id}"
+            "&is_active=true&page=1&page_size=100"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["total"] == 1
+        response = client.get(
+            f"/api/v1/projects/milestones/?project_id={project.id}"
+            "&status=not_started&page=1&page_size=100"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["total"] == 1
+        response = client.get(
+            "/api/v1/projects/project-nodes/?project_id=not-a-uuid"
+        )
+        assert response.status_code == 400, response.content
+
+    def test_project_create_bad_enum_is_400_and_transitions(self, user):
+        client = self._client(user)
+        response = client.post(
+            "/api/v1/projects/projects/",
+            {"title": "Alpha", "status": "bogus"},
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+        project = Project.objects.create(
+            owner=user, name="Done", status=ProjectStatus.COMPLETED
+        )
+        response = client.post(
+            f"/api/v1/projects/projects/{project.id}/complete/", {}, format="json"
+        )
+        assert response.status_code == 400, response.content
+        response = client.post(
+            f"/api/v1/projects/projects/{project.id}/cancel/", {}, format="json"
+        )
+        assert response.status_code == 400, response.content
+
+    def test_financial_summary_owner_isolation_and_budget(self, user):
+        other = self._other_user()
+        project = Project.objects.create(
+            owner=other, name="Theirs", budget="100.00", budget_currency="IRR"
+        )
+        response = self._client(user).get(
+            f"/api/v1/projects/projects/{project.id}/financial_summary/"
+        )
+        assert response.status_code == 404, response.content
+        mine = Project.objects.create(
+            owner=user, name="Mine", budget="250.00", budget_currency="IRR"
+        )
+        response = self._client(user).get(
+            f"/api/v1/projects/projects/{mine.id}/financial_summary/"
+        )
+        assert response.status_code == 200, response.content
+        assert response.data["budget"] == 250.0
+        assert response.data["budget_currency"] == "IRR"
+
+    def test_node_parent_cycle_and_delete_with_children_are_400(self, user):
+        project = Project.objects.create(owner=user, name="Alpha")
+        parent = ProjectNode.objects.create(
+            owner=user, project=project, name="Parent"
+        )
+        child = ProjectNode.objects.create(
+            owner=user, project=project, name="Child", parent=parent
+        )
+        client = self._client(user)
+        response = client.patch(
+            f"/api/v1/projects/project-nodes/{parent.id}/",
+            {"parent": str(child.id)},
+            format="json",
+        )
+        assert response.status_code == 400, response.content
+        response = client.delete(
+            f"/api/v1/projects/project-nodes/{parent.id}/"
+        )
+        assert response.status_code == 400, response.content

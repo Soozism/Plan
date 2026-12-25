@@ -1,4 +1,5 @@
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageTransitionsBuilder;
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show CupertinoPageTransitionsBuilder;
 import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
@@ -22,10 +23,10 @@ abstract final class AppTheme {
     final scheme = ColorScheme(
       brightness: brightness,
       primary: colors.accent,
-      onPrimary: isDark ? const Color(0xFF0C1512) : Colors.white,
+      onPrimary: colors.onAccent,
       primaryContainer: colors.accentSubtle,
       onPrimaryContainer: colors.accentText,
-      secondary: colors.info,
+      secondary: colors.thread,
       onSecondary: isDark ? const Color(0xFF0B1015) : Colors.white,
       secondaryContainer: colors.infoSubtle,
       onSecondaryContainer: colors.info,
@@ -35,11 +36,16 @@ abstract final class AppTheme {
       onError: isDark ? const Color(0xFF1A0B0A) : Colors.white,
       errorContainer: colors.errorSubtle,
       onErrorContainer: colors.error,
-      surface: colors.surface,
+      surface: colors.sheet,
       onSurface: colors.textPrimary,
-      surfaceContainerHighest: colors.surfaceSunken,
+      surfaceContainerHighest: colors.surface,
+      surfaceContainer: colors.surface,
+      surfaceContainerLow: colors.sheet,
+      surfaceContainerHigh: colors.surfaceRaised,
+      surfaceBright: colors.surfaceRaised,
+      surfaceDim: colors.canvas,
       onSurfaceVariant: colors.textSecondary,
-      outline: colors.border,
+      outline: colors.borderStrong,
       outlineVariant: colors.divider,
       shadow: const Color(0xFF10121A),
       scrim: colors.overlay,
@@ -58,11 +64,11 @@ abstract final class AppTheme {
               ? VisualDensity.standard
               : VisualDensity.compact,
       scaffoldBackgroundColor: colors.canvas,
-      canvasColor: colors.surface,
+      canvasColor: colors.sheet,
       dividerColor: colors.divider,
       splashFactory: NoSplash.splashFactory,
       highlightColor: Colors.transparent,
-      hoverColor: colors.surfaceSunken,
+      hoverColor: colors.surfaceHover,
       focusColor: colors.accentSubtle,
       extensions: [colors, type],
     );
@@ -84,8 +90,11 @@ abstract final class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         isDense: true,
-        filled: false,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        filled: true,
+        fillColor: colors.surface,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        constraints: const BoxConstraints(minHeight: Space.controlHeight),
         hintStyle: type.body.copyWith(color: colors.textTertiary),
         labelStyle: type.label,
         helperStyle: type.caption,
@@ -100,7 +109,7 @@ abstract final class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: Radii.allSm,
-          borderSide: BorderSide(color: colors.accent, width: 1.5),
+          borderSide: BorderSide(color: colors.accent, width: 2),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: Radii.allSm,
@@ -108,11 +117,111 @@ abstract final class AppTheme {
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: Radii.allSm,
-          borderSide: BorderSide(color: colors.error, width: 1.5),
+          borderSide: BorderSide(color: colors.error, width: 2),
         ),
         disabledBorder: OutlineInputBorder(
           borderRadius: Radii.allSm,
           borderSide: BorderSide(color: colors.divider),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: colors.surfaceRaised,
+        contentTextStyle: type.body.copyWith(color: colors.textPrimary),
+        actionTextColor: colors.accentText,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: Radii.allMd, side: BorderSide(color: colors.border)),
+        elevation: 8,
+        insetPadding: const EdgeInsets.all(Space.lg),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: colors.surface,
+        selectedColor: colors.accentSubtle,
+        disabledColor: colors.surfaceSunken,
+        side: BorderSide(color: colors.border),
+        labelStyle: type.bodySecondary.copyWith(color: colors.textPrimary),
+        secondaryLabelStyle:
+            type.bodySecondary.copyWith(color: colors.accentText),
+        padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 6),
+        shape: const RoundedRectangleBorder(borderRadius: Radii.allSm),
+        showCheckmark: false,
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: colors.textPrimary,
+        unselectedLabelColor: colors.textSecondary,
+        indicatorColor: colors.accent,
+        indicatorSize: TabBarIndicatorSize.label,
+        labelStyle: type.bodySecondary.copyWith(color: colors.textPrimary, fontWeight: FontWeight.w700),
+        unselectedLabelStyle: type.bodySecondary,
+        dividerColor: colors.divider,
+        overlayColor: WidgetStatePropertyAll(colors.surfaceHover),
+        indicator: UnderlineTabIndicator(borderSide: BorderSide(color: colors.accent, width: 2.5), borderRadius: Radii.allFull),
+      ),
+      listTileTheme: ListTileThemeData(
+        minTileHeight: Space.touchTarget,
+        iconColor: colors.textSecondary,
+        textColor: colors.textPrimary,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: Space.md, vertical: 2),
+        shape: const RoundedRectangleBorder(borderRadius: Radii.allMd),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: colors.surfaceRaised,
+        surfaceTintColor: Colors.transparent,
+        elevation: 24,
+        shape: RoundedRectangleBorder(borderRadius: Radii.allLg, side: BorderSide(color: colors.border)),
+        titleTextStyle: type.heading,
+        contentTextStyle: type.bodySecondary,
+      ),
+      cardTheme: CardThemeData(
+        color: colors.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+            borderRadius: Radii.allMd, side: BorderSide(color: colors.border)),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: colors.surfaceRaised,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radii.lg)),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: colors.surfaceRaised,
+        surfaceTintColor: Colors.transparent,
+        elevation: 8,
+        shape: RoundedRectangleBorder(
+            borderRadius: Radii.allMd, side: BorderSide(color: colors.border)),
+        textStyle: type.body,
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith(
+            (st) => st.contains(WidgetState.selected) ? colors.accent : null),
+        checkColor: WidgetStatePropertyAll(colors.onAccent),
+        side: BorderSide(color: colors.borderStrong, width: 1.5),
+        shape: const RoundedRectangleBorder(borderRadius: Radii.allXs),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((st) =>
+            st.contains(WidgetState.selected) ? colors.onAccent : colors.textTertiary),
+        trackColor: WidgetStateProperty.resolveWith((st) =>
+            st.contains(WidgetState.selected) ? colors.accent : colors.border),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: colors.accent,
+        linearTrackColor: colors.border,
+        circularTrackColor: colors.border,
+      ),
+      dividerTheme: DividerThemeData(color: colors.divider, thickness: 1, space: 1),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith((st) =>
+              st.contains(WidgetState.selected) ? colors.surfaceSelected : colors.surface),
+          foregroundColor: WidgetStateProperty.resolveWith((st) =>
+              st.contains(WidgetState.selected) ? colors.textPrimary : colors.textSecondary),
+          side: WidgetStatePropertyAll(BorderSide(color: colors.border)),
+          shape: const WidgetStatePropertyAll(
+              RoundedRectangleBorder(borderRadius: Radii.allSm)),
+          textStyle: WidgetStatePropertyAll(type.bodySecondary),
         ),
       ),
       pageTransitionsTheme: const PageTransitionsTheme(

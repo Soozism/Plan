@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.db import models
 from django.conf import settings
 from django.utils import timezone
-from shared.database.models import BaseModel, TaggedModel, CategorizedModel
+from shared.database.models import BaseModel
 from modules.finance.domain.enums import (
     AccountType,
     TransactionType,
@@ -32,7 +32,7 @@ class FinancialAccount(BaseModel):
         choices=AccountType.choices(),
         default=AccountType.CHECKING.value,
     )
-    currency_code = models.CharField(max_length=3, default="USD")
+    currency_code = models.CharField(max_length=3, default="IRR")
     current_balance = models.DecimalField(
         max_digits=20, decimal_places=2, default=Decimal("0")
     )
@@ -43,11 +43,15 @@ class FinancialAccount(BaseModel):
     is_hidden = models.BooleanField(default=False)
     sort_order = models.IntegerField(default=0)
     # Multi-currency: store balance in functional currency too
-    functional_currency_code = models.CharField(max_length=3, default="USD")
+    functional_currency_code = models.CharField(max_length=3, default="IRR")
     functional_balance = models.DecimalField(
         max_digits=20, decimal_places=2, default=Decimal("0")
     )
     last_synced = models.DateTimeField(null=True, blank=True)
+    area = models.ForeignKey(
+        "core.Area", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="financial_accounts",
+    )
 
     class Meta:
         db_table = "finance_accounts"
@@ -56,6 +60,7 @@ class FinancialAccount(BaseModel):
             models.Index(fields=["owner", "account_type"]),
             models.Index(fields=["owner", "currency_code"]),
             models.Index(fields=["owner", "is_active"]),
+            models.Index(fields=["owner", "area"]),
         ]
 
     def __str__(self):
@@ -83,6 +88,11 @@ class Payee(BaseModel):
     address = models.TextField(blank=True)
     notes = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
+    # Phase 2 (10): Payee = Contact unification (optional real FK;
+    # creating a payee with contact_id links, never duplicates).
+    contact = models.ForeignKey(
+        "people.Contact", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="payees")
 
     class Meta:
         db_table = "finance_payees"
@@ -95,7 +105,7 @@ class Payee(BaseModel):
         return self.name
 
 
-class Category(BaseModel, TaggedModel):
+class Category(BaseModel):
     """Financial category model."""
 
     owner = models.ForeignKey(
@@ -120,6 +130,14 @@ class Category(BaseModel, TaggedModel):
     icon = models.CharField(max_length=50, blank=True)
     is_active = models.BooleanField(default=True)
     sort_order = models.IntegerField(default=0)
+    tags = models.ManyToManyField(
+        "core.Tag", related_name="finance_categories", blank=True)
+    legacy_tags = models.ManyToManyField(
+        "database.Tag", related_name="finance_categories_legacy", blank=True)
+    area = models.ForeignKey(
+        "core.Area", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="finance_categories",
+    )
 
     class Meta:
         db_table = "finance_categories"
@@ -128,6 +146,7 @@ class Category(BaseModel, TaggedModel):
         indexes = [
             models.Index(fields=["owner", "category_type", "is_active"]),
             models.Index(fields=["owner", "parent"]),
+            models.Index(fields=["owner", "area"]),
         ]
 
     def __str__(self):
@@ -165,7 +184,7 @@ class JournalEntry(BaseModel):
         choices=JournalEntryStatus.choices(),
         default=JournalEntryStatus.DRAFT.value,
     )
-    functional_currency_code = models.CharField(max_length=3, default="USD")
+    functional_currency_code = models.CharField(max_length=3, default="IRR")
     reference_id = models.UUIDField(null=True, blank=True)
     reference_type = models.CharField(max_length=50, blank=True)
     posted_at = models.DateTimeField(null=True, blank=True)
@@ -323,7 +342,7 @@ class Transaction(BaseModel):
         related_name="transactions",
     )
     amount = models.DecimalField(max_digits=20, decimal_places=2)
-    currency_code = models.CharField(max_length=3, default="USD")
+    currency_code = models.CharField(max_length=3, default="IRR")
     transaction_type = models.CharField(
         max_length=20,
         choices=TransactionCategory.choices(),
@@ -344,6 +363,23 @@ class Transaction(BaseModel):
     is_reconciled = models.BooleanField(default=False)
     reconciled_at = models.DateTimeField(null=True, blank=True)
     # For transfers: the paired transaction
+    # Phase 2 (10): money attached to project/goal/person (real FKs;
+    # funds/involves Links are also written for the relations graph).
+    project = models.ForeignKey(
+        "projects.Project", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="transactions")
+    goal = models.ForeignKey(
+        "goals.Goal", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="transactions")
+    contact = models.ForeignKey(
+        "people.Contact", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="transactions")
+    area = models.ForeignKey(
+        "core.Area", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="transactions")
+    recurring_template = models.ForeignKey(
+        "RecurringTransaction", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="generated_transactions")
     paired_transaction = models.ForeignKey(
         "self",
         on_delete=models.SET_NULL,
@@ -363,6 +399,7 @@ class Transaction(BaseModel):
             models.Index(fields=["owner", "transaction_type"]),
             models.Index(fields=["owner", "is_reconciled"]),
             models.Index(fields=["reference_id", "reference_type"]),
+            models.Index(fields=["owner", "area"]),
         ]
 
     def __str__(self):
@@ -422,7 +459,7 @@ class Budget(BaseModel):
         related_name="budgets",
     )
     amount = models.DecimalField(max_digits=20, decimal_places=2)
-    currency_code = models.CharField(max_length=3, default="USD")
+    currency_code = models.CharField(max_length=3, default="IRR")
     period = models.CharField(
         max_length=20,
         choices=BudgetPeriod.choices(),
@@ -434,6 +471,17 @@ class Budget(BaseModel):
     rollover = models.BooleanField(default=False)
     alert_threshold = models.DecimalField(max_digits=3, decimal_places=2, default=Decimal("0.80"))
     description = models.TextField(blank=True)
+    area = models.ForeignKey(
+        "core.Area", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="budgets",
+    )
+    # Phase 2 (10/12): envelope attached to goal/project (KR source).
+    goal = models.ForeignKey(
+        "goals.Goal", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="budgets")
+    project = models.ForeignKey(
+        "projects.Project", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="budgets")
 
     class Meta:
         db_table = "finance_budgets"
@@ -477,7 +525,7 @@ class RecurringTransaction(BaseModel):
         related_name="recurring_transactions",
     )
     amount = models.DecimalField(max_digits=20, decimal_places=2)
-    currency_code = models.CharField(max_length=3, default="USD")
+    currency_code = models.CharField(max_length=3, default="IRR")
     transaction_type = models.CharField(
         max_length=20,
         choices=TransactionCategory.choices(),
@@ -494,6 +542,16 @@ class RecurringTransaction(BaseModel):
     )
     last_generated = models.DateField(null=True, blank=True)
     last_error = models.TextField(blank=True)
+    # Phase 2 (55): template links copied to generated transactions.
+    project = models.ForeignKey(
+        "projects.Project", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="recurring_transactions")
+    goal = models.ForeignKey(
+        "goals.Goal", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="recurring_transactions")
+    contact = models.ForeignKey(
+        "people.Contact", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="recurring_transactions")
 
     class Meta:
         db_table = "finance_recurring_transactions"
@@ -546,3 +604,81 @@ class Reconciliation(BaseModel):
     @property
     def is_balanced(self) -> bool:
         return self.difference == 0
+
+
+class Envelope(BaseModel):
+    """Phase 3 (50-53): YNAB-style envelope goal.
+
+    Kinds: ``refill`` (top up to target every Jalali month),
+    ``save_by`` (save target by a Jalali/Gregorian date),
+    ``sinking`` (irregular known expense, same math as save_by),
+    ``debt_payoff`` (pay target down by date). Balance is computed
+    from EnvelopeEntry rows, never stored. ``monthly_share`` is the
+    auto-computed Jalali-monthly funding amount unless overridden.
+    """
+
+    name = models.CharField(max_length=200)
+    kind = models.CharField(
+        max_length=20, default="save_by", db_index=True,
+        choices=[("refill", "Refill monthly"), ("save_by", "Save by date"),
+                 ("sinking", "Sinking fund"),
+                 ("debt_payoff", "Debt payoff")])
+    target_amount = models.DecimalField(
+        max_digits=20, decimal_places=2, default=Decimal("0"))
+    currency_code = models.CharField(max_length=3, default="IRR")
+    refill_amount = models.DecimalField(
+        max_digits=20, decimal_places=2, null=True, blank=True)
+    save_by_date = models.DateField(null=True, blank=True)
+    monthly_share_override = models.DecimalField(
+        max_digits=20, decimal_places=2, null=True, blank=True)
+    area = models.ForeignKey(
+        "core.Area", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="envelopes")
+    goal = models.ForeignKey(
+        "goals.Goal", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="envelopes")
+    key_result = models.ForeignKey(
+        "goals.KeyResult", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="envelopes")
+    category = models.ForeignKey(
+        Category, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="envelopes")
+    is_active = models.BooleanField(default=True, db_index=True)
+    sort_order = models.IntegerField(default=0)
+    # Jalali "YYYY-MM" of the last auto-created funding task (51).
+    last_funding_task_month = models.CharField(max_length=7, blank=True)
+
+    class Meta:
+        db_table = "finance_envelopes"
+        ordering = ["sort_order", "name"]
+        indexes = [models.Index(fields=["owner", "is_active", "kind"])]
+
+    def __str__(self):
+        return self.name
+
+
+class EnvelopeEntry(BaseModel):
+    """Signed ledger row for an envelope (allocation +, spend -,
+    cover pair, refill +). Zero-based accounting reads these sums."""
+
+    envelope = models.ForeignKey(
+        Envelope, on_delete=models.CASCADE, related_name="entries")
+    amount = models.DecimalField(max_digits=20, decimal_places=2)
+    kind = models.CharField(
+        max_length=20, default="allocation", db_index=True,
+        choices=[("allocation", "Allocation"), ("spend", "Spend"),
+                 ("cover_in", "Cover in"), ("cover_out", "Cover out"),
+                 ("refill", "Refill"), ("adjustment", "Adjustment")])
+    date = models.DateField(db_index=True)
+    transaction = models.ForeignKey(
+        Transaction, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="envelope_entries")
+    note = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        db_table = "finance_envelope_entries"
+        ordering = ["-date", "-created_at"]
+        indexes = [models.Index(fields=["owner", "envelope", "date"])]
+
+    def __str__(self):
+        return f"{self.envelope} {self.kind} {self.amount}"

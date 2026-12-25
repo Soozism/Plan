@@ -20,25 +20,45 @@ class HabitsRepository {
   HabitsRepository(this._api);
   final ApiClient _api;
 
-  Future<ApiResult<Paged<Habit>>> listHabits({HabitStatus? status, CancelToken? cancelToken}) {
-    return _api.get<Paged<Habit>>(
-      ApiPaths.habits,
-      query: {if (status != null) 'status': status.wire},
-      cancelToken: cancelToken,
-      decode: (data) => Paged.fromJson<Habit>(Map<String, dynamic>.from(data as Map), Habit.fromJson),
+  /// Full habit list: fetches every page. Previously sent no
+  /// `page_size`, so the backend default cap (20) truncated the list.
+  Future<ApiResult<Paged<Habit>>> listHabits({
+    HabitStatus? status,
+    String? areaId,
+    int page = 1,
+    int pageSize = maxPageSize,
+    CancelToken? cancelToken,
+  }) {
+    return fetchAllPages<Habit>(
+      (p) => _api.get<Paged<Habit>>(
+        ApiPaths.habits,
+        query: {
+          if (status != null) 'status': status.wire,
+          if (areaId != null) 'area': areaId,
+          'page': p,
+          'page_size': clampPageSize(pageSize),
+        },
+        cancelToken: cancelToken,
+        decode: (data) => Paged.fromJson<Habit>(
+            Map<String, dynamic>.from(data as Map), Habit.fromJson),
+      ),
+      startPage: page,
     );
   }
 
-  Future<ApiResult<DueToday>> dueToday({DateTime? date, CancelToken? cancelToken}) {
+  Future<ApiResult<DueToday>> dueToday(
+      {DateTime? date, CancelToken? cancelToken}) {
     return _api.get<DueToday>(
       '${ApiPaths.habits}due_today/',
       query: {if (date != null) 'date': formatApiDate(date)},
       cancelToken: cancelToken,
-      decode: (data) => DueToday.fromJson(Map<String, dynamic>.from(data as Map)),
+      decode: (data) =>
+          DueToday.fromJson(Map<String, dynamic>.from(data as Map)),
     );
   }
 
-  Future<ApiResult<List<HabitStreak>>> streaks({int? minStreak, CancelToken? cancelToken}) {
+  Future<ApiResult<List<HabitStreak>>> streaks(
+      {int? minStreak, CancelToken? cancelToken}) {
     return _api.get<List<HabitStreak>>(
       '${ApiPaths.habits}streaks/',
       query: {if (minStreak != null) 'min_streak': minStreak},
@@ -88,19 +108,30 @@ class HabitsRepository {
         decode: _completion,
       );
 
-  Future<ApiResult<HabitStatistics>> habitStatistics(String id) => _api.get<HabitStatistics>(
+  Future<ApiResult<HabitStatistics>> habitStatistics(String id) =>
+      _api.get<HabitStatistics>(
         '${ApiPaths.habits}$id/statistics/',
-        decode: (data) => HabitStatistics.fromJson(Map<String, dynamic>.from(data as Map)),
+        decode: (data) =>
+            HabitStatistics.fromJson(Map<String, dynamic>.from(data as Map)),
       );
 
-  Future<ApiResult<Paged<HabitCompletion>>> habitCompletions(String id, {CancelToken? cancelToken}) {
-    return _api.get<Paged<HabitCompletion>>(
-      '${ApiPaths.habits}$id/completions/',
-      cancelToken: cancelToken,
-      decode: (data) => Paged.fromJson<HabitCompletion>(
-        Map<String, dynamic>.from(data as Map),
-        HabitCompletion.fromJson,
+  Future<ApiResult<Paged<HabitCompletion>>> habitCompletions(
+    String id, {
+    int page = 1,
+    int pageSize = maxPageSize,
+    CancelToken? cancelToken,
+  }) {
+    return fetchAllPages<HabitCompletion>(
+      (p) => _api.get<Paged<HabitCompletion>>(
+        '${ApiPaths.habits}$id/completions/',
+        query: {'page': p, 'page_size': clampPageSize(pageSize)},
+        cancelToken: cancelToken,
+        decode: (data) => Paged.fromJson<HabitCompletion>(
+          Map<String, dynamic>.from(data as Map),
+          HabitCompletion.fromJson,
+        ),
       ),
+      startPage: page,
     );
   }
 }

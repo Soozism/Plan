@@ -1,4 +1,5 @@
-"""Goals models - imports from infrastructure."""
-from modules.goals.infrastructure.models import Goal, KeyResult
+from modules.goals.infrastructure.models import (  # noqa: F401
+    Goal, KPIReading, KeyResult, KeyResultCheckIn, Milestone, StandingKPI)
 
-__all__ = ["Goal", "KeyResult"]
+__all__ = ["Goal", "KeyResult", "Milestone", "KeyResultCheckIn",
+           "StandingKPI", "KPIReading"]

@@ -5,17 +5,27 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/localization/generated/app_localizations.dart';
 import '../../app/widgets/global_actions.dart';
+import '../../app/widgets/orbit_composer.dart';
 import '../../core/design_system/components/buttons.dart';
+import '../../core/design_system/components/motif.dart';
 import '../../core/design_system/components/surfaces.dart';
 import '../../core/design_system/tokens.dart';
 import '../../core/design_system/typography.dart';
+import '../../core/di/preferences.dart';
 import '../../features/auth/domain/app_user.dart';
 import '../../features/auth/presentation/auth_controller.dart';
+import '../../features/relations/presentation/relations_providers.dart';
 import 'nav_destinations.dart';
+import 'orbit_dock.dart';
 
-/// The one application shell for every authenticated screen.
-/// Desktop/large: persistent sidebar (collapsible). Medium: 72px rail + drawer.
-/// Compact: compact header, bottom navigation, fixed Quick Capture FAB.
+/// Orbit shell — the anti-sidebar.
+///
+/// One living stage, three fixed elements:
+///  1. Thread bar (top): brand orb, entity trail, area rooms, actions.
+///  2. Stage (center): the current room/lens, full width, no chrome.
+///  3. Orbit dock (bottom, floating): five lenses + the composer orb.
+/// Everything else is reached through the composer (create anything),
+/// the palette (find anything) or the All sheet (every route).
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key, required this.child});
   final Widget child;
@@ -25,109 +35,179 @@ class AppShell extends ConsumerStatefulWidget {
 }
 
 class _AppShellState extends ConsumerState<AppShell> {
-  final _scaffoldKey = GlobalKey<ScaffoldState>();
-  bool _collapsed = false;
+  bool _focus = false;
+
+  void _composer([OrbitKind? kind]) {
+    final location = GoRouterState.of(context).uri.path;
+    showOrbitComposer(
+      context,
+      ref,
+      initialKind: kind ?? OrbitKind.task,
+      orbitContext: OrbitContext.fromLocation(location),
+    );
+  }
+
+  void _allSheet() {
+    final location = GoRouterState.of(context).uri.path;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.colors.surfaceRaised,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => _AllSheet(location: location),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final wc = Breakpoints.of(width);
-    final l10n = AppLocalizations.of(context);
     final c = context.colors;
     final location = GoRouterState.of(context).uri.path;
 
     final shortcuts = <ShortcutActivator, VoidCallback>{
-      const SingleActivator(LogicalKeyboardKey.keyK, control: true): () => showGlobalSearch(context, ref),
-      const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () => showGlobalSearch(context, ref),
-      const SingleActivator(LogicalKeyboardKey.keyJ, control: true): () => showQuickCapture(context, ref),
-      const SingleActivator(LogicalKeyboardKey.keyJ, meta: true): () => showQuickCapture(context, ref),
+      const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
+          showGlobalSearch(context, ref),
+      const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
+          showGlobalSearch(context, ref),
+      const SingleActivator(LogicalKeyboardKey.keyJ, control: true): _composer,
+      const SingleActivator(LogicalKeyboardKey.keyJ, meta: true): _composer,
+      const SingleActivator(LogicalKeyboardKey.slash): _composer,
+      const SingleActivator(LogicalKeyboardKey.period, control: true): () =>
+          setState(() => _focus = !_focus),
+      const SingleActivator(LogicalKeyboardKey.slash, shift: true): () =>
+          _showShortcuts(context),
     };
 
-    final content = Expanded(
-      child: Column(
-        children: [
-          _Header(
-            compact: wc.isCompact,
-            showSidebarToggle: wc.isMedium,
-            onToggleSidebar: () => _scaffoldKey.currentState?.openDrawer(),
-            location: location,
-          ),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.all(wc.gutter),
-              child: Align(
-                alignment: AlignmentDirectional.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: Space.contentMaxWidth),
-                  child: widget.child,
-                ),
-              ),
+    final dockConfig =
+        ref.watch(dockConfigProvider).value ?? const DockConfig();
+    final verticalDock = !wc.isCompact && !_focus;
+    final dockInset = verticalDock
+        ? (dockConfig.compactSize ? 96.0 : 108.0)
+        : Space.sheetMargin;
+    final stage = Container(
+      margin: wc.isCompact
+          ? EdgeInsets.zero
+          : EdgeInsetsDirectional.fromSTEB(
+              dockConfig.side == 'start' ? dockInset : Space.sheetMargin,
+              0,
+              dockConfig.side == 'end' ? dockInset : Space.sheetMargin,
+              Space.sheetMargin),
+      decoration: BoxDecoration(
+        color: c.sheet,
+        borderRadius: wc.isCompact ? BorderRadius.zero : Radii.allXl,
+        border: wc.isCompact ? null : Border.all(color: c.border),
+        boxShadow: wc.isCompact ? null : Elevation.sheet,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          wc.gutter,
+          Space.md,
+          wc.gutter,
+          (_focus || verticalDock) ? wc.gutter : 104,
+        ),
+        child: Align(
+          alignment: AlignmentDirectional.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: _focus ? 880 : Space.contentMaxWidth,
             ),
+            child: widget.child,
           ),
-        ],
+        ),
       ),
     );
-
-    final body = switch (wc) {
-      WindowClass.compact => content,
-      WindowClass.medium => Row(
-          children: [
-            _Rail(location: location),
-            VerticalDivider(width: 1, thickness: 1, color: c.border),
-            content,
-          ],
-        ),
-      WindowClass.expanded || WindowClass.large => Row(
-          children: [
-            _Sidebar(
-              location: location,
-              collapsed: _collapsed,
-              onToggle: () => setState(() => _collapsed = !_collapsed),
-            ),
-            VerticalDivider(width: 1, thickness: 1, color: c.border),
-            content,
-          ],
-        ),
-    };
 
     return CallbackShortcuts(
       bindings: shortcuts,
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          key: _scaffoldKey,
           backgroundColor: c.canvas,
-          drawer: wc.isMedium ? const Drawer(child: SafeArea(child: _DrawerNav())) : null,
-          body: SafeArea(child: body),
-          bottomNavigationBar: wc.isCompact ? const _CompactBottomBar() : null,
-          floatingActionButton: wc.isCompact
-              ? FloatingActionButton(
-                  tooltip: l10n.quickCapture,
-                  backgroundColor: c.accent,
-                  foregroundColor: Colors.white,
-                  shape: const RoundedRectangleBorder(borderRadius: Radii.allLg),
-                  onPressed: () => showQuickCapture(context, ref),
-                  child: const Icon(Icons.add_rounded),
-                )
-              : null,
+          body: SafeArea(
+            child: Stack(
+              children: [
+                Column(
+                  children: [
+                    if (!_focus)
+                      _ThreadBar(
+                        location: location,
+                        compact: wc.isCompact,
+                        onComposer: _composer,
+                        onFocus: () => setState(() => _focus = true),
+                      ),
+                    Expanded(child: stage),
+                  ],
+                ),
+                if (!_focus && verticalDock)
+                  PositionedDirectional(
+                    start: dockConfig.side == 'start' ? 14 : null,
+                    end: dockConfig.side == 'end' ? 14 : null,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(
+                      child: OrbitDock(
+                        location: location,
+                        vertical: true,
+                        onComposer: _composer,
+                        onAll: _allSheet,
+                      ),
+                    ),
+                  ),
+                if (!_focus && wc.isCompact)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 10,
+                    child: Center(
+                      child: OrbitDock(
+                        location: location,
+                        vertical: false,
+                        onComposer: _composer,
+                        onAll: _allSheet,
+                      ),
+                    ),
+                  ),
+                if (_focus)
+                  PositionedDirectional(
+                    end: 18,
+                    bottom: 18,
+                    child: FloatingActionButton.small(
+                      tooltip: _s(context, 'خروج از تمرکز', 'Exit focus'),
+                      backgroundColor: c.surfaceRaised,
+                      foregroundColor: c.textSecondary,
+                      onPressed: () => setState(() => _focus = false),
+                      child: const Icon(Icons.fullscreen_exit_rounded),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-class _Header extends ConsumerWidget {
-  const _Header({
-    required this.compact,
-    required this.showSidebarToggle,
-    required this.onToggleSidebar,
-    required this.location,
-  });
+bool _fa(BuildContext context) =>
+    Localizations.localeOf(context).languageCode == 'fa';
+String _s(BuildContext context, String fa, String en) =>
+    _fa(context) ? fa : en;
 
-  final bool compact;
-  final bool showSidebarToggle;
-  final VoidCallback onToggleSidebar;
+/// Top thread bar: where am I (trail), which rooms exist (area dots),
+/// one composer pill, palette/bell/account. No module menu.
+class _ThreadBar extends ConsumerWidget {
+  const _ThreadBar({
+    required this.location,
+    required this.compact,
+    required this.onComposer,
+    required this.onFocus,
+  });
   final String location;
+  final bool compact;
+  final VoidCallback onComposer;
+  final VoidCallback onFocus;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -136,59 +216,68 @@ class _Header extends ConsumerWidget {
     final t = context.type;
     final auth = ref.watch(authControllerProvider);
     final user = auth is AuthAuthenticated ? auth.user : null;
+    final areas = ref.watch(areasProvider).value ?? const [];
 
-    final title = _titleForLocation(l10n, location);
-
-    return Container(
+    return SizedBox(
       height: Space.headerHeight,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border(bottom: BorderSide(color: c.border)),
-      ),
-      child: Row(
-        children: [
-          if (showSidebarToggle)
-            AppIconButton(icon: Icons.menu_rounded, tooltip: l10n.openNavigation, onPressed: onToggleSidebar),
-          if (compact) ...[
-            const _BrandMark(size: 24),
-            const SizedBox(width: Space.sm),
-            Expanded(
-              child: Text(title, style: t.heading, maxLines: 1, overflow: TextOverflow.ellipsis),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(
+          children: [
+            InkWell(
+              borderRadius: Radii.allFull,
+              onTap: () => context.go('/overview'),
+              child: const BrandMark(size: 28),
             ),
-          ] else
-            Expanded(
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 360),
-                  child: _SearchTrigger(l10n: l10n),
+            const SizedBox(width: Space.sm),
+            if (!compact)
+              Flexible(child: _Trail(location: location))
+            else
+              Expanded(
+                child: Text(
+                  _titleForLocation(l10n, location),
+                  style: t.heading,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-            ),
-          if (compact)
+            if (!compact && areas.isNotEmpty) ...[
+              const SizedBox(width: Space.md),
+              for (final area in areas.take(6))
+                Tooltip(
+                  message: area.name,
+                  child: InkWell(
+                    borderRadius: Radii.allFull,
+                    onTap: () => context.go('/areas/${area.id}'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(5),
+                      child: JewelDot(
+                        color:
+                            c.jewelFor(area.color.isEmpty ? area.name : area.color),
+                        size: location == '/areas/${area.id}' ? 13 : 10,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+            const SizedBox(width: Space.md),
+            if (!compact) _ComposerPill(onTap: onComposer),
             AppIconButton(
               icon: Icons.search_rounded,
-              tooltip: l10n.searchPlaceholder,
+              tooltip: l10n.searchShortcutHint,
               onPressed: () => showGlobalSearch(context, ref),
-            )
-          else ...[
-            AppButton(
-              label: l10n.quickCapture,
-              icon: Icons.add_rounded,
-              variant: AppButtonVariant.secondary,
-              onPressed: () => showQuickCapture(context, ref),
             ),
-            const SizedBox(width: Space.sm),
+            const SizedBox(width: Space.xs),
+            if (!compact)
+              AppIconButton(
+                icon: Icons.center_focus_strong_outlined,
+                tooltip: _s(context, 'حالت تمرکز (Ctrl+.)', 'Focus (Ctrl+.)'),
+                onPressed: onFocus,
+              ),
+            const NotificationsBellButton(),
+            _AccountMenu(user: user),
           ],
-          AppIconButton(
-            icon: Icons.notifications_none_rounded,
-            tooltip: l10n.notifications,
-            onPressed: () => showNotificationsNotice(context),
-          ),
-          const SizedBox(width: Space.xs),
-          _AccountMenu(user: user),
-        ],
+        ),
       ),
     );
   }
@@ -205,32 +294,99 @@ class _Header extends ConsumerWidget {
   }
 }
 
-class _SearchTrigger extends ConsumerWidget {
-  const _SearchTrigger({required this.l10n});
-  final AppLocalizations l10n;
+/// Entity trail: خانه › حوزه‌ها › … — recognition over recall.
+class _Trail extends StatelessWidget {
+  const _Trail({required this.location});
+  final String location;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final c = context.colors;
     final t = context.type;
-    return Material(
-      color: c.surfaceSunken,
-      shape: const RoundedRectangleBorder(
-        borderRadius: Radii.allMd,
-        side: BorderSide(color: Colors.transparent),
-      ),
-      child: InkWell(
-        borderRadius: Radii.allMd,
-        onTap: () => showGlobalSearch(context, ref),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          child: Row(
-            children: [
-              Icon(Icons.search_rounded, size: 16, color: c.textTertiary),
-              const SizedBox(width: Space.sm),
-              Expanded(child: Text(l10n.searchPlaceholder, style: t.bodySecondary.copyWith(color: c.textTertiary))),
-              _Keycap(label: shortcutLabel('K')),
-            ],
+    final crumbs = <(String, String)>[(_s(context, 'امروز', 'Today'), '/overview')];
+    final all = [...buildNavItems(l10n), settingsNavItem(l10n)];
+    for (final item in all) {
+      if (item.path == '/overview') continue;
+      if (isPathActive(location, item.path)) {
+        crumbs.add((item.label, item.path));
+        for (final child in item.children) {
+          if (child.path != item.path && isPathActive(location, child.path)) {
+            crumbs.add((child.label, child.path));
+          }
+        }
+        break;
+      }
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < crumbs.length; i++) ...[
+          if (i > 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 5),
+              child: Icon(
+                _fa(context)
+                    ? Icons.chevron_left_rounded
+                    : Icons.chevron_right_rounded,
+                size: 15,
+                color: c.thread,
+              ),
+            ),
+          InkWell(
+            borderRadius: Radii.allXs,
+            onTap: () => context.go(crumbs[i].$2),
+            child: Text(
+              crumbs[i].$1,
+              style: t.bodySecondary.copyWith(
+                color: i == crumbs.length - 1 ? c.textPrimary : c.textTertiary,
+                fontWeight:
+                    i == crumbs.length - 1 ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ComposerPill extends StatelessWidget {
+  const _ComposerPill({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return Semantics(
+      button: true,
+      label: _s(context, 'ساخت هر چیزی', 'Create anything'),
+      child: Material(
+        color: c.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: Radii.allFull,
+          side: BorderSide(color: c.border),
+        ),
+        child: InkWell(
+          borderRadius: Radii.allFull,
+          hoverColor: c.surfaceHover,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.add_rounded, size: 16, color: c.accent),
+                const SizedBox(width: 7),
+                Text(
+                  _s(context, 'هر چیزی را بساز…', 'Create anything…'),
+                  style: t.bodySecondary.copyWith(color: c.textTertiary),
+                ),
+                const SizedBox(width: Space.md),
+                _Keycap(label: '/'),
+              ],
+            ),
           ),
         ),
       ),
@@ -252,9 +408,174 @@ class _Keycap extends StatelessWidget {
         borderRadius: const BorderRadius.all(Radius.circular(4)),
         border: Border.all(color: c.border),
       ),
-      child: Text(label, style: context.type.caption.copyWith(fontSize: 11, height: 1.2)),
+      child: Text(
+        label,
+        style: context.type.caption.copyWith(fontSize: 11, height: 1.2),
+      ),
     );
   }
+}
+
+/// Every route stays reachable: the All sheet is the index, the dock
+/// is the daily path. Grouped, searchable by eye, one tap each.
+class _AllSheet extends ConsumerWidget {
+  const _AllSheet({required this.location});
+  final String location;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final items = [
+      ...buildNavItems(l10n),
+      ...secondaryNavItems(l10n),
+      settingsNavItem(l10n),
+    ];
+    final flat = <NavItem>[
+      for (final item in items)
+        if (item.hasChildren) ...item.children else item,
+    ];
+    final seen = <String>{};
+    flat.retainWhere((i) => seen.add(i.path));
+
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+          maxWidth: 860,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Text(_s(context, 'همه بخش‌ها', 'All sections'),
+                      style: t.sectionTitle),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      showGlobalSearch(context, ref);
+                    },
+                    icon: const Icon(Icons.search_rounded, size: 16),
+                    label: Text(_s(context, 'جستجو (Ctrl+K)', 'Search (Ctrl+K)')),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Space.md),
+              Flexible(
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  gridDelegate:
+                      const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 170,
+                    mainAxisExtent: 92,
+                    crossAxisSpacing: Space.sm,
+                    mainAxisSpacing: Space.sm,
+                  ),
+                  itemCount: flat.length,
+                  itemBuilder: (ctx, i) {
+                    final item = flat[i];
+                    final selected = isPathActive(location, item.path);
+                    return Material(
+                      color: selected ? c.surfaceSelected : c.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: Radii.allMd,
+                        side: BorderSide(
+                            color: selected ? c.accent : c.border),
+                      ),
+                      child: InkWell(
+                        borderRadius: Radii.allMd,
+                        hoverColor: c.surfaceHover,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          context.go(item.path);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(Space.md),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(item.icon,
+                                  size: 22,
+                                  color:
+                                      selected ? c.accent : c.textSecondary),
+                              const SizedBox(height: Space.sm),
+                              Text(
+                                item.label,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.bodySecondary.copyWith(
+                                  color: c.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+void _showShortcuts(BuildContext context) {
+  final c = context.colors;
+  final t = context.type;
+  final rows = <(String, String)>[
+    ('/', _s(context, 'کامپوزر: ساخت هر چیزی', 'Composer: create anything')),
+    ('Ctrl+K', _s(context, 'پالت فرمان و جستجو', 'Command palette & search')),
+    ('Ctrl+J', _s(context, 'کامپوزر', 'Composer')),
+    ('Ctrl+.', _s(context, 'حالت تمرکز', 'Focus mode')),
+    ('?', _s(context, 'همین راهنما', 'This help')),
+    ('Esc', _s(context, 'بستن', 'Close')),
+  ];
+  showDialog<void>(
+    context: context,
+    barrierColor: c.overlay,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: c.surfaceRaised,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(borderRadius: Radii.allLg),
+      title: Text(_s(context, 'میانبرها', 'Shortcuts'), style: t.sectionTitle),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (key, label) in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                children: [
+                  _Keycap(label: key),
+                  const SizedBox(width: Space.md),
+                  Expanded(child: Text(label, style: t.body)),
+                ],
+              ),
+            ),
+        ],
+      ),
+      actions: [
+        AppButton(
+          label: AppLocalizations.of(ctx).close,
+          variant: AppButtonVariant.ghost,
+          onPressed: () => Navigator.of(ctx).pop(),
+        ),
+      ],
+    ),
+  );
 }
 
 class _AccountMenu extends ConsumerWidget {
@@ -270,12 +591,27 @@ class _AccountMenu extends ConsumerWidget {
       tooltip: l10n.accountMenu,
       color: c.surfaceRaised,
       surfaceTintColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(borderRadius: Radii.allMd, side: BorderSide(color: Colors.transparent)),
+      shape: const RoundedRectangleBorder(borderRadius: Radii.allMd),
       position: PopupMenuPosition.under,
       offset: const Offset(0, 6),
       onSelected: (value) async {
         if (value == 'settings') context.go('/settings');
-        if (value == 'logout') await ref.read(authControllerProvider.notifier).logout();
+        if (value == 'theme') {
+          final dark = Theme.of(context).brightness == Brightness.dark;
+          ref
+              .read(prefsProvider.notifier)
+              .setThemeMode(dark ? ThemeMode.light : ThemeMode.dark);
+        }
+        if (value == 'language') {
+          ref
+              .read(prefsProvider.notifier)
+              .setLocale(_fa(context) ? 'en' : 'fa');
+        }
+        if (value == 'shortcuts') _showShortcuts(context);
+        if (value == 'dock') showDockCustomize(context);
+        if (value == 'logout') {
+          await ref.read(authControllerProvider.notifier).logout();
+        }
       },
       itemBuilder: (ctx) => [
         PopupMenuItem<String>(
@@ -291,393 +627,51 @@ class _AccountMenu extends ConsumerWidget {
           ),
         ),
         const PopupMenuDivider(height: 1),
-        PopupMenuItem<String>(
-          value: 'settings',
-          height: 36,
-          child: Row(children: [Icon(Icons.settings_outlined, size: 16, color: c.textSecondary), const SizedBox(width: Space.sm), Text(l10n.navSettings, style: ctx.type.body)]),
+        _menuItem(ctx, 'settings', Icons.settings_outlined, l10n.navSettings),
+        _menuItem(
+          ctx,
+          'theme',
+          Theme.of(context).brightness == Brightness.dark
+              ? Icons.light_mode_outlined
+              : Icons.dark_mode_outlined,
+          _s(context, 'روشن / تیره', 'Light / dark'),
         ),
-        PopupMenuItem<String>(
-          value: 'logout',
-          height: 36,
-          child: Row(children: [Icon(Icons.logout_rounded, size: 16, color: c.textSecondary), const SizedBox(width: Space.sm), Text(l10n.signOut, style: ctx.type.body)]),
-        ),
+        _menuItem(ctx, 'language', Icons.language_rounded,
+            _s(context, 'English', 'فارسی')),
+        _menuItem(ctx, 'dock', Icons.tune_rounded,
+            _s(context, 'شخصی‌سازی داک', 'Customize dock')),
+        _menuItem(ctx, 'shortcuts', Icons.keyboard_outlined,
+            _s(context, 'میانبرها (?)', 'Shortcuts (?)')),
+        _menuItem(ctx, 'logout', Icons.logout_rounded, l10n.signOut),
       ],
-      child: Padding(
-        padding: const EdgeInsets.all(4),
-        child: AppAvatar(name: name.isEmpty ? '?' : name, id: user?.id, size: 28),
-      ),
-    );
-  }
-}
-
-class _BrandMark extends StatelessWidget {
-  const _BrandMark({this.size = 28});
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(size * 0.28)),
-      alignment: Alignment.center,
-      child: Icon(Icons.circle_outlined, color: Colors.white, size: size * 0.55),
-    );
-  }
-}
-
-class _Sidebar extends ConsumerWidget {
-  const _Sidebar({required this.location, required this.collapsed, required this.onToggle});
-  final String location;
-  final bool collapsed;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final c = context.colors;
-    final t = context.type;
-    final items = buildNavItems(l10n);
-    final settings = settingsNavItem(l10n);
-
-    return Container(
-      width: collapsed ? Space.railWidth : Space.sidebarWidth,
-      color: c.surface,
-      child: Column(
-        children: [
-          SizedBox(
-            height: Space.headerHeight,
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: collapsed ? 8 : Space.md),
-              child: Row(
-                mainAxisAlignment: collapsed ? MainAxisAlignment.center : MainAxisAlignment.start,
-                children: [
-                  const _BrandMark(size: 26),
-                  if (!collapsed) ...[
-                    const SizedBox(width: Space.sm),
-                    Expanded(child: Text(l10n.appName, style: t.heading, overflow: TextOverflow.ellipsis)),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          Divider(height: 1, color: c.divider),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: Space.sm),
-              children: [
-                for (final item in items) ...[
-                  if (item.hasChildren) ...[
-                    _NavTile(item: item, location: location, collapsed: collapsed, isGroupHeader: true),
-                    if (!collapsed)
-                      for (final child in item.children)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(start: 14),
-                          child: _NavTile(item: child, location: location, collapsed: false),
-                        ),
-                  ] else
-                    _NavTile(item: item, location: location, collapsed: collapsed),
-                ],
-              ],
-            ),
-          ),
-          Divider(height: 1, color: c.divider),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: Space.xs),
-            child: Column(
-              children: [
-                _NavTile(item: settings, location: location, collapsed: collapsed),
-                Align(
-                  alignment: collapsed ? Alignment.center : AlignmentDirectional.centerEnd,
-                  child: AppIconButton(
-                    icon: collapsed ? Icons.keyboard_double_arrow_right_rounded : Icons.keyboard_double_arrow_left_rounded,
-                    tooltip: collapsed ? l10n.expandSidebar : l10n.collapseSidebar,
-                    onPressed: onToggle,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NavTile extends StatelessWidget {
-  const _NavTile({
-    required this.item,
-    required this.location,
-    required this.collapsed,
-    this.isGroupHeader = false,
-  });
-
-  final NavItem item;
-  final String location;
-  final bool collapsed;
-  final bool isGroupHeader;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.type;
-    final childActive = item.children.any((ch) => isPathActive(location, ch.path));
-    final selected = !isGroupHeader && (isPathActive(location, item.path) || (item.hasChildren && childActive));
-    final fg = selected ? c.accentText : c.textSecondary;
-
-    final tile = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Material(
-        color: selected && !isGroupHeader ? c.accentSubtle : Colors.transparent,
-        borderRadius: Radii.allMd,
-        child: InkWell(
-          borderRadius: Radii.allMd,
-          hoverColor: c.surfaceSunken,
-          onTap: isGroupHeader
-              ? (item.hasChildren && !collapsed ? () => context.go(item.children.first.path) : null)
-              : () => context.go(item.path),
-          child: SizedBox(
-            height: 34,
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: collapsed ? 0 : 10),
-              child: Row(
-                mainAxisAlignment: collapsed ? MainAxisAlignment.center : MainAxisAlignment.start,
-                children: [
-                  Icon(selected ? item.selectedIcon : item.icon, size: 18, color: fg),
-                  if (!collapsed) ...[
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        item.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.body.copyWith(
-                          color: selected ? c.accentText : c.textPrimary,
-                          fontWeight: selected || isGroupHeader ? FontWeight.w600 : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+      child: SizedBox(
+        width: Space.touchTarget,
+        height: Space.touchTarget,
+        child: Center(
+          child: AppAvatar(
+            name: name.isEmpty ? '?' : name,
+            id: user?.id,
+            size: 28,
           ),
         ),
       ),
     );
-
-    if (!collapsed) return tile;
-    return Tooltip(message: item.label, child: tile);
   }
-}
 
-class _Rail extends StatelessWidget {
-  const _Rail({required this.location});
-  final String location;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final c = context.colors;
-    final items = buildNavItems(l10n);
-    final settings = settingsNavItem(l10n);
-    // In the rail, the Planner group links to its first child (My Day).
-    String pathOf(NavItem i) => i.hasChildren ? i.children.first.path : i.path;
-    return Container(
-      width: Space.railWidth,
-      color: c.surface,
-      child: Column(
+  PopupMenuItem<String> _menuItem(
+    BuildContext ctx,
+    String value,
+    IconData icon,
+    String label,
+  ) {
+    return PopupMenuItem<String>(
+      value: value,
+      height: 44,
+      child: Row(
         children: [
-          const SizedBox(height: Space.headerHeight, child: Center(child: _BrandMark(size: 26))),
-          Divider(height: 1, color: c.divider),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: Space.sm, horizontal: Space.sm),
-              children: [
-                for (final item in [...items, settings])
-                  _NavTile(
-                    item: NavItem(
-                      path: pathOf(item),
-                      label: item.label,
-                      icon: item.icon,
-                      selectedIcon: item.selectedIcon,
-                    ),
-                    location: location,
-                    collapsed: true,
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DrawerNav extends ConsumerWidget {
-  const _DrawerNav();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final c = context.colors;
-    final items = buildNavItems(l10n);
-    final settings = settingsNavItem(l10n);
-    final location = GoRouterState.of(context).uri.path;
-    return Container(
-      color: c.surface,
-      child: ListView(
-        padding: const EdgeInsets.all(Space.sm),
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(Space.sm),
-            child: Row(children: [
-              const _BrandMark(size: 26),
-              const SizedBox(width: Space.sm),
-              Text(l10n.appName, style: context.type.heading),
-            ]),
-          ),
-          for (final item in items) ...[
-            if (item.hasChildren) ...[
-              _NavTile(item: item, location: location, collapsed: false, isGroupHeader: true),
-              for (final child in item.children)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 14),
-                  child: _DrawerLeaf(item: child),
-                ),
-            ] else
-              _DrawerLeaf(item: item),
-          ],
-          const Divider(),
-          _DrawerLeaf(item: settings),
-        ],
-      ),
-    );
-  }
-}
-
-class _DrawerLeaf extends StatelessWidget {
-  const _DrawerLeaf({required this.item});
-  final NavItem item;
-
-  @override
-  Widget build(BuildContext context) {
-    final location = GoRouterState.of(context).uri.path;
-    return _NavTile(item: item, location: location, collapsed: false);
-  }
-}
-
-class _CompactBottomBar extends ConsumerWidget {
-  const _CompactBottomBar();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final c = context.colors;
-    final t = context.type;
-    final location = GoRouterState.of(context).uri.path;
-    final items = bottomBarItems(l10n);
-
-    Widget destination(IconData icon, String label, bool selected, VoidCallback onTap) {
-      return Expanded(
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            height: 56,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 20, color: selected ? c.accent : c.textTertiary),
-                const SizedBox(height: 2),
-                Text(
-                  label,
-                  style: t.caption.copyWith(
-                    fontSize: 11,
-                    color: selected ? c.accentText : c.textTertiary,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border(top: BorderSide(color: c.border)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Row(
-          children: [
-            for (final item in items)
-              destination(
-                isPathActive(location, item.path) ? item.selectedIcon : item.icon,
-                item.label,
-                isPathActive(location, item.path),
-                () => context.go(item.path),
-              ),
-            destination(
-              Icons.more_horiz_rounded,
-              'More',
-              false,
-              () => showModalBottomSheet<void>(
-                context: context,
-                backgroundColor: c.surface,
-                isScrollControlled: true,
-                showDragHandle: true,
-                builder: (ctx) => _MoreSheet(location: location),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MoreSheet extends StatelessWidget {
-  const _MoreSheet({required this.location});
-  final String location;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final c = context.colors;
-    final items = [...buildNavItems(l10n), settingsNavItem(l10n)];
-    return SafeArea(
-      top: false,
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.lg),
-        children: [
-          for (final item in items)
-            if (item.hasChildren)
-              for (final child in item.children)
-                ListTile(
-                  leading: Icon(child.icon, size: 20, color: c.textSecondary),
-                  title: Text(child.label, style: context.type.body),
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    context.go(child.path);
-                  },
-                )
-            else
-              ListTile(
-                leading: Icon(item.icon, size: 20, color: c.textSecondary),
-                title: Text(item.label, style: context.type.body),
-                trailing: isPathActive(location, item.path) ? Icon(Icons.check_rounded, size: 16, color: c.accent) : null,
-                onTap: () {
-                  Navigator.of(context).pop();
-                  context.go(item.path);
-                },
-              ),
+          Icon(icon, size: 16, color: ctx.colors.textSecondary),
+          const SizedBox(width: Space.sm),
+          Text(label, style: ctx.type.body),
         ],
       ),
     );

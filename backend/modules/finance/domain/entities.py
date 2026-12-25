@@ -129,7 +129,7 @@ class JournalEntry(AggregateRoot):
     date: date
     description: str
     status: JournalEntryStatus = JournalEntryStatus.DRAFT
-    functional_currency: Currency = field(default_factory=Currency.USD)
+    functional_currency: Currency = field(default_factory=Currency.IRR)
     lines: list[JournalLine] = field(default_factory=list)
     reference_id: UUID | None = None
     reference_type: str = ""

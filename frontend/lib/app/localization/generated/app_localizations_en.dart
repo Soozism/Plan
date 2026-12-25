@@ -270,7 +270,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get overviewBackendNotice =>
-      'Some overview widgets are waiting on backend endpoints that aren\'t implemented yet.';
+      'Dashboard widgets load from the analytics aggregate.';
 
   @override
   String get overviewEmptyTitle => 'Nothing scheduled today';
@@ -2138,7 +2138,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aiAssistantSubtitle =>
-      'Conversations, streaming answers and tool approvals.';
+      'Conversations with the assistant and tool approvals.';
 
   @override
   String get aiAssistantCapabilityConversationsTitle => 'Conversations';
@@ -2163,7 +2163,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get voiceSubtitle =>
-      'Record audio, transcribe it and run interpreted commands.';
+      'Upload audio, transcribe it and run interpreted commands.';
 
   @override
   String get voiceCapabilityCaptureTitle => 'Voice capture';
@@ -2188,7 +2188,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get insightsSubtitle =>
-      'Live summaries from Planner, Finance, Habits and Goals.';
+      'Live summaries from analytics, Planner, Finance, Habits and Goals.';
 
   @override
   String get insightsPlannerTitle => 'Planner tasks';
@@ -2483,4 +2483,2939 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsRevokeAllDone => 'Sessions revoked.';
+
+  @override
+  String get notesNew => 'New note';
+
+  @override
+  String get notesSearchHint => 'Search notes…';
+
+  @override
+  String get notesAll => 'All';
+
+  @override
+  String get notesPinned => 'Pinned';
+
+  @override
+  String get notesArchived => 'Archived';
+
+  @override
+  String get notesEmptyTitle => 'No notes yet';
+
+  @override
+  String get notesEmptyBody =>
+      'Create your first note to capture ideas and references.';
+
+  @override
+  String get notesNoMatchTitle => 'No notes match';
+
+  @override
+  String get notesNoMatchBody => 'Try a different search or filter.';
+
+  @override
+  String get notesUntitled => 'Untitled note';
+
+  @override
+  String get notesNewFolder => 'New folder';
+
+  @override
+  String get notesFolderName => 'Folder name';
+
+  @override
+  String get notesAllFolders => 'All folders';
+
+  @override
+  String get notesTitleLabel => 'Title';
+
+  @override
+  String get notesBodyLabel => 'Note';
+
+  @override
+  String get notesBodyHint =>
+      'Write… use [[…]] to mention a project, goal or person.';
+
+  @override
+  String get notesSaving => 'Saving…';
+
+  @override
+  String get notesSaved => 'Saved';
+
+  @override
+  String get notesSaveFailed => 'Save failed';
+
+  @override
+  String get notesPin => 'Pin';
+
+  @override
+  String get notesUnpin => 'Unpin';
+
+  @override
+  String get notesArchive => 'Archive';
+
+  @override
+  String get notesUnarchive => 'Unarchive';
+
+  @override
+  String get notesVersions => 'Version history';
+
+  @override
+  String get notesVersionsEmpty => 'No earlier versions yet.';
+
+  @override
+  String get notesDeleteTitle => 'Delete note?';
+
+  @override
+  String get notesDeleted => 'Note deleted';
+
+  @override
+  String get notesSelectTitle => 'Select a note';
+
+  @override
+  String get notesSelectBody =>
+      'Choose a note from the list, or create a new one.';
+
+  @override
+  String notesVersionLabel(int version) {
+    return 'Version $version';
+  }
+
+  @override
+  String get attachmentsTitle => 'Attachments';
+
+  @override
+  String get attachmentsEmpty => 'No attachments yet.';
+
+  @override
+  String get attachmentsAdd => 'Add attachment';
+
+  @override
+  String get attachmentsDeleted => 'Attachment deleted';
+
+  @override
+  String get attachmentsDeleteTitle => 'Delete attachment?';
+
+  @override
+  String get notificationsEmptyTitle => 'No notifications';
+
+  @override
+  String get notificationsEmptyBody => 'New notifications will appear here.';
+
+  @override
+  String get notificationsMarkAllRead => 'Mark all read';
+
+  @override
+  String get notificationsUnreadOnly => 'Unread only';
+
+  @override
+  String get notificationsAll => 'All';
+
+  @override
+  String get searchNoResultsTitle => 'No results';
+
+  @override
+  String get searchNoResultsBody => 'Nothing matched your search.';
+
+  @override
+  String get searchHintBody =>
+      'Search tasks, projects, people, notes and more from one place.';
+
+  @override
+  String get aiNewConversation => 'New conversation';
+
+  @override
+  String get aiEmptyTitle => 'No conversations yet';
+
+  @override
+  String get aiEmptyBody => 'Start a conversation with the assistant.';
+
+  @override
+  String get aiMessageHint => 'Message the assistant…';
+
+  @override
+  String get aiSend => 'Send';
+
+  @override
+  String get aiYou => 'You';
+
+  @override
+  String get aiAssistantLabel => 'Assistant';
+
+  @override
+  String get aiNoMessages => 'No messages yet. Send the first one below.';
+
+  @override
+  String get aiConversationTitleLabel => 'Conversation title';
+
+  @override
+  String get aiDeleteConversationTitle => 'Delete conversation?';
+
+  @override
+  String get aiConversationDeleted => 'Conversation deleted';
+
+  @override
+  String get aiApprove => 'Approve';
+
+  @override
+  String get aiReject => 'Reject';
+
+  @override
+  String get aiApprovalPending => 'Approval requested';
+
+  @override
+  String get aiSelectTitle => 'Select a conversation';
+
+  @override
+  String get aiSelectBody => 'Choose a conversation, or start a new one.';
+
+  @override
+  String get aiUntitledConversation => 'Untitled conversation';
+
+  @override
+  String get voiceUploadAudio => 'Upload audio';
+
+  @override
+  String get voicePickAudio => 'Choose an audio file to transcribe.';
+
+  @override
+  String get voiceTranscriptionTitle => 'Transcription';
+
+  @override
+  String get voiceNoTranscription =>
+      'No transcription yet. Upload audio to start one.';
+
+  @override
+  String get voiceRefreshStatus => 'Refresh status';
+
+  @override
+  String get voiceInterpretTitle => 'Interpret a command';
+
+  @override
+  String get voiceCommandHint => 'e.g. Add a task to call Sara tomorrow';
+
+  @override
+  String get voiceInterpret => 'Interpret';
+
+  @override
+  String get voiceIntent => 'Intent';
+
+  @override
+  String get voiceConfidence => 'Confidence';
+
+  @override
+  String get voiceTranscriptLabel => 'Transcript';
+
+  @override
+  String get voiceCommandLabel => 'Command';
+
+  @override
+  String get voiceStatusLabel => 'Status';
+
+  @override
+  String get insightsAnalyticsTitle => 'Analytics';
+
+  @override
+  String get insightsSeriesEmpty => 'No series data for this range.';
+
+  @override
+  String get overviewSchedule => 'Today\'s schedule';
+
+  @override
+  String get overviewProjects => 'Active projects';
+
+  @override
+  String get overviewGoals => 'Goals';
+
+  @override
+  String get overviewHabits => 'Habits';
+
+  @override
+  String get overviewFinance => 'Finance snapshot';
+
+  @override
+  String get overviewTimeAllocation => 'Time allocation';
+
+  @override
+  String get overviewNoData => 'No data yet.';
+
+  @override
+  String get overviewEvents => 'Events';
+
+  @override
+  String get overviewTasksCount => 'Tasks';
+
+  @override
+  String get quickCaptureNoteSaved => 'Note saved';
+
+  @override
+  String get quickCaptureReminderSaved => 'Reminder saved';
+
+  @override
+  String get voiceConfirmCreate => 'Create';
+
+  @override
+  String get navAreas => 'Areas';
+
+  @override
+  String get areasTitle => 'Life areas';
+
+  @override
+  String get areasSubtitle =>
+      'Ongoing responsibilities that connect projects, goals, habits and people.';
+
+  @override
+  String get areasNew => 'New area';
+
+  @override
+  String get areasEdit => 'Edit area';
+
+  @override
+  String get areasNameLabel => 'Area name';
+
+  @override
+  String get areasColorLabel => 'Color';
+
+  @override
+  String get areasEmptyTitle => 'No areas yet';
+
+  @override
+  String get areasEmptyBody =>
+      'Areas are yours to define — nothing is prefilled. Create your first area, then attach projects, goals, tasks, habits, notes, people and money to it.';
+
+  @override
+  String get areasCreated => 'Area created';
+
+  @override
+  String get areasSaved => 'Area saved';
+
+  @override
+  String get areasDeleted => 'Area deleted';
+
+  @override
+  String get areasDeleteTitle => 'Delete area?';
+
+  @override
+  String areasDeleteBody(String name) {
+    return 'Delete “$name”? Linked items keep existing; they just lose this area.';
+  }
+
+  @override
+  String get areasArchived => 'Archived';
+
+  @override
+  String get areasArchive => 'Archive';
+
+  @override
+  String get areasUnarchive => 'Unarchive';
+
+  @override
+  String get areasBack => 'Back to areas';
+
+  @override
+  String get areasLinkedTitle => 'Linked items';
+
+  @override
+  String get areasLinkedEmpty => 'Nothing is linked to this area yet.';
+
+  @override
+  String get areasCountsTitle => 'At a glance';
+
+  @override
+  String get areaLabel => 'Area';
+
+  @override
+  String get areaNone => 'No area';
+
+  @override
+  String get relationsTitle => 'Related';
+
+  @override
+  String get relationsAdd => 'Add link';
+
+  @override
+  String get relationsOutgoing => 'Outgoing';
+
+  @override
+  String get relationsIncoming => 'Incoming';
+
+  @override
+  String get relationsEmpty => 'No links yet';
+
+  @override
+  String get relationsEmptyBody =>
+      'Link this to a project, goal, person or note.';
+
+  @override
+  String get relationsAdded => 'Link added';
+
+  @override
+  String get relationsDeleted => 'Link removed';
+
+  @override
+  String get relationsDeleteTitle => 'Remove link?';
+
+  @override
+  String relationsDeleteBody(String title) {
+    return 'Remove the link to “$title”?';
+  }
+
+  @override
+  String get relationTypeLabel => 'Relation';
+
+  @override
+  String get relationsPickEntity => 'Choose an item';
+
+  @override
+  String get relationsSearchHint => 'Search tasks, projects, goals, people…';
+
+  @override
+  String get relationsNoResults => 'No matching items';
+
+  @override
+  String get backlinksTitle => 'Backlinks';
+
+  @override
+  String get backlinksEmpty =>
+      'No mentions yet. Reference this with [[…]] in a note.';
+
+  @override
+  String get activityTitle => 'Activity';
+
+  @override
+  String get activityGlobalTitle => 'Recent activity';
+
+  @override
+  String get activityEmpty => 'No activity yet.';
+
+  @override
+  String get entityTypeTask => 'Task';
+
+  @override
+  String get entityTypeProject => 'Project';
+
+  @override
+  String get entityTypeProjectNode => 'Project node';
+
+  @override
+  String get entityTypeGoal => 'Goal';
+
+  @override
+  String get entityTypeHabit => 'Habit';
+
+  @override
+  String get entityTypeContact => 'Person';
+
+  @override
+  String get entityTypeNote => 'Note';
+
+  @override
+  String get entityTypeEvent => 'Event';
+
+  @override
+  String get entityTypeTransaction => 'Transaction';
+
+  @override
+  String get entityTypeArea => 'Area';
+
+  @override
+  String get entityTypeTag => 'Tag';
+
+  @override
+  String get relationBelongsTo => 'Belongs to';
+
+  @override
+  String get relationBlocks => 'Blocks';
+
+  @override
+  String get relationRelated => 'Related';
+
+  @override
+  String get relationMentions => 'Mentions';
+
+  @override
+  String get relationWaitingOn => 'Waiting on';
+
+  @override
+  String get relationFunds => 'Funds';
+
+  @override
+  String get relationServes => 'Serves';
+
+  @override
+  String get relationInvolves => 'Involves';
+
+  @override
+  String get pickerSelect => 'Select';
+
+  @override
+  String get pickerClear => 'Clear';
+
+  @override
+  String get pickerAllTypes => 'All';
+
+  @override
+  String pickerSelectedCount(int count) {
+    return '$count selected';
+  }
+
+  @override
+  String get tagsLabel => 'Tags';
+
+  @override
+  String get tagsAddHint => 'New tag name';
+
+  @override
+  String get tagsCreate => 'Add tag';
+
+  @override
+  String get tagsEmpty => 'No tags yet';
+
+  @override
+  String rollupTasks(int done, int total) {
+    return '$done/$total tasks';
+  }
+
+  @override
+  String rollupHours(String hours) {
+    return '$hours h logged';
+  }
+
+  @override
+  String rollupSpent(String amount) {
+    return 'Spent $amount';
+  }
+
+  @override
+  String rollupBudget(String amount) {
+    return 'Budget $amount';
+  }
+
+  @override
+  String rollupNextDeadline(String date) {
+    return 'Next deadline $date';
+  }
+
+  @override
+  String rollupLastContact(String date) {
+    return 'Last contact $date';
+  }
+
+  @override
+  String rollupOpenPromises(int count) {
+    return '$count open promises';
+  }
+
+  @override
+  String rollupAdherence(int percent) {
+    return '$percent% adherence';
+  }
+
+  @override
+  String rollupKr(int percent) {
+    return '$percent% key results';
+  }
+
+  @override
+  String rollupLinked(int count) {
+    return '$count linked';
+  }
+
+  @override
+  String get projSecTasks => 'Tasks';
+
+  @override
+  String get projSecGoals => 'Goals';
+
+  @override
+  String get projSecPeople => 'People';
+
+  @override
+  String get projSecMoney => 'Money';
+
+  @override
+  String get projSecNotes => 'Notes';
+
+  @override
+  String get projSecAttachments => 'Attachments';
+
+  @override
+  String get projSecEmpty => 'Nothing linked yet.';
+
+  @override
+  String get notesEdit => 'Edit note';
+
+  @override
+  String get notesCreated => 'Note created';
+
+  @override
+  String notesDeleteBody(String title) {
+    return 'Delete “$title”?';
+  }
+
+  @override
+  String get notesBack => 'Back to notes';
+
+  @override
+  String get notesLinkEntity => 'Link to item';
+
+  @override
+  String get notesInsertMention => 'Insert mention';
+
+  @override
+  String get formProjectLabel => 'Project';
+
+  @override
+  String get formProjectNodeLabel => 'Project node';
+
+  @override
+  String get formGoalLabel => 'Goal';
+
+  @override
+  String get formPersonLabel => 'Person';
+
+  @override
+  String get formPeopleLabel => 'People';
+
+  @override
+  String get formTaskLabel => 'Task';
+
+  @override
+  String get formHabitLabel => 'Habit';
+
+  @override
+  String get navWeekBoard => 'This week';
+
+  @override
+  String get navWeeklyReview => 'Weekly review';
+
+  @override
+  String get p2List => 'List';
+
+  @override
+  String get p2Board => 'Board';
+
+  @override
+  String get p2SavedViews => 'Saved views';
+
+  @override
+  String get p2SaveView => 'Save view';
+
+  @override
+  String get p2ViewName => 'View name';
+
+  @override
+  String get p2NoSavedViews => 'No saved views yet';
+
+  @override
+  String get p2DeleteView => 'Delete view';
+
+  @override
+  String get p2All => 'All';
+
+  @override
+  String get p2WeekBoardTitle => 'This week';
+
+  @override
+  String get p2WeekBoardSub =>
+      'Saturday–Friday, Jalali. Drag a card to another day.';
+
+  @override
+  String get p2PrevWeek => 'Previous week';
+
+  @override
+  String get p2NextWeek => 'Next week';
+
+  @override
+  String get p2Today => 'Today';
+
+  @override
+  String get p2CardTask => 'Task';
+
+  @override
+  String get p2CardHabit => 'Habit';
+
+  @override
+  String get p2CardEvent => 'Event';
+
+  @override
+  String get p2CardPromise => 'Promise';
+
+  @override
+  String get p2CardAlert => 'Budget alert';
+
+  @override
+  String get p2EmptyDay => 'Nothing planned';
+
+  @override
+  String get p2Dashboard => 'Dashboard';
+
+  @override
+  String get p2KpiDelta => 'vs previous';
+
+  @override
+  String get p2LinkedToday => 'Today';
+
+  @override
+  String get p2GoalsAtRisk => 'Goals at risk';
+
+  @override
+  String get p2OverduePeople => 'People overdue';
+
+  @override
+  String get p2BudgetAlerts => 'Budget alerts';
+
+  @override
+  String get p2ProjectsNoNext => 'Projects with no next action';
+
+  @override
+  String get p2Open => 'Open';
+
+  @override
+  String get p2Heatmap => 'Year heatmap';
+
+  @override
+  String get p2Streak => 'Streak';
+
+  @override
+  String get p2Strength => 'Strength';
+
+  @override
+  String get p2Days => 'days';
+
+  @override
+  String get p2Cashflow => 'Cash flow';
+
+  @override
+  String get p2SpendCategory => 'Spend by category';
+
+  @override
+  String get p2SpendProject => 'Spend by project';
+
+  @override
+  String get p2NetWorthTrend => 'Net worth trend';
+
+  @override
+  String get p2DailySeries => 'Daily series';
+
+  @override
+  String get p2Income => 'Income';
+
+  @override
+  String get p2Expenses => 'Expenses';
+
+  @override
+  String get p2Net => 'Net';
+
+  @override
+  String get p2NoChartData => 'No chart data yet';
+
+  @override
+  String get p2Horizons => 'Horizons';
+
+  @override
+  String get p2HorizonInbox => 'Inbox';
+
+  @override
+  String get p2HorizonToday => 'Today';
+
+  @override
+  String get p2HorizonEvening => 'This evening';
+
+  @override
+  String get p2HorizonUpcoming => 'Upcoming';
+
+  @override
+  String get p2HorizonAnytime => 'Anytime';
+
+  @override
+  String get p2HorizonSomeday => 'Someday';
+
+  @override
+  String get p2HorizonLogbook => 'Logbook';
+
+  @override
+  String p2Rollover(String count) {
+    return 'rolled ×$count';
+  }
+
+  @override
+  String get p2SmartFilters => 'Smart filters';
+
+  @override
+  String get p2FilterNextActions => 'Next actions';
+
+  @override
+  String get p2FilterBlocked => 'Blocked';
+
+  @override
+  String get p2FilterOverdue => 'Overdue';
+
+  @override
+  String get p2FilterDueToday => 'Due today';
+
+  @override
+  String get p2FilterHighPriority => 'High priority';
+
+  @override
+  String get p2FilterNoProject => 'No project';
+
+  @override
+  String get p2FilterWaiting => 'Waiting on people';
+
+  @override
+  String get p2Blocked => 'Blocked';
+
+  @override
+  String get p2NextAction => 'Next action';
+
+  @override
+  String get p2Outcome => 'Outcome';
+
+  @override
+  String get p2OutcomeHint => 'One sentence: what done looks like';
+
+  @override
+  String get p2TargetDate => 'Target date';
+
+  @override
+  String get p2GoalStrictHint =>
+      'Strict goal: an outcome sentence, a target date and 2–5 key results. Scoring 0.7 means good.';
+
+  @override
+  String get p2KrSource => 'Auto source';
+
+  @override
+  String get p2KrSourceNone => 'Manual';
+
+  @override
+  String get p2KrSourceHabit => 'Habit adherence';
+
+  @override
+  String get p2KrSourceEnvelope => 'Envelope balance';
+
+  @override
+  String get p2KrSourceTasks => 'Completed tasks';
+
+  @override
+  String get p2KrSourceProject => 'Project completion';
+
+  @override
+  String get p2KrSourceNote => 'Note pages';
+
+  @override
+  String get p2KrSourcePick => 'Pick source';
+
+  @override
+  String get p2HealthOnTrack => 'On track';
+
+  @override
+  String get p2HealthAtRisk => 'At risk';
+
+  @override
+  String get p2HealthOffTrack => 'Off track';
+
+  @override
+  String get p2HealthDone => 'Done';
+
+  @override
+  String get p2HabitCap => 'Active habit cap';
+
+  @override
+  String get p2HabitWaitlist => 'Waitlist';
+
+  @override
+  String get p2HabitWaitlisted => 'Waitlisted';
+
+  @override
+  String get p2HabitKind => 'Kind';
+
+  @override
+  String get p2HabitBuild => 'Build';
+
+  @override
+  String get p2HabitBreak => 'Break';
+
+  @override
+  String get p2HabitMaintain => 'Maintain';
+
+  @override
+  String get p2HabitCue => 'Cue';
+
+  @override
+  String get p2HabitCueHint => 'After I … (when/where)';
+
+  @override
+  String get p2HabitStack => 'Routine stack';
+
+  @override
+  String get p2HabitStackMorning => 'Morning stack';
+
+  @override
+  String get p2HabitStackEvening => 'Evening stack';
+
+  @override
+  String get p2HabitStackNone => 'No stack';
+
+  @override
+  String get p2HabitCapReached =>
+      'Cap reached — new habits go to the waitlist.';
+
+  @override
+  String get p2Cadence => 'Contact cadence (days)';
+
+  @override
+  String get p2CadenceOverdue => 'Overdue';
+
+  @override
+  String get p2CadenceThisWeek => 'This week';
+
+  @override
+  String get p2CadenceGood => 'Good';
+
+  @override
+  String get p2CadenceDormant => 'Dormant';
+
+  @override
+  String get p2LastTouch => 'Last touch';
+
+  @override
+  String get p2NextDue => 'Next due';
+
+  @override
+  String get p2OpenPromise => 'Open promise';
+
+  @override
+  String get p2ReachOutToday => 'Reach out today';
+
+  @override
+  String get p2RelationshipTimeline => 'Relationship timeline';
+
+  @override
+  String get p2NeverContacted => 'No contact yet';
+
+  @override
+  String get p2FundingFunded => 'Funded';
+
+  @override
+  String get p2FundingPartial => 'Partially funded';
+
+  @override
+  String get p2FundingUnfunded => 'Unfunded';
+
+  @override
+  String get p2FundingOverspent => 'Overspent';
+
+  @override
+  String get p2Envelopes => 'Envelopes';
+
+  @override
+  String get p2Recurring => 'Recurring';
+
+  @override
+  String get p2Payees => 'Payees';
+
+  @override
+  String get p2Journal => 'Journal';
+
+  @override
+  String get p2Reconciliation => 'Reconciliation';
+
+  @override
+  String get p2CatchUp => 'Catch up';
+
+  @override
+  String get p2MissedPeriods => 'missed periods';
+
+  @override
+  String get p2AddRecurring => 'Add recurring';
+
+  @override
+  String get p2AddPayee => 'Add payee';
+
+  @override
+  String get p2StartReconciliation => 'Start reconciliation';
+
+  @override
+  String get p2StatementBalance => 'Statement balance';
+
+  @override
+  String get p2Difference => 'Difference';
+
+  @override
+  String get p2Para => 'PARA bucket';
+
+  @override
+  String get p2ParaProjects => 'Projects';
+
+  @override
+  String get p2ParaAreas => 'Areas';
+
+  @override
+  String get p2ParaResources => 'Resources';
+
+  @override
+  String get p2ParaArchives => 'Archives';
+
+  @override
+  String get p2ParaInbox => 'Inbox';
+
+  @override
+  String get p2Template => 'Template';
+
+  @override
+  String get p2TemplateMeeting => 'Meeting';
+
+  @override
+  String get p2TemplateBook => 'Book';
+
+  @override
+  String get p2TemplateDecision => 'Decision';
+
+  @override
+  String get p2TemplateWeeklyReview => 'Weekly review';
+
+  @override
+  String get p2TemplateBlank => 'Blank';
+
+  @override
+  String get p2MarkdownPreview => 'Preview';
+
+  @override
+  String get p2MarkdownEdit => 'Edit';
+
+  @override
+  String get p2SearchAllTypes => 'All types';
+
+  @override
+  String get p2SearchRanked => 'Best matches';
+
+  @override
+  String get p2TypeFinance => 'Finance';
+
+  @override
+  String get p2TypeEvent => 'Event';
+
+  @override
+  String get p2TypeAttachment => 'Attachment';
+
+  @override
+  String get p2TypeInteraction => 'Interaction';
+
+  @override
+  String get p2Orphans => 'Orphans';
+
+  @override
+  String get p2OrphanProjectsNoNext => 'Projects without a next action';
+
+  @override
+  String get p2OrphanGoalsNoProject => 'Goals without project/habit';
+
+  @override
+  String get p2OrphanHabitsNoGoal => 'Habits without a goal';
+
+  @override
+  String get p2OrphanPeopleStale => 'People with no recent contact';
+
+  @override
+  String get p2OrphanNone => 'Nothing orphaned. Clean.';
+
+  @override
+  String get p2MoneySpent => 'Spent';
+
+  @override
+  String get p2MoneyBudget => 'Budget';
+
+  @override
+  String get p2MoneyRemaining => 'Remaining';
+
+  @override
+  String get p2MoveFailed => 'Move failed — card restored';
+
+  @override
+  String get p2Moved => 'Moved';
+
+  @override
+  String get p2Stage => 'Stage';
+
+  @override
+  String get p3Gantt => 'Gantt';
+
+  @override
+  String get p3GanttSub =>
+      'Projects, goals and tasks on a Jalali timeline. Drag a bar to shift it.';
+
+  @override
+  String get p3Hourly => 'Hourly calendar';
+
+  @override
+  String get p3HourlySub =>
+      'Drag blocks to time-block your day. Capacity guard included.';
+
+  @override
+  String get p3Day => 'Day';
+
+  @override
+  String get p3Week => 'Week';
+
+  @override
+  String get p3Today => 'Today';
+
+  @override
+  String get p3Prev => 'Previous';
+
+  @override
+  String get p3Next => 'Next';
+
+  @override
+  String get p3CriticalPath => 'Critical path';
+
+  @override
+  String get p3Dependency => 'Dependency';
+
+  @override
+  String get p3ShiftDependentsTitle => 'Shift dependents too?';
+
+  @override
+  String p3ShiftDependentsBody(String count, String days) {
+    return '$count dependent item(s) would move by $days day(s) to keep dependencies valid.';
+  }
+
+  @override
+  String get p3ShiftAll => 'Shift all';
+
+  @override
+  String get p3ShiftOnly => 'Shift only this';
+
+  @override
+  String get p3Moved => 'Moved';
+
+  @override
+  String get p3MoveFailed => 'Move failed — restored';
+
+  @override
+  String get p3Capacity => 'Capacity';
+
+  @override
+  String p3CapacityOf(String used, String total) {
+    return '$used of $total';
+  }
+
+  @override
+  String get p3OverCapacity => 'Over capacity';
+
+  @override
+  String get p3GoalTree => 'Goal tree';
+
+  @override
+  String get p3GoalTreeSub =>
+      'Life → year → Jalali season → key results → projects and habits.';
+
+  @override
+  String get p3Confidence => 'Confidence';
+
+  @override
+  String get p3ConfidenceTrend => 'Confidence trend';
+
+  @override
+  String get p3OnTrack => 'On track';
+
+  @override
+  String get p3AtRisk => 'At risk';
+
+  @override
+  String get p3OffTrack => 'Off track';
+
+  @override
+  String get p3LocalGraph => 'Local graph';
+
+  @override
+  String get p3GraphDepth => 'Depth 2 · module colours';
+
+  @override
+  String get p3GraphEmpty => 'No linked entities yet';
+
+  @override
+  String get p3DailyPage => 'Daily page';
+
+  @override
+  String get p3DailySub =>
+      'Today assembled automatically — blocks, habits, journal, spending, people.';
+
+  @override
+  String get p3Blocks => 'Time blocks';
+
+  @override
+  String get p3Habits => 'Habits';
+
+  @override
+  String get p3Journal => 'Journal';
+
+  @override
+  String get p3Spending => 'Spending';
+
+  @override
+  String get p3PeopleTouched => 'People touched';
+
+  @override
+  String get p3JournalHint => 'Write freely about today…';
+
+  @override
+  String get p3Save => 'Save';
+
+  @override
+  String get p3Saved => 'Saved';
+
+  @override
+  String get p3SaveFailed => 'Save failed';
+
+  @override
+  String get p3AreaBalance => 'Area balance';
+
+  @override
+  String get p3AreaBalanceSub =>
+      'Which life area was neglected this Jalali month?';
+
+  @override
+  String get p3Neglected => 'Neglected';
+
+  @override
+  String p3Rolled(String count) {
+    return 'Rolled ×$count';
+  }
+
+  @override
+  String get p3WeeklyCycle => 'Weekly cycle';
+
+  @override
+  String get p3Ritual => 'Daily ritual';
+
+  @override
+  String get p3Morning => 'Morning ritual';
+
+  @override
+  String get p3Evening => 'Evening shutdown';
+
+  @override
+  String get p3MorningSub => 'Select, estimate, block, check capacity.';
+
+  @override
+  String get p3EveningSub => 'Review, roll over, close the day.';
+
+  @override
+  String get p3StepSelect => '1 · Select';
+
+  @override
+  String get p3StepEstimate => '2 · Estimate';
+
+  @override
+  String get p3StepBlock => '3 · Block';
+
+  @override
+  String get p3StepCapacity => '4 · Capacity';
+
+  @override
+  String get p3EstimateMin => 'Estimate (min)';
+
+  @override
+  String get p3BlockAt => 'Block at';
+
+  @override
+  String get p3FinishRitual => 'Finish ritual';
+
+  @override
+  String get p3RitualDone => 'Ritual saved';
+
+  @override
+  String get p3DoneToday => 'Done today';
+
+  @override
+  String get p3RollOver => 'Roll to tomorrow';
+
+  @override
+  String get p3Energy => 'Energy';
+
+  @override
+  String get p3ShutdownNote => 'Shutdown note';
+
+  @override
+  String get p3ScheduleProposal => 'Auto-schedule proposal';
+
+  @override
+  String get p3ScheduleSub =>
+      'Proposed blocks in allowed windows — accept or reject each one.';
+
+  @override
+  String get p3Accept => 'Accept';
+
+  @override
+  String get p3Reject => 'Reject';
+
+  @override
+  String get p3Accepted => 'Accepted';
+
+  @override
+  String get p3Rejected => 'Rejected';
+
+  @override
+  String get p3OvercommitTitle => 'Overcommitted';
+
+  @override
+  String p3OvercommitBody(String needed, String available) {
+    return 'This plan needs $needed but only $available is free. Move or drop something?';
+  }
+
+  @override
+  String get p3DeadlineAtRisk => 'Deadline at risk';
+
+  @override
+  String get p3KeepAnyway => 'Keep anyway';
+
+  @override
+  String get p3TrimPlan => 'Trim plan';
+
+  @override
+  String get p3Workload => 'Workload';
+
+  @override
+  String get p3WorkloadSub =>
+      'Estimated hours against daily and weekly capacity. Red means over.';
+
+  @override
+  String get p3RecurringTasks => 'Recurring tasks';
+
+  @override
+  String get p3Recurrence => 'Recurrence';
+
+  @override
+  String get p3Occurrence => 'Occurrence';
+
+  @override
+  String get p3OccPending => 'Pending';
+
+  @override
+  String get p3OccDone => 'Done';
+
+  @override
+  String get p3OccSkipped => 'Skipped';
+
+  @override
+  String get p3OccMissed => 'Missed';
+
+  @override
+  String get p3Skip => 'Skip';
+
+  @override
+  String get p3ProjectHealth => 'Project health';
+
+  @override
+  String get p3HealthGood => 'Healthy';
+
+  @override
+  String get p3HealthWatch => 'Watch';
+
+  @override
+  String get p3HealthBad => 'At risk';
+
+  @override
+  String get p3HealthNote => 'Health note';
+
+  @override
+  String get p3Roadmap => 'Roadmap';
+
+  @override
+  String get p3StandingKpi => 'Standing KPIs';
+
+  @override
+  String get p3StandingKpiSub =>
+      'Area metrics that never finish — separate from change goals.';
+
+  @override
+  String get p3AddKpi => 'Add KPI';
+
+  @override
+  String get p3KpiName => 'KPI name';
+
+  @override
+  String get p3KpiValue => 'Current value';
+
+  @override
+  String get p3KpiTarget => 'Target';
+
+  @override
+  String get p3KrCheckin => 'KR check-in';
+
+  @override
+  String get p3CheckIn => 'Check in';
+
+  @override
+  String get p3NewValue => 'New value';
+
+  @override
+  String get p3PersonEvents => 'Person events';
+
+  @override
+  String get p3Birthday => 'Birthday';
+
+  @override
+  String get p3AddEvent => 'Add event';
+
+  @override
+  String get p3EventTitle => 'Event title';
+
+  @override
+  String get p3ContactGroups => 'Contact groups';
+
+  @override
+  String get p3PeopleNetwork => 'People network';
+
+  @override
+  String get p3AddGroup => 'Add group';
+
+  @override
+  String get p3GroupName => 'Group name';
+
+  @override
+  String p3Members(String count) {
+    return '$count members';
+  }
+
+  @override
+  String get p3Unassigned => 'Unassigned Rial';
+
+  @override
+  String get p3UnassignedSub => 'Zero-based: give every rial a job.';
+
+  @override
+  String get p3Allocate => 'Allocate';
+
+  @override
+  String get p3AmountRial => 'Amount (IRR)';
+
+  @override
+  String get p3Envelopes => 'Envelope goals';
+
+  @override
+  String get p3EnvelopesSub =>
+      'Refill, save-by-date and debt payoff — monthly share computed for you.';
+
+  @override
+  String get p3MonthlyShare => 'Monthly share';
+
+  @override
+  String get p3TargetDate => 'Target date';
+
+  @override
+  String p3FundedOf(String funded, String target) {
+    return '$funded of $target';
+  }
+
+  @override
+  String get p3SinkingFunds => 'Sinking funds';
+
+  @override
+  String get p3SinkingSub =>
+      'Irregular costs — insurance, travel, Nowruz — saved monthly.';
+
+  @override
+  String get p3AddEnvelope => 'Add envelope';
+
+  @override
+  String get p3EnvelopeName => 'Envelope name';
+
+  @override
+  String get p3KindRefill => 'Refill';
+
+  @override
+  String get p3KindSaveBy => 'Save by date';
+
+  @override
+  String get p3KindDebt => 'Debt payoff';
+
+  @override
+  String get p3KindSinking => 'Sinking fund';
+
+  @override
+  String get p3OverspendCover => 'Cover overspend';
+
+  @override
+  String get p3CoverFrom => 'Cover from';
+
+  @override
+  String p3CoverBody(String amount, String source, String target) {
+    return 'Move $amount from $source to cover $target? No shame — just a trade-off.';
+  }
+
+  @override
+  String get p3Cover => 'Cover';
+
+  @override
+  String get p3Overspent => 'Overspent';
+
+  @override
+  String get p3ConvertNote => 'Convert note';
+
+  @override
+  String get p3ConvertTask => 'To task';
+
+  @override
+  String get p3ConvertProject => 'To project';
+
+  @override
+  String get p3ConvertPerson => 'To person';
+
+  @override
+  String get p3ConvertExpense => 'To expense';
+
+  @override
+  String get p3Converted => 'Converted';
+
+  @override
+  String get p3CaptureBarHint =>
+      'Capture anything… task, note, expense, person';
+
+  @override
+  String get p3Capture => 'Capture';
+
+  @override
+  String get p3Captured => 'Captured to inbox';
+
+  @override
+  String get p3InboxTriage => 'Inbox triage';
+
+  @override
+  String get p3TriageSub => 'Classify captures — suggestions included.';
+
+  @override
+  String p3Suggested(String kind) {
+    return 'Suggested: $kind';
+  }
+
+  @override
+  String get p3KindTask => 'Task';
+
+  @override
+  String get p3KindNote => 'Note';
+
+  @override
+  String get p3KindExpense => 'Expense';
+
+  @override
+  String get p3KindPerson => 'Person';
+
+  @override
+  String get p3KindProject => 'Project';
+
+  @override
+  String get p3KindEvent => 'Event';
+
+  @override
+  String get p3Dismiss => 'Dismiss';
+
+  @override
+  String get p3InboxEmpty => 'Inbox zero. Everything classified.';
+
+  @override
+  String get p3Empty => 'Nothing here yet';
+
+  @override
+  String get p3Retry => 'Retry';
+
+  @override
+  String get p3Loading => 'Loading…';
+
+  @override
+  String get p3NavDaily => 'Daily page';
+
+  @override
+  String get p3NavRitual => 'Ritual';
+
+  @override
+  String get p3NavSchedule => 'Schedule';
+
+  @override
+  String get p3NavWorkload => 'Workload';
+
+  @override
+  String get p3NavCapture => 'Capture inbox';
+
+  @override
+  String get p3Free => 'free';
+
+  @override
+  String get p3Planned => 'planned';
+
+  @override
+  String p3HoursShort(String hours) {
+    return '${hours}h';
+  }
+
+  @override
+  String get p4NavCanvas => 'Canvas boards';
+
+  @override
+  String get p4NavAutomation => 'Automation';
+
+  @override
+  String get p4NavEstimateBias => 'Estimate bias';
+
+  @override
+  String get p4NavNotifications => 'Notification center';
+
+  @override
+  String get p4NavFinanceFlow => 'Money flow';
+
+  @override
+  String get p4Canvas => 'Canvas boards';
+
+  @override
+  String get p4CanvasSub =>
+      'Live entity cards on a spatial board. Drag cards, draw labeled edges, convert edges to real links.';
+
+  @override
+  String get p4NewBoard => 'New board';
+
+  @override
+  String get p4BoardTitle => 'Board title';
+
+  @override
+  String get p4BoardKind => 'Kind';
+
+  @override
+  String get p4KindStrategy => 'Strategy map';
+
+  @override
+  String get p4KindArchitecture => 'Architecture';
+
+  @override
+  String get p4KindLifeAreas => 'Life areas';
+
+  @override
+  String get p4KindFree => 'Freeform';
+
+  @override
+  String get p4MigrationTemplate => 'Germany migration strategy map';
+
+  @override
+  String get p4MigrationTemplateSub =>
+      'anabin → resume → apply → interview, as live cards you can rearrange.';
+
+  @override
+  String get p4UseTemplate => 'Create from template';
+
+  @override
+  String get p4BoardsEmpty =>
+      'No boards yet. Create one or start from the migration strategy map.';
+
+  @override
+  String get p4Cards => 'cards';
+
+  @override
+  String get p4Edges => 'edges';
+
+  @override
+  String get p4AddCard => 'Add card';
+
+  @override
+  String get p4AddEdge => 'Add edge';
+
+  @override
+  String get p4EdgeFrom => 'From card';
+
+  @override
+  String get p4EdgeTo => 'To card';
+
+  @override
+  String get p4EdgeLabel => 'Label (e.g. blocks)';
+
+  @override
+  String get p4ConvertEdgeTitle => 'Convert edge to a real link?';
+
+  @override
+  String p4ConvertEdgeBody(String from, String to) {
+    return 'This edge connects $from → $to. Save it also as a typed relation so both detail pages show it?';
+  }
+
+  @override
+  String get p4ConvertEdge => 'Convert to real link';
+
+  @override
+  String get p4KeepEdgeOnly => 'Keep as board edge only';
+
+  @override
+  String get p4EdgeConverted => 'Edge converted to a real link';
+
+  @override
+  String get p4EdgeSaved => 'Edge saved on the board';
+
+  @override
+  String get p4CardMoved => 'Card position saved';
+
+  @override
+  String get p4SaveFailed => 'Could not save. Try again.';
+
+  @override
+  String get p4DeleteBoard => 'Delete board';
+
+  @override
+  String get p4RemoveCard => 'Remove card';
+
+  @override
+  String get p4OpenEntity => 'Open';
+
+  @override
+  String get p4ZoomIn => 'Zoom in';
+
+  @override
+  String get p4ZoomOut => 'Zoom out';
+
+  @override
+  String get p4ZoomReset => 'Reset view';
+
+  @override
+  String get p4PanHint =>
+      'Drag empty space to pan · scroll or pinch to zoom · drag a card to move it';
+
+  @override
+  String get p4PickEntity => 'Pick an entity for the new card';
+
+  @override
+  String get p4LiveCard => 'live';
+
+  @override
+  String get p4BoardNotFound => 'Board not found';
+
+  @override
+  String get p4EstimateBias => 'Estimate bias';
+
+  @override
+  String get p4EstimateBiasSub =>
+      'How far your estimates drift from reality, per project and tag. The pad is applied in the ritual and schedule proposal.';
+
+  @override
+  String get p4BiasOverall => 'Overall bias';
+
+  @override
+  String p4BiasSamples(String count) {
+    return '$count finished tasks';
+  }
+
+  @override
+  String get p4BiasPad => 'Suggested pad';
+
+  @override
+  String p4BiasPadOf(String percent) {
+    return 'pad $percent on estimates';
+  }
+
+  @override
+  String get p4BiasByProject => 'By project';
+
+  @override
+  String get p4BiasByTag => 'By tag';
+
+  @override
+  String get p4BiasEmpty =>
+      'No finished tasks with both estimate and actual time yet.';
+
+  @override
+  String get p4BiasUnder => 'you underestimate';
+
+  @override
+  String get p4BiasOver => 'you overestimate';
+
+  @override
+  String get p4BiasAccurate => 'estimates are accurate';
+
+  @override
+  String p4EstimatePadBanner(
+      String percent, String direction, String padded, String estimate) {
+    return 'Estimate pad: your finished work takes $percent $direction than estimated, so plan $padded for a $estimate estimate.';
+  }
+
+  @override
+  String get p4DirectionMore => 'more';
+
+  @override
+  String get p4DirectionLess => 'less';
+
+  @override
+  String p4PaddedEstimate(String value) {
+    return 'with pad: $value';
+  }
+
+  @override
+  String get p4HabitShrinkTitle => 'Shrink suggestion';
+
+  @override
+  String p4HabitShrinkBody(
+      String habit, String misses, String current, String suggested) {
+    return '$habit was missed $misses times in a row. Shrink the target from $current to $suggested to rebuild the streak?';
+  }
+
+  @override
+  String get p4HabitShrinkAccept => 'Accept smaller target';
+
+  @override
+  String get p4HabitShrinkDismiss => 'Keep current target';
+
+  @override
+  String get p4HabitShrinkDone =>
+      'Target updated. Small and daily beats big and skipped.';
+
+  @override
+  String get p4AgeOfMoney => 'Age of Money';
+
+  @override
+  String get p4AgeOfMoneySub =>
+      'How old the rials you spend are. Older money = more buffer.';
+
+  @override
+  String p4AgeDays(String days) {
+    return '$days days';
+  }
+
+  @override
+  String get p4AgeTrend => 'Trend';
+
+  @override
+  String get p4Sankey => 'Income → envelope → spend';
+
+  @override
+  String get p4SankeySub =>
+      'Where this period\'s rials flowed, by envelope and category.';
+
+  @override
+  String get p4Treemap => 'Spend treemap';
+
+  @override
+  String get p4TreemapSub => 'Spending share per project and life area.';
+
+  @override
+  String get p4ByProject => 'Project';
+
+  @override
+  String get p4ByArea => 'Area';
+
+  @override
+  String get p4FinanceFlow => 'Money flow';
+
+  @override
+  String get p4FinanceFlowSub =>
+      'Age of Money, Sankey flow and spend treemap in rials.';
+
+  @override
+  String get p4FlowEmpty => 'No income or spending in this period yet.';
+
+  @override
+  String get p4UnassignedFlow => 'Unassigned';
+
+  @override
+  String get p4OtherSpend => 'Other';
+
+  @override
+  String get p4Rules => 'Automation rules';
+
+  @override
+  String get p4RulesSub =>
+      'Small default rules that close the loops between modules. Toggle, inspect the run log.';
+
+  @override
+  String get p4RuleEnabled => 'On';
+
+  @override
+  String get p4RuleDisabled => 'Off';
+
+  @override
+  String p4RuleLastRun(String when) {
+    return 'Last run $when';
+  }
+
+  @override
+  String get p4RuleNeverRun => 'Never run yet';
+
+  @override
+  String get p4RuleRunLog => 'Run log';
+
+  @override
+  String get p4RuleRunNow => 'Run now';
+
+  @override
+  String get p4RuleRunsEmpty => 'No runs recorded yet.';
+
+  @override
+  String get p4RulesEmpty => 'No automation rules yet.';
+
+  @override
+  String get p4RuleTrigger => 'When';
+
+  @override
+  String get p4RuleAction => 'Then';
+
+  @override
+  String get p4NotifCenter => 'Notification center';
+
+  @override
+  String get p4NotifCenterSub =>
+      'Morning digest, grouped by kind, with quiet hours and direct actions.';
+
+  @override
+  String get p4DigestTitle => 'Digest';
+
+  @override
+  String get p4DigestEmpty => 'Nothing to digest. You are all caught up.';
+
+  @override
+  String p4DigestGroupCount(String count) {
+    return '$count items';
+  }
+
+  @override
+  String get p4QuietWindow => 'Quiet window';
+
+  @override
+  String get p4QuietWindowSub =>
+      'Notifications wait silently between these hours and arrive in the morning digest.';
+
+  @override
+  String get p4QuietFrom => 'From';
+
+  @override
+  String get p4QuietTo => 'To';
+
+  @override
+  String get p4QuietEnabled => 'Quiet window on';
+
+  @override
+  String get p4DigestTime => 'Digest at';
+
+  @override
+  String get p4NotifSettingsSaved => 'Notification settings saved';
+
+  @override
+  String get p4MarkRead => 'Mark read';
+
+  @override
+  String get p4OpenAction => 'Open';
+
+  @override
+  String get p4Correlation => 'Correlation';
+
+  @override
+  String get p4CorrelationSub => 'What moves together in your daily summaries.';
+
+  @override
+  String get p4CorrelationStrong => 'strong';
+
+  @override
+  String get p4CorrelationModerate => 'moderate';
+
+  @override
+  String get p4CorrelationWeak => 'weak';
+
+  @override
+  String get p4CorrelationEmpty =>
+      'Not enough daily summaries yet to correlate.';
+
+  @override
+  String get p4YearHeatmap => 'Year heatmap';
+
+  @override
+  String get p4YearHeatmapSub =>
+      'One cell per Jalali day: tasks, focus, habits and spend rolled into intensity.';
+
+  @override
+  String get p4Adherence => 'Weekly adherence';
+
+  @override
+  String get p4AdherenceSub =>
+      'Share of planned blocks you actually kept, per Jalali week. Not a raw task count.';
+
+  @override
+  String p4AdherenceScore(String percent) {
+    return '$percent kept';
+  }
+
+  @override
+  String get p4AdherenceShow => 'Show adherence score';
+
+  @override
+  String get p4AdherenceHidden =>
+      'Adherence score hidden. Turn it back on any time.';
+
+  @override
+  String get p4InsightsPhase4 => 'Canvas, automation & insight';
+
+  @override
+  String get p4Empty => 'Nothing here yet';
+
+  @override
+  String get p4Retry => 'Retry';
+
+  @override
+  String get p4Loading => 'Loading…';
+
+  @override
+  String get p4Saved => 'Saved';
+
+  @override
+  String get p4Create => 'Create';
+
+  @override
+  String get p4Cancel => 'Cancel';
+
+  @override
+  String get p5NavDayPlan => 'Day plan';
+
+  @override
+  String get p5NavWeeklyNarrative => 'Weekly narrative';
+
+  @override
+  String get p5NavApprovals => 'Approvals';
+
+  @override
+  String get p5DayPlanTitle => 'AI day plan';
+
+  @override
+  String get p5DayPlanSub =>
+      'A rule-based proposal inside your awake window (08:00-01:00) and work hours. Nothing is scheduled until you accept blocks.';
+
+  @override
+  String get p5Generate => 'Generate proposal';
+
+  @override
+  String get p5Regenerate => 'Regenerate';
+
+  @override
+  String get p5AcceptSelected => 'Accept selected blocks';
+
+  @override
+  String get p5BlockAccept => 'Keep';
+
+  @override
+  String get p5BlockReject => 'Drop';
+
+  @override
+  String get p5BlockTweak => 'Tweak';
+
+  @override
+  String get p5BlockStart => 'Start (HH:MM)';
+
+  @override
+  String get p5BlockMinutes => 'Minutes';
+
+  @override
+  String get p5DayPlanEmpty =>
+      'No proposal yet. Generate one for today; you can tweak, keep or drop every block before anything is created.';
+
+  @override
+  String get p5DayPlanNoBlocks =>
+      'No blocks proposed for this day. Open tasks with estimates will appear here.';
+
+  @override
+  String p5Capacity(String planned, String capacity) {
+    return '$planned of $capacity planned';
+  }
+
+  @override
+  String get p5OverCapacity => 'Over capacity - drop or shorten a block.';
+
+  @override
+  String p5AcceptedDone(String count) {
+    return '$count blocks created in your calendar.';
+  }
+
+  @override
+  String get p5ModeLocal => 'Local rule-based - no AI provider key configured';
+
+  @override
+  String p5ModePending(String reason) {
+    return 'Provider pending: $reason';
+  }
+
+  @override
+  String get p5Reason => 'Why';
+
+  @override
+  String get p5Sources => 'Sources';
+
+  @override
+  String get p5WeeklyTitle => 'Weekly review narrative';
+
+  @override
+  String get p5WeeklySub =>
+      'A narrative of your Jalali week from real tasks, habits, people and rials. Every claim links to its entity.';
+
+  @override
+  String get p5WeeklyEmpty => 'No narrative yet for this week.';
+
+  @override
+  String get p5WeeklyRefresh => 'Refresh narrative';
+
+  @override
+  String p5SpentRial(String amount) {
+    return 'Spent this week: $amount';
+  }
+
+  @override
+  String p5TasksDone(String count) {
+    return '$count tasks done';
+  }
+
+  @override
+  String get p5ApprovalsTitle => 'AI approvals';
+
+  @override
+  String get p5ApprovalsSub =>
+      'Actions the assistant wants to run. Approving executes the action and shows its result here.';
+
+  @override
+  String get p5ApprovalsEmpty =>
+      'No approvals waiting. Proposed actions will appear here before anything runs.';
+
+  @override
+  String p5ApprovalResult(String result) {
+    return 'Result: $result';
+  }
+
+  @override
+  String get p5ApprovalExecuted => 'Executed';
+
+  @override
+  String get p5ApprovalRejected => 'Rejected';
+
+  @override
+  String get p5ApprovalPending => 'Pending';
+
+  @override
+  String get p5ChatCitations => 'Cited entities';
+
+  @override
+  String p5OpenEntity(String title) {
+    return 'Open $title';
+  }
+
+  @override
+  String p5VoiceLinked(String type, String title) {
+    return 'Linked $type: $title';
+  }
+
+  @override
+  String p5VoiceConfirmDone(String title) {
+    return 'Created and linked: $title';
+  }
+
+  @override
+  String get p5VoicePendingStt =>
+      'Transcription is pending - no speech-to-text provider is configured yet. Typed commands still work.';
+
+  @override
+  String get p6NavExport => 'Export & sharing';
+
+  @override
+  String get p6ExportTitle => 'Export your data';
+
+  @override
+  String get p6ExportSub =>
+      'Download everything as JSON or CSV. The file is fetched with your signed-in session, never a public link.';
+
+  @override
+  String get p6ExportJson => 'Download JSON';
+
+  @override
+  String get p6ExportCsv => 'Download CSV';
+
+  @override
+  String p6ExportDone(String size) {
+    return 'Export saved ($size bytes).';
+  }
+
+  @override
+  String get p6ExportClientAssembled =>
+      'Assembled in the app from your modules (server export unavailable).';
+
+  @override
+  String get p6ShareTitle => 'Share this board (read-only)';
+
+  @override
+  String get p6ShareSub =>
+      'Anyone with the link can view this board. They cannot edit, and you can revoke the link any time.';
+
+  @override
+  String get p6ShareCreate => 'Create share link';
+
+  @override
+  String get p6ShareCopy => 'Copy link';
+
+  @override
+  String get p6ShareCopied => 'Share link copied';
+
+  @override
+  String get p6ShareRevoke => 'Revoke';
+
+  @override
+  String get p6ShareRevoked => 'Share link revoked';
+
+  @override
+  String get p6ShareEmpty => 'No active share link for this board.';
+
+  @override
+  String get p6ShareActive => 'Active link';
+
+  @override
+  String get p6SharedBoardTitle => 'Shared board';
+
+  @override
+  String get p6ReadOnly => 'Read-only';
+
+  @override
+  String get p6SharedEmpty => 'This shared board has no cards yet.';
+
+  @override
+  String get p6SharedEdges => 'Connections';
+
+  @override
+  String get p6BackupTitle => 'Backup & hardening';
+
+  @override
+  String get p6BackupSub =>
+      'Backup status, session and security posture reported by the server.';
+
+  @override
+  String p6BackupLast(String when) {
+    return 'Last backup: $when';
+  }
+
+  @override
+  String get p6BackupNever => 'No backup recorded yet';
+
+  @override
+  String p6BackupStatus(String status) {
+    return 'Status: $status';
+  }
+
+  @override
+  String get p6BackupPending =>
+      'Backup status is not reported by the server yet - treat backups as not configured.';
+
+  @override
+  String p6SecuritySessions(String count) {
+    return 'Active sessions: $count';
+  }
+
+  @override
+  String p6SecurityRefreshCookie(String value) {
+    return 'Refresh cookie: $value';
+  }
+
+  @override
+  String p6SecurityTwoFactor(String value) {
+    return 'Two-factor: $value';
+  }
+
+  @override
+  String get p6SecurityUnknown => 'not reported';
+
+  @override
+  String get p6ExportModules =>
+      'Includes tasks, projects, goals, habits, notes, people and finance (rials).';
+
+  @override
+  String get areasNameHint => 'e.g. Work, Health, Family…';
+
+  @override
+  String get areasIconLabel => 'Icon';
+
+  @override
+  String get areasOrderLabel => 'Order';
+
+  @override
+  String get areasOrderHint => 'Lower numbers come first';
+
+  @override
+  String get areasMoveUp => 'Move up';
+
+  @override
+  String get areasMoveDown => 'Move down';
+
+  @override
+  String get areasDescriptionLabel => 'Description';
+
+  @override
+  String get areasAddProject => 'Add project';
+
+  @override
+  String get areasAddGoal => 'Add goal';
+
+  @override
+  String get areasAddTask => 'Add task';
+
+  @override
+  String get areasAddHabit => 'Add habit';
+
+  @override
+  String get areasAddNote => 'Add note';
+
+  @override
+  String get areasAddPerson => 'Add person';
+
+  @override
+  String get areasAddTransaction => 'Add transaction';
+
+  @override
+  String get areasFinanceTitle => 'Money in this area';
+
+  @override
+  String get areasIncome => 'Income';
+
+  @override
+  String get areasExpense => 'Expense';
+
+  @override
+  String get areasBalance => 'Balance';
+
+  @override
+  String get areasBudget => 'Budget';
+
+  @override
+  String get areasAccounts => 'Accounts';
+
+  @override
+  String get areasTransactions => 'Transactions';
+
+  @override
+  String get areasBudgets => 'Budgets';
+
+  @override
+  String get areasEnvelopes => 'Envelopes';
+
+  @override
+  String get areasEvents => 'Events';
+
+  @override
+  String get areaFilterAll => 'All areas';
+
+  @override
+  String get areaFilterLabel => 'Filter by area';
+
+  @override
+  String get areaCreateFirst => 'Create your first area';
+
+  @override
+  String get hubTabOverview => 'Overview';
+
+  @override
+  String get hubTabTasks => 'Tasks';
+
+  @override
+  String get hubTabMilestones => 'Milestones & nodes';
+
+  @override
+  String get hubTabFinance => 'Finance';
+
+  @override
+  String get hubTabGoals => 'Goals';
+
+  @override
+  String get hubTabPeople => 'People';
+
+  @override
+  String get hubTabNotesFiles => 'Notes & files';
+
+  @override
+  String get hubTabTimeline => 'Timeline';
+
+  @override
+  String get hubTabRelated => 'Related';
+
+  @override
+  String get hubHealth => 'Health';
+
+  @override
+  String get hubProgress => 'Progress';
+
+  @override
+  String get hubBudgetVsActual => 'Budget vs actual';
+
+  @override
+  String get hubSpent => 'Spent';
+
+  @override
+  String get hubIncome => 'Income';
+
+  @override
+  String get hubNet => 'Net';
+
+  @override
+  String get hubRemaining => 'Remaining';
+
+  @override
+  String get hubStartDate => 'Start';
+
+  @override
+  String get hubTargetDate => 'Target';
+
+  @override
+  String get hubAddTask => 'Add task';
+
+  @override
+  String get hubAddIncome => 'Add income';
+
+  @override
+  String get hubAddExpense => 'Add expense';
+
+  @override
+  String get hubAddBudget => 'Add budget';
+
+  @override
+  String get hubCreateGoal => 'Create goal';
+
+  @override
+  String get hubLinkGoal => 'Link goal';
+
+  @override
+  String get hubAddPerson => 'Add person';
+
+  @override
+  String get hubLinkPerson => 'Link person';
+
+  @override
+  String get hubCreateNote => 'Create note';
+
+  @override
+  String get hubUploadFile => 'Upload file';
+
+  @override
+  String get hubRecentTransactions => 'Recent transactions';
+
+  @override
+  String get hubNoTransactions => 'No transactions for this project yet.';
+
+  @override
+  String get hubTaskBoard => 'Board';
+
+  @override
+  String get hubTaskList => 'List';
+
+  @override
+  String get hubNoteCreated => 'Note created in this project';
+
+  @override
+  String get hubNoteTitleHint => 'Note title';
+
+  @override
+  String get hubLinkCreated => 'Linked';
+
+  @override
+  String get hubQuickAdd => 'Quick add';
+
+  @override
+  String get directAddTask => 'Add task';
+
+  @override
+  String get directAddNote => 'Add note';
+
+  @override
+  String get directAddTransaction => 'Add transaction';
+
+  @override
+  String get directAddProject => 'Add project';
+
+  @override
+  String get navMore => 'More';
+
+  @override
+  String get navGroupToday => 'Today & plan';
+
+  @override
+  String get navGroupWork => 'Projects & goals';
+
+  @override
+  String get navGroupLife => 'Life';
+
+  @override
+  String get navGroupMoney => 'Money';
+
+  @override
+  String get navGroupTools => 'Tools & insights';
+
+  @override
+  String get overviewOverdue => 'Overdue';
+
+  @override
+  String get overviewOnboardingTitle => 'Start with your first area';
+
+  @override
+  String get overviewOnboardingBody =>
+      'Nothing is prefilled. Create an area for a part of life you manage, then add a project and a task inside it — everything else connects from there.';
+
+  @override
+  String get overviewOnboardingArea => 'Create your first area';
+
+  @override
+  String get overviewOnboardingProject => 'Create a project';
+
+  @override
+  String get overviewOnboardingTask => 'Add a task';
+
+  @override
+  String get overviewNextActions => 'Next actions';
+
+  @override
+  String get searchShortcutHint => 'Search (Ctrl/⌘ K)';
+
+  @override
+  String get quickCaptureShortcutHint => 'Quick capture (Ctrl/⌘ J)';
+
+  @override
+  String get areasEnvelopeTarget => 'Envelope target';
+
+  @override
+  String get areasEnvelopeBalance => 'Envelope balance';
+
+  @override
+  String get hubTasksByStatus => 'Tasks by status';
+
+  @override
+  String errorCodeLabel(String code) {
+    return 'Error code: $code';
+  }
+
+  @override
+  String get pageNotFound => 'Page not found';
+
+  @override
+  String get taskMarkDone => 'Mark as done';
+
+  @override
+  String get taskMarkNotDone => 'Mark as not done';
+
+  @override
+  String get tasksNew => 'New task';
+
+  @override
+  String get tasksEdit => 'Edit task';
+
+  @override
+  String get tasksCreate => 'Create task';
+
+  @override
+  String get tasksDeleteTitle => 'Delete task?';
+
+  @override
+  String tasksDeleteBody(String title) {
+    return '“$title” will be permanently deleted. This cannot be undone.';
+  }
+
+  @override
+  String get tasksDeleted => 'Task deleted';
+
+  @override
+  String get tasksTitleRequired => 'Title is required';
+
+  @override
+  String get tasksEstimateLabel => 'Estimate (minutes)';
+
+  @override
+  String get tasksEstimateHint => 'e.g. 45';
+
+  @override
+  String get tasksEstimateInvalid =>
+      'Enter a whole number of minutes, or leave it empty.';
+
+  @override
+  String get tasksDueDate => 'Due date';
+
+  @override
+  String get tasksNoDate => 'No date';
+
+  @override
+  String get tasksClearDate => 'Clear date';
+
+  @override
+  String get tasksLoadMore => 'Load more';
+
+  @override
+  String tasksTotal(int count) {
+    return '$count total';
+  }
+
+  @override
+  String get tasksDescriptionHint => 'Optional notes';
+
+  @override
+  String get edit => 'Edit';
+
+  @override
+  String get daftarShab => 'Daftar-e Shab';
+
+  @override
+  String get todayIntentionHint => 'What is today\'s intention?';
+
+  @override
+  String get todayPlanDay => 'Plan the day';
+
+  @override
+  String todayDoneOf(String done, String total) {
+    return '$done of $total done';
+  }
+
+  @override
+  String get todayNextUp => 'Next up';
+
+  @override
+  String get todayThreadTitle => 'Today\'s thread';
+
+  @override
+  String get palettePlaceholder => 'Command, search, or ask…';
+
+  @override
+  String get paletteActions => 'Actions';
+
+  @override
+  String get paletteGoTo => 'Go to';
+
+  @override
+  String get paletteCreateTask => 'Create task';
+
+  @override
+  String get paletteCreateNote => 'Create note';
+
+  @override
+  String get paletteAskAi => 'Ask AI';
+
+  @override
+  String get paletteFooter => '↑↓ select · Enter run · Esc close';
+
+  @override
+  String get shortcutsTitle => 'Keyboard shortcuts';
+
+  @override
+  String get areasConstellation => 'Life constellation';
+
+  @override
+  String get projectNextAction => 'Next action';
+
+  @override
+  String get financeMonthNet => 'This month, net';
+
+  @override
+  String get areaRoomPulse => 'Area pulse';
+
+  @override
+  String areaRoomShare(String percent) {
+    return '$percent% of your life system';
+  }
+
+  @override
+  String areaRoomCreated(String date) {
+    return 'Created $date';
+  }
+
+  @override
+  String get areaRoomNext => 'Next action';
+
+  @override
+  String get areaRoomAttention => 'Needs attention';
+
+  @override
+  String get areaRoomAllClear => 'All clear — nothing needs attention here.';
+
+  @override
+  String get areaRoomKpis => 'This room at a glance';
+
+  @override
+  String get areaKpiProjects => 'Active projects';
+
+  @override
+  String get areaKpiOpenTasks => 'Open tasks';
+
+  @override
+  String get areaKpiOverdue => 'Overdue';
+
+  @override
+  String get areaKpiDueToday => 'Due today';
+
+  @override
+  String get areaKpiGoals => 'Goal progress';
+
+  @override
+  String get areaKpiHabits => 'Habits today';
+
+  @override
+  String get areaKpiStreak => 'Best streak';
+
+  @override
+  String get areaKpiMonthNet => 'Net this Jalali month';
+
+  @override
+  String get areaKpiPeople => 'People';
+
+  @override
+  String get areaKpiNotes => 'Notes';
+
+  @override
+  String get areaKpiEvents => 'Upcoming events';
+
+  @override
+  String get areaLensOverview => 'Overview';
+
+  @override
+  String get areaLensWork => 'Work';
+
+  @override
+  String get areaLensMoney => 'Money';
+
+  @override
+  String get areaLensLife => 'Life';
+
+  @override
+  String get areaLensTimeline => 'Timeline';
+
+  @override
+  String get areaChartActivity => 'Activity — last 12 weeks';
+
+  @override
+  String get areaChartFinance => 'Money — last 6 Jalali months';
+
+  @override
+  String get areaChartTasks => 'Tasks completed per week';
+
+  @override
+  String get areaChartDistribution => 'What lives here';
+
+  @override
+  String get areaChartHeatmap => 'Habit check-ins — 12 weeks';
+
+  @override
+  String get areaPulseThriving => 'Thriving';
+
+  @override
+  String get areaPulseSteady => 'Steady';
+
+  @override
+  String get areaPulseStrained => 'Strained';
+
+  @override
+  String get areaPulseCritical => 'Critical';
+
+  @override
+  String get areaPulseNone =>
+      'No signal yet — add something to start the pulse.';
+
+  @override
+  String get areaPulseTasks => 'Tasks';
+
+  @override
+  String get areaPulseProjects => 'Projects';
+
+  @override
+  String get areaPulseGoals => 'Goals';
+
+  @override
+  String get areaPulseHabits => 'Habits';
+
+  @override
+  String get areaPulseBudget => 'Budget';
+
+  @override
+  String get areaAttOverdue => 'Overdue task';
+
+  @override
+  String get areaAttDeadline => 'Deadline soon';
+
+  @override
+  String get areaAttStalled => 'Stalled project';
+
+  @override
+  String get areaAttBudget => 'Budget pressure';
+
+  @override
+  String get areaAttStaleContact => 'Not contacted in a while';
+
+  @override
+  String get areaAttKr => 'Key result needs a check-in';
+
+  @override
+  String get areaAttDueToday => 'Due today';
+
+  @override
+  String areaDaysAgo(String days) {
+    return '$days days';
+  }
+
+  @override
+  String areaDaysLeft(String days) {
+    return 'in $days days';
+  }
+
+  @override
+  String get areaEmptyProjects =>
+      'No projects here yet — create the first one in this room.';
+
+  @override
+  String get areaEmptyGoals =>
+      'No goals here yet — set the first outcome for this room.';
+
+  @override
+  String get areaEmptyTasks => 'No open tasks — capture the next step.';
+
+  @override
+  String get areaEmptyHabits =>
+      'No habits here yet — start one small daily check-in.';
+
+  @override
+  String get areaEmptyPeople =>
+      'No people here yet — add who belongs to this room.';
+
+  @override
+  String get areaEmptyNotes =>
+      'No notes here yet — write the first thought down.';
+
+  @override
+  String get areaEmptyEvents => 'Nothing scheduled in the next two weeks.';
+
+  @override
+  String get areaEmptyFinance =>
+      'No money movement yet — record the first expense or income.';
+
+  @override
+  String get areaEmptyTimeline =>
+      'No activity yet — everything you do here will appear.';
+
+  @override
+  String get areaMoneyRiver => 'Money river';
+
+  @override
+  String get areaBudgetPressure => 'Budget used this month';
+
+  @override
+  String get areaEnvelopeProgress => 'Envelopes';
+
+  @override
+  String get areaHabitDoneToday => 'Done today';
+
+  @override
+  String areaLastContact(String date) {
+    return 'Last contact $date';
+  }
+
+  @override
+  String get areaNeverContacted => 'Never contacted';
+
+  @override
+  String areaOpenPromises(String count) {
+    return '$count open promises';
+  }
+
+  @override
+  String areaStalledBadge(String days) {
+    return 'Stalled ${days}d';
+  }
+
+  @override
+  String get areaHealthOnTrack => 'On track';
+
+  @override
+  String get areaHealthAtRisk => 'At risk';
+
+  @override
+  String get areaHealthDone => 'Done';
+
+  @override
+  String get areaTasksBoard => 'Open tasks';
+
+  @override
+  String get areaCompleteTask => 'Complete';
+
+  @override
+  String get areaArchive => 'Archive area';
+
+  @override
+  String get areaUnarchive => 'Unarchive area';
+
+  @override
+  String get areaIncomeMonth => 'Income this month';
+
+  @override
+  String get areaExpenseMonth => 'Expense this month';
+
+  @override
+  String get settingsTokensTitle => 'Access tokens (MCP / API)';
+
+  @override
+  String get settingsTokensHint =>
+      'Tokens let Muse and other MCP clients read or update your Personal OS. The secret is shown only once.';
+
+  @override
+  String get settingsTokensEmpty => 'No access tokens yet.';
+
+  @override
+  String get settingsTokenCreate => 'Create token';
+
+  @override
+  String get settingsTokenName => 'Token name';
+
+  @override
+  String get settingsTokenNameHint => 'e.g. Muse MCP';
+
+  @override
+  String get settingsTokenWrite => 'Allow writing (create/update)';
+
+  @override
+  String get settingsTokenExpiry => 'Expiry';
+
+  @override
+  String get settingsTokenExpiry30 => '30 days';
+
+  @override
+  String get settingsTokenExpiry90 => '90 days';
+
+  @override
+  String get settingsTokenExpiry365 => '1 year';
+
+  @override
+  String get settingsTokenExpiryNever => 'Never';
+
+  @override
+  String get settingsTokenCreatedTitle => 'Copy your token now';
+
+  @override
+  String get settingsTokenCreatedBody =>
+      'This secret is shown only once and cannot be recovered. Paste it into the secure connection page, never into chat.';
+
+  @override
+  String get settingsTokenCopy => 'Copy';
+
+  @override
+  String get settingsTokenCopied => 'Token copied.';
+
+  @override
+  String get settingsTokenRevoke => 'Revoke';
+
+  @override
+  String get settingsTokenRevokeTitle => 'Revoke this token?';
+
+  @override
+  String get settingsTokenRevokeBody =>
+      'Clients using it will immediately lose access.';
+
+  @override
+  String get settingsTokenRevoked => 'Token revoked.';
+
+  @override
+  String get settingsTokenReadOnly => 'Read only';
+
+  @override
+  String get settingsTokenReadWrite => 'Read + write';
+
+  @override
+  String get settingsTokenLastUsed => 'Last used';
+
+  @override
+  String get settingsTokenNeverUsed => 'Never used';
+
+  @override
+  String get settingsTokenExpires => 'Expires';
+
+  @override
+  String get settingsTokenInactive => 'Inactive';
 }

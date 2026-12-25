@@ -87,7 +87,7 @@ void main() {
       expect(settings.locale, 'en-US');
       expect(settings.weekStartDay, 0);
       expect(settings.dateFormat, 'YYYY-MM-DD');
-      expect(settings.defaultCurrency, 'USD');
+      expect(settings.defaultCurrency, 'IRR');
       expect(settings.emailNotifications, isTrue);
       expect(settings.autoArchiveCompleted, isFalse);
       expect(settings.autoArchiveDays, 30);

@@ -1,0 +1,17 @@
+# Local overlay: MCP HTTP on localhost only, beside docker-compose.yml.
+#   docker compose -f docker-compose.yml -f docker-compose.mcp.yml --profile mcp up -d mcp
+services:
+  mcp:
+    profiles: ["mcp"]
+    build:
+      context: .
+      dockerfile: mcp_server/Dockerfile
+    restart: unless-stopped
+    environment:
+      PERSONAL_OS_API_URL: http://backend:8000
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8765"
+    ports:
+      - "127.0.0.1:8765:8765"
+    depends_on:
+      - backend

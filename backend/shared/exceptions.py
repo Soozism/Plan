@@ -3,6 +3,8 @@ Exception handlers for Personal OS.
 """
 import logging
 import uuid
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError
 from django.http import HttpRequest, JsonResponse
 from rest_framework.views import exception_handler as drf_exception_handler
 from rest_framework.response import Response
@@ -22,6 +24,35 @@ def custom_exception_handler(exc: Exception, context: dict) -> Response | None:
         error_data = exc.to_dict()
         error_data["request_id"] = request_id
         return Response({"error": error_data}, status=exc.http_status if hasattr(exc, "http_status") else status.HTTP_400_BAD_REQUEST)
+
+    # Django model/field validation errors raised outside serializers
+    # (e.g. a malformed UUID or date reaching a queryset filter) are
+    # client errors, not server errors.
+    if isinstance(exc, DjangoValidationError):
+        return Response(
+            {"error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Request validation failed",
+                "details": {"messages": list(exc.messages)},
+                "request_id": request_id,
+            }},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # Unique-constraint violations that slip past explicit validation
+    # (including races) are conflicts, not server errors.
+    if isinstance(exc, IntegrityError):
+        logger.warning("Integrity error returned as conflict", exc_info=exc,
+                       extra={"request_id": request_id})
+        return Response(
+            {"error": {
+                "code": "CONFLICT",
+                "message": "Resource conflict",
+                "details": {},
+                "request_id": request_id,
+            }},
+            status=status.HTTP_409_CONFLICT,
+        )
 
     # Let DRF handle other exceptions
     response = drf_exception_handler(exc, context)

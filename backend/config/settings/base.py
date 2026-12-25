@@ -47,6 +47,22 @@ env = environ.Env(
     FEATURE_AI_ENABLED=(bool, True),
     FEATURE_VOICE_ENABLED=(bool, True),
     FEATURE_ANALYTICS_ENABLED=(bool, True),
+    # Skeleton-module providers (BR-05..BR-10). "local" AI answers from
+    # the owner's own data with no external key; voice STT stays
+    # pending until a provider is configured; attachment storage
+    # "auto" = S3/MinIO when configured, local filesystem otherwise.
+    # Phase 6 (69): HttpOnly refresh cookie + transport hardening.
+    # Local deployment defaults keep plain http working; set the
+    # *_SECURE / SSL flags when serving behind HTTPS.
+    REFRESH_COOKIE_NAME=(str, "refresh_token"),
+    REFRESH_COOKIE_SECURE=(bool, False),
+    REFRESH_COOKIE_SAMESITE=(str, "Lax"),
+    SECURE_SSL_REDIRECT=(bool, False),
+    SECURE_HSTS_SECONDS=(int, 0),
+    AI_PROVIDER=(str, "local"),
+    AI_MODEL=(str, ""),
+    VOICE_STT_PROVIDER=(str, ""),
+    ATTACHMENTS_STORAGE_BACKEND=(str, "auto"),
 )
 
 # Security
@@ -98,6 +114,8 @@ INSTALLED_APPS = [
     "modules.analytics",
     "modules.notifications",
     "modules.search",
+    # Relations last: its ready() hooks signals onto other modules.
+    "modules.relations",
 
     # Shared
     "shared.database",
@@ -145,6 +163,7 @@ DATABASES = {
 DATABASES["default"]["ATOMIC_REQUESTS"] = True
 DATABASES["default"]["CONN_MAX_AGE"] = 60
 DATABASES["default"]["OPTIONS"] = {
+    **DATABASES["default"].get("OPTIONS", {}),
     "connect_timeout": 10,
     "options": "-c timezone=utc",
 }
@@ -180,11 +199,13 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # REST Framework
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
+        "modules.identity.interfaces.api.authentication.PersonalAccessTokenAuthentication",
         "modules.identity.interfaces.api.authentication.SessionAwareJWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
+        "modules.identity.interfaces.api.permissions.PersonalAccessTokenScopePermission",
     ],
     "DEFAULT_FILTER_BACKENDS": [
         "django_filters.rest_framework.DjangoFilterBackend",
@@ -254,6 +275,7 @@ SPECTACULAR_SETTINGS = {
         {"name": "Notifications", "description": "Notification management"},
         {"name": "Search", "description": "Global search"},
         {"name": "Attachments", "description": "File attachments"},
+        {"name": "Relations", "description": "Typed links, backlinks, activity, rollups"},
     ],
     "SECURITY": [{"BearerAuth": []}],
     "COMPONENTS": {
@@ -278,7 +300,7 @@ CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND")
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
-CELERY_TIMEZONE = "UTC"
+CELERY_TIMEZONE = env("CELERY_TIMEZONE", default="Asia/Tehran")
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = 30 * 60
 CELERY_TASK_SOFT_TIME_LIMIT = 25 * 60
@@ -297,6 +319,51 @@ CELERY_TASK_ROUTES = {
     "modules.ai.tasks.*": {"queue": "ai"},
     "modules.voice.tasks.*": {"queue": "voice"},
     "shared.events.tasks.*": {"queue": "maintenance"},
+}
+
+# Phase 2 (60): real beat schedule, Asia/Tehran wall-clock.
+# With DatabaseScheduler, materialize rows via `manage.py seed_periodic_tasks`;
+# the dict below is also honoured by the default PersistentScheduler.
+from celery.schedules import crontab as _crontab
+
+CELERY_BEAT_SCHEDULE = {
+    "notifications-morning": {
+        "task": "modules.notifications.tasks.generate_notifications",
+        "schedule": _crontab(hour=8, minute=0),
+    },
+    "notifications-evening": {
+        "task": "modules.notifications.tasks.generate_notifications",
+        "schedule": _crontab(hour=20, minute=0),
+    },
+    "daily-summary-nightly": {
+        "task": "modules.notifications.tasks.daily_summary",
+        "schedule": _crontab(hour=0, minute=30),
+    },
+    "auto-archive-nightly": {
+        "task": "modules.notifications.tasks.auto_archive",
+        "schedule": _crontab(hour=1, minute=0),
+    },
+    "rollover-tasks-daily": {
+        "task": "modules.notifications.tasks.rollover_tasks",
+        "schedule": _crontab(hour=0, minute=5),
+    },
+    "generate-recurring-daily": {
+        "task": "modules.notifications.tasks.generate_recurring",
+        "schedule": _crontab(hour=6, minute=0),
+    },
+    "promote-habit-waitlist": {
+        "task": "modules.notifications.tasks.promote_habit_waitlist",
+        "schedule": _crontab(hour="*/6", minute=15),
+    },
+    # Phase 4 (59/61): default rules + morning digest bundling.
+    "automation-rules": {
+        "task": "modules.notifications.tasks.run_rules",
+        "schedule": _crontab(hour="7,13,19", minute=30),
+    },
+    "morning-digest": {
+        "task": "modules.notifications.tasks.morning_digest",
+        "schedule": _crontab(hour=8, minute=5),
+    },
 }
 
 # Redis Cache
@@ -422,6 +489,26 @@ structlog.configure(
     cache_logger_on_first_use=True,
 )
 
+# Phase 6 (69) hardening basics: security headers always on;
+# transport-security flags env-driven for local http vs HTTPS.
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+REFRESH_COOKIE_NAME = env("REFRESH_COOKIE_NAME")
+REFRESH_COOKIE_SECURE = env("REFRESH_COOKIE_SECURE")
+REFRESH_COOKIE_SAMESITE = env("REFRESH_COOKIE_SAMESITE")
+REFRESH_COOKIE_PATH = "/api/v1/"
+SESSION_COOKIE_SECURE = REFRESH_COOKIE_SECURE
+CSRF_COOKIE_SECURE = REFRESH_COOKIE_SECURE
+SECURE_SSL_REDIRECT = env("SECURE_SSL_REDIRECT")
+SECURE_HSTS_SECONDS = env("SECURE_HSTS_SECONDS")
+SECURE_HSTS_INCLUDE_SUBDOMAINS = SECURE_HSTS_SECONDS > 0
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
 # Feature flags
 FEATURE_AI_ENABLED = env("FEATURE_AI_ENABLED")
 FEATURE_VOICE_ENABLED = env("FEATURE_VOICE_ENABLED")
@@ -429,9 +516,20 @@ FEATURE_ANALYTICS_ENABLED = env("FEATURE_ANALYTICS_ENABLED")
 
 FRONTEND_URL = env("FRONTEND_URL")
 
+# AI / voice / attachment providers (see modules/ai, modules/voice,
+# shared/storage.py). Keys are read from env only; empty = not set.
+AI_PROVIDER = env("AI_PROVIDER")
+AI_MODEL = env("AI_MODEL")
+OPENAI_API_KEY = env("OPENAI_API_KEY")
+OPENAI_BASE_URL = env("OPENAI_BASE_URL")
+ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY")
+ANTHROPIC_BASE_URL = env("ANTHROPIC_BASE_URL")
+VOICE_STT_PROVIDER = env("VOICE_STT_PROVIDER")
+ATTACHMENTS_STORAGE_BACKEND = env("ATTACHMENTS_STORAGE_BACKEND")
+
 # Application specific settings
 PERSONAL_OS = {
-    "FUNCTIONAL_CURRENCY": "USD",
+    "FUNCTIONAL_CURRENCY": "IRR",
     "DEFAULT_TIMEZONE": "UTC",
     "MAX_FILE_SIZE_MB": 50,
     "ALLOWED_FILE_TYPES": [

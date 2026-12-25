@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
@@ -10,10 +9,18 @@ import '../../../core/design_system/components/surfaces.dart';
 import '../../../core/design_system/tokens.dart';
 import '../../../core/design_system/typography.dart';
 import '../../../core/errors/error_copy.dart';
+import '../../boards/presentation/board_widgets.dart';
 import '../domain/goal.dart';
 import 'goals_controller.dart';
 import 'goals_forms.dart';
 import 'goals_labels.dart';
+import '../../../core/utils/jalali.dart';
+import '../../relations/domain/relations.dart';
+import '../../phase3/presentation/phase3_sections.dart';
+import '../../finance/presentation/transactions_section.dart';
+import '../../planner/presentation/tasks_page.dart';
+import '../../relations/presentation/direct_add.dart';
+import '../../relations/presentation/related_panel.dart';
 
 class GoalDetailPage extends ConsumerStatefulWidget {
   const GoalDetailPage({super.key, required this.goalId});
@@ -67,6 +74,7 @@ class _GoalDetailPageState extends ConsumerState<GoalDetailPage> {
                 child: SkeletonBlock(height: 320),
               ),
               onRetry: () => ref.invalidate(goalDetailProvider(widget.goalId)),
+              scrollableError: true,
               builder: (data) => LayoutBuilder(
                 builder: (context, constraints) {
                   final wide = constraints.maxWidth >= 900;
@@ -75,20 +83,41 @@ class _GoalDetailPageState extends ConsumerState<GoalDetailPage> {
                     progress: data.progress,
                     onAction: (action) => _run(data.goal, action),
                   );
-                  final keyResults = _KeyResultsPanel(goalId: data.goal.id, keyResults: data.keyResults);
-                  final milestones = _MilestonesPanel(goalId: data.goal.id, milestones: data.milestones);
+                  final keyResults = _KeyResultsPanel(
+                      goalId: data.goal.id, keyResults: data.keyResults);
+                  final milestones = _MilestonesPanel(
+                      goalId: data.goal.id, milestones: data.milestones);
+                  final relations = RelationsSection(
+                    entityType: EntityTypes.goal,
+                    entityId: data.goal.id,
+                  );
+                  final directAdd = _GoalDirectAdd(goal: data.goal);
                   return SingleChildScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     child: wide
                         ? Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(flex: 5, child: overview),
+                              Expanded(
+                                flex: 5,
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    overview,
+                                    const SizedBox(height: Space.md),
+                                    directAdd,
+                                    const SizedBox(height: Space.md),
+                                    relations,
+                                  ],
+                                ),
+                              ),
                               const SizedBox(width: Space.lg),
                               Expanded(
                                 flex: 6,
                                 child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
                                   children: [
                                     keyResults,
                                     const SizedBox(height: Space.md),
@@ -103,9 +132,13 @@ class _GoalDetailPageState extends ConsumerState<GoalDetailPage> {
                             children: [
                               overview,
                               const SizedBox(height: Space.md),
+                              directAdd,
+                              const SizedBox(height: Space.md),
                               keyResults,
                               const SizedBox(height: Space.md),
                               milestones,
+                              const SizedBox(height: Space.md),
+                              relations,
                             ],
                           ),
                   );
@@ -141,7 +174,8 @@ class _Meta extends StatelessWidget {
 }
 
 class _GoalOverview extends StatelessWidget {
-  const _GoalOverview({required this.goal, required this.progress, required this.onAction});
+  const _GoalOverview(
+      {required this.goal, required this.progress, required this.onAction});
 
   final Goal goal;
   final GoalProgress? progress;
@@ -162,28 +196,56 @@ class _GoalOverview extends StatelessWidget {
             spacing: Space.xs,
             runSpacing: Space.xs,
             children: [
-              AppBadge(label: goalStatusLabel(l10n, goal.status), tone: goalStatusTone(goal.status)),
+              AppBadge(
+                  label: goalStatusLabel(l10n, goal.status),
+                  tone: goalStatusTone(goal.status)),
               AppBadge(label: goalTypeLabel(l10n, goal.goalType)),
+              AreaChip(
+                  areaId: goal.areaId,
+                  areaName: goal.areaName,
+                  areaColor: goal.areaColor),
             ],
           ),
+          if (goal.rollup != null) ...[
+            const SizedBox(height: Space.sm),
+            RollupChips(rollup: goal.rollup),
+          ],
           const SizedBox(height: Space.sm),
           Text(goal.title, style: t.pageTitle),
+          if (goal.outcome.isNotEmpty) ...[
+            const SizedBox(height: Space.sm),
+            Text('${l10n.p2Outcome}: ${goal.outcome}', style: t.body),
+          ],
+          const SizedBox(height: Space.sm),
+          MoneyStrip(
+            spent: goal.rollup?.spentAmount,
+            budget: goal.rollup?.budgetAmount,
+            currency: goal.rollup?.currencyCode,
+          ),
           if (goal.description.isNotEmpty) ...[
             const SizedBox(height: Space.sm),
             Text(goal.description, style: t.body),
           ],
-          if (goal.startDate != null || goal.targetDate != null || goal.completedAt != null) ...[
+          if (goal.startDate != null ||
+              goal.targetDate != null ||
+              goal.completedAt != null) ...[
             const SizedBox(height: Space.md),
             Wrap(
               spacing: Space.lg,
               runSpacing: Space.sm,
               children: [
                 if (goal.startDate != null)
-                  _Meta(label: l10n.goalsStartDateLabel, value: DateFormat.yMMMd(locale).format(goal.startDate!)),
+                  _Meta(
+                      label: l10n.goalsStartDateLabel,
+                      value: formatAppDate(goal.startDate!, locale)),
                 if (goal.targetDate != null)
-                  _Meta(label: l10n.goalsTargetDateLabel, value: DateFormat.yMMMd(locale).format(goal.targetDate!)),
+                  _Meta(
+                      label: l10n.goalsTargetDateLabel,
+                      value: formatAppDate(goal.targetDate!, locale)),
                 if (goal.completedAt != null)
-                  _Meta(label: l10n.goalStatusCompleted, value: DateFormat.yMMMd(locale).format(goal.completedAt!)),
+                  _Meta(
+                      label: l10n.goalStatusCompleted,
+                      value: formatAppDate(goal.completedAt!, locale)),
               ],
             ),
           ],
@@ -199,7 +261,8 @@ class _GoalOverview extends StatelessWidget {
             const SizedBox(height: Space.xs),
             GoalProgressBar(progress: p),
             const SizedBox(height: Space.xs),
-            Text(l10n.goalsProgressSummary(p.completed, p.total), style: t.caption),
+            Text(l10n.goalsProgressSummary(p.completed, p.total),
+                style: t.caption),
           ],
           const SizedBox(height: Space.lg),
           Wrap(
@@ -207,7 +270,8 @@ class _GoalOverview extends StatelessWidget {
             runSpacing: Space.sm,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (goal.status == GoalStatus.notStarted || goal.status == GoalStatus.onHold)
+              if (goal.status == GoalStatus.notStarted ||
+                  goal.status == GoalStatus.onHold)
                 AppButton(
                   label: l10n.goalsStartAction,
                   icon: Icons.play_arrow_rounded,
@@ -268,7 +332,8 @@ class _KeyResultsPanel extends StatelessWidget {
         AppIconButton(
           icon: Icons.add_rounded,
           tooltip: l10n.goalsKeyResultAdd,
-          onPressed: () => showGoalsSheet(context, KeyResultForm(goalId: goalId)),
+          onPressed: () =>
+              showGoalsSheet(context, KeyResultForm(goalId: goalId)),
         ),
       ],
       child: Column(
@@ -307,9 +372,14 @@ class _KeyResultTile extends ConsumerWidget {
       confirmLabel: l10n.delete,
     );
     if (!ok || !context.mounted) return;
-    final error = await deleteKeyResult(ref, goalId: goalId, keyResultId: keyResult.id);
+    final error =
+        await deleteKeyResult(ref, goalId: goalId, keyResultId: keyResult.id);
     if (!context.mounted) return;
-    showGoalsSnack(context, error == null ? l10n.goalsKeyResultDeleted : localizedErrorMessage(l10n, error));
+    showGoalsSnack(
+        context,
+        error == null
+            ? l10n.goalsKeyResultDeleted
+            : localizedErrorMessage(l10n, error));
   }
 
   @override
@@ -317,7 +387,8 @@ class _KeyResultTile extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final t = context.type;
     final kr = keyResult;
-    final target = '${formatMetric(kr.targetValue)}${kr.unit.isEmpty ? '' : ' ${kr.unit}'}';
+    final target =
+        '${formatMetric(kr.targetValue)}${kr.unit.isEmpty ? '' : ' ${kr.unit}'}';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: Space.sm),
       child: Column(
@@ -330,7 +401,10 @@ class _KeyResultTile extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(kr.title, style: t.heading, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    Text(kr.title,
+                        style: t.heading,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis),
                     if (kr.description.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(kr.description, style: t.bodySecondary),
@@ -341,7 +415,8 @@ class _KeyResultTile extends ConsumerWidget {
               AppIconButton(
                 icon: Icons.edit_outlined,
                 tooltip: l10n.goalsKeyResultEdit,
-                onPressed: () => showGoalsSheet(context, KeyResultForm(goalId: goalId, existing: kr)),
+                onPressed: () => showGoalsSheet(
+                    context, KeyResultForm(goalId: goalId, existing: kr)),
               ),
               AppIconButton(
                 icon: Icons.delete_outline_rounded,
@@ -366,11 +441,24 @@ class _KeyResultTile extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: Space.sm),
-          AppButton(
-            label: l10n.goalsKeyResultProgressTitle,
-            variant: AppButtonVariant.secondary,
-            icon: Icons.trending_up_rounded,
-            onPressed: () => showGoalsSheet(context, KeyResultProgressForm(goalId: goalId, keyResult: kr)),
+          Wrap(
+            spacing: Space.sm,
+            runSpacing: Space.sm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              AppButton(
+                label: l10n.goalsKeyResultProgressTitle,
+                variant: AppButtonVariant.secondary,
+                icon: Icons.trending_up_rounded,
+                onPressed: () => showGoalsSheet(context,
+                    KeyResultProgressForm(goalId: goalId, keyResult: kr)),
+              ),
+              KrCheckinButton(
+                keyResultId: kr.id,
+                title: kr.title,
+                currentValue: kr.currentValue,
+              ),
+            ],
           ),
         ],
       ),
@@ -394,7 +482,8 @@ class _MilestonesPanel extends StatelessWidget {
         AppIconButton(
           icon: Icons.add_rounded,
           tooltip: l10n.goalsMilestoneAdd,
-          onPressed: () => showGoalsSheet(context, MilestoneForm(goalId: goalId)),
+          onPressed: () =>
+              showGoalsSheet(context, MilestoneForm(goalId: goalId)),
         ),
       ],
       child: Column(
@@ -426,9 +515,14 @@ class _MilestoneTile extends ConsumerWidget {
 
   Future<void> _complete(BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context);
-    final error = await completeMilestone(ref, goalId: goalId, milestoneId: milestone.id);
+    final error =
+        await completeMilestone(ref, goalId: goalId, milestoneId: milestone.id);
     if (!context.mounted) return;
-    showGoalsSnack(context, error == null ? l10n.goalsMilestoneCompleted : localizedErrorMessage(l10n, error));
+    showGoalsSnack(
+        context,
+        error == null
+            ? l10n.goalsMilestoneCompleted
+            : localizedErrorMessage(l10n, error));
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
@@ -440,9 +534,14 @@ class _MilestoneTile extends ConsumerWidget {
       confirmLabel: l10n.delete,
     );
     if (!ok || !context.mounted) return;
-    final error = await deleteMilestone(ref, goalId: goalId, milestoneId: milestone.id);
+    final error =
+        await deleteMilestone(ref, goalId: goalId, milestoneId: milestone.id);
     if (!context.mounted) return;
-    showGoalsSnack(context, error == null ? l10n.goalsMilestoneDeleted : localizedErrorMessage(l10n, error));
+    showGoalsSnack(
+        context,
+        error == null
+            ? l10n.goalsMilestoneDeleted
+            : localizedErrorMessage(l10n, error));
   }
 
   @override
@@ -464,7 +563,10 @@ class _MilestoneTile extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(m.title, style: t.heading, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    Text(m.title,
+                        style: t.heading,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis),
                     if (m.description.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(m.description, style: t.bodySecondary),
@@ -475,7 +577,8 @@ class _MilestoneTile extends ConsumerWidget {
               AppIconButton(
                 icon: Icons.edit_outlined,
                 tooltip: l10n.goalsMilestoneEdit,
-                onPressed: () => showGoalsSheet(context, MilestoneForm(goalId: goalId, existing: m)),
+                onPressed: () => showGoalsSheet(
+                    context, MilestoneForm(goalId: goalId, existing: m)),
               ),
               AppIconButton(
                 icon: Icons.delete_outline_rounded,
@@ -491,10 +594,12 @@ class _MilestoneTile extends ConsumerWidget {
             runSpacing: Space.xs,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              AppBadge(label: milestoneStatusLabel(l10n, m.status), tone: milestoneStatusTone(m.status)),
+              AppBadge(
+                  label: milestoneStatusLabel(l10n, m.status),
+                  tone: milestoneStatusTone(m.status)),
               if (m.dueDate != null)
                 Text(
-                  '${l10n.goalsMilestoneDueLabel}: ${DateFormat.yMMMd(locale).format(m.dueDate!)}',
+                  '${l10n.goalsMilestoneDueLabel}: ${formatAppDate(m.dueDate!, locale)}',
                   style: t.caption,
                 ),
             ],
@@ -508,6 +613,61 @@ class _MilestoneTile extends ConsumerWidget {
               onPressed: () => _complete(context, ref),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Direct-add from the goal: task / note / transaction prefilled
+/// and linked to this goal (and its area/project).
+class _GoalDirectAdd extends ConsumerWidget {
+  const _GoalDirectAdd({required this.goal});
+
+  final Goal goal;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final goalRef =
+        EntityRef(type: EntityTypes.goal, id: goal.id, title: goal.title);
+    return AppPanel(
+      title: l10n.hubQuickAdd,
+      child: Wrap(
+        spacing: Space.sm,
+        runSpacing: Space.sm,
+        children: [
+          AppButton(
+            label: l10n.directAddTask,
+            icon: Icons.add_task_rounded,
+            variant: AppButtonVariant.secondary,
+            onPressed: () => showTaskEditor(context, ref,
+                initialAreaId: goal.areaId,
+                initialGoal: goalRef,
+                initialProject: goal.projectId == null
+                    ? null
+                    : EntityRef(
+                        type: EntityTypes.project,
+                        id: goal.projectId!,
+                        title: '')),
+          ),
+          AppButton(
+            label: l10n.directAddNote,
+            icon: Icons.note_add_outlined,
+            variant: AppButtonVariant.secondary,
+            onPressed: () => showDirectAddNote(context, ref,
+                areaId: goal.areaId,
+                goalId: goal.id,
+                parentType: EntityTypes.goal,
+                parentId: goal.id),
+          ),
+          AppButton(
+            label: l10n.directAddTransaction,
+            icon: Icons.account_balance_wallet_outlined,
+            variant: AppButtonVariant.secondary,
+            onPressed: () => showTransactionEditor(context, ref,
+                initialAreaId: goal.areaId, initialGoal: goalRef),
+          ),
         ],
       ),
     );

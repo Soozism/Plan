@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../../app/widgets/orbit_composer.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
 import '../../../core/design_system/components/async_region.dart';
@@ -14,9 +15,15 @@ import '../../../core/design_system/typography.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/errors/error_copy.dart';
 import '../data/people_repository.dart';
+import '../../boards/domain/boards.dart';
+import '../../boards/presentation/board_widgets.dart';
+import '../../boards/presentation/module_boards.dart';
 import '../domain/contact.dart';
 import 'people_controller.dart';
 import 'people_labels.dart';
+import '../../relations/presentation/area_widgets.dart';
+import '../../relations/presentation/entity_picker.dart';
+import '../../relations/presentation/related_panel.dart';
 
 class PeoplePage extends ConsumerStatefulWidget {
   const PeoplePage({super.key});
@@ -29,6 +36,8 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
   final _search = TextEditingController();
   Timer? _debounce;
   ContactFilter _filter = ContactFilter.all;
+  String? _areaId;
+  ViewLayout _layout = ViewLayout.list;
 
   @override
   void dispose() {
@@ -42,6 +51,7 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
           ContactQuery(
             search: _search.text.trim().isEmpty ? null : _search.text.trim(),
             filter: _filter,
+            areaId: _areaId,
           ),
         );
   }
@@ -60,10 +70,17 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
         surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(borderRadius: Radii.allLg),
         title: Text(l10n.peopleDeleteTitle, style: ctx.type.sectionTitle),
-        content: Text(l10n.peopleDeleteBody(contact.name), style: ctx.type.bodySecondary),
+        content: Text(l10n.peopleDeleteBody(contact.name),
+            style: ctx.type.bodySecondary),
         actions: [
-          AppButton(label: l10n.cancel, variant: AppButtonVariant.ghost, onPressed: () => Navigator.of(ctx).pop(false)),
-          AppButton(label: l10n.delete, variant: AppButtonVariant.danger, onPressed: () => Navigator.of(ctx).pop(true)),
+          AppButton(
+              label: l10n.cancel,
+              variant: AppButtonVariant.ghost,
+              onPressed: () => Navigator.of(ctx).pop(false)),
+          AppButton(
+              label: l10n.delete,
+              variant: AppButtonVariant.danger,
+              onPressed: () => Navigator.of(ctx).pop(true)),
         ],
       ),
     );
@@ -75,7 +92,10 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
       return;
     }
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(error == null ? l10n.peopleDeleted : localizedErrorMessage(l10n, error))),
+      SnackBar(
+          content: Text(error == null
+              ? l10n.peopleDeleted
+              : localizedErrorMessage(l10n, error))),
     );
   }
 
@@ -85,13 +105,17 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
     if (!mounted) {
       return;
     }
-    final done = archived ? l10n.peopleArchivedToast : l10n.peopleUnarchivedToast;
+    final done =
+        archived ? l10n.peopleArchivedToast : l10n.peopleUnarchivedToast;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(error == null ? done : localizedErrorMessage(l10n, error))),
+      SnackBar(
+          content:
+              Text(error == null ? done : localizedErrorMessage(l10n, error))),
     );
   }
 
-  String _filterLabel(AppLocalizations l10n, ContactFilter filter) => switch (filter) {
+  String _filterLabel(AppLocalizations l10n, ContactFilter filter) =>
+      switch (filter) {
         ContactFilter.all => l10n.peopleFilterAll,
         ContactFilter.favorites => l10n.peopleFilterFavorites,
         ContactFilter.archived => l10n.peopleFilterArchived,
@@ -101,7 +125,8 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final people = ref.watch(peopleControllerProvider);
-    final hasFilters = _search.text.trim().isNotEmpty || _filter != ContactFilter.all;
+    final hasFilters =
+        _search.text.trim().isNotEmpty || _filter != ContactFilter.all;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -111,11 +136,25 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
           subtitle: l10n.peopleSubtitle,
           actions: [
             AppButton(
+              label: l10n.p3ContactGroups,
+              icon: Icons.groups_outlined,
+              variant: AppButtonVariant.secondary,
+              onPressed: () => context.go('/people/groups'),
+            ),
+            AppButton(
               label: l10n.peopleNew,
               icon: Icons.person_add_alt_1_rounded,
-              onPressed: () => showContactEditor(context, ref),
+              onPressed: () => showOrbitComposer(context, ref, initialKind: OrbitKind.person),
             ),
           ],
+        ),
+        const SizedBox(height: Space.md),
+        AreaFilterChips(
+          selectedAreaId: _areaId,
+          onChanged: (areaId) {
+            setState(() => _areaId = areaId);
+            _apply();
+          },
         ),
         const SizedBox(height: Space.md),
         Wrap(
@@ -152,7 +191,9 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
                     child: Row(
                       children: [
                         Icon(
-                          _filter == value ? Icons.check_rounded : Icons.label_outline_rounded,
+                          _filter == value
+                              ? Icons.check_rounded
+                              : Icons.label_outline_rounded,
                           size: 15,
                           color: ctx.colors.textSecondary,
                         ),
@@ -173,9 +214,11 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.filter_list_rounded, size: 15, color: context.colors.textSecondary),
+                    Icon(Icons.filter_list_rounded,
+                        size: 15, color: context.colors.textSecondary),
                     const SizedBox(width: Space.xs),
-                    Text(_filterLabel(l10n, _filter), style: context.type.bodySecondary),
+                    Text(_filterLabel(l10n, _filter),
+                        style: context.type.bodySecondary),
                   ],
                 ),
               ),
@@ -183,56 +226,79 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
           ],
         ),
         const SizedBox(height: Space.md),
-        Expanded(
-          child: AppPanel(
-            flush: true,
-            child: AsyncRegion<PeopleListState>(
-              value: people,
-              loading: const Padding(padding: EdgeInsets.all(Space.lg), child: SkeletonRows(rows: 6)),
-              isEmpty: (s) => s.items.isEmpty,
-              empty: EmptyState(
-                title: hasFilters ? l10n.peopleEmptyFilteredTitle : l10n.peopleEmptyTitle,
-                body: hasFilters ? l10n.peopleEmptyFilteredBody : l10n.peopleEmptyBody,
-                icon: hasFilters ? Icons.search_off_rounded : Icons.people_outline_rounded,
-                action: hasFilters
-                    ? AppButton(
-                        label: l10n.peopleClearFilters,
-                        variant: AppButtonVariant.secondary,
-                        onPressed: () {
-                          _search.clear();
-                          setState(() => _filter = ContactFilter.all);
-                          _apply();
-                        },
-                      )
-                    : AppButton(
-                        label: l10n.peopleNew,
-                        icon: Icons.person_add_alt_1_rounded,
-                        onPressed: () => showContactEditor(context, ref),
-                      ),
-              ),
-              onRetry: () => ref.read(peopleControllerProvider.notifier).refresh(),
-              builder: (s) => RefreshIndicator(
-                onRefresh: () => ref.read(peopleControllerProvider.notifier).refresh(),
-                child: ListView.separated(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  itemCount: s.items.length,
-                  separatorBuilder: (ctx, _) => Divider(height: 1, color: ctx.colors.divider),
-                  itemBuilder: (context, index) {
-                    final contact = s.items[index];
-                    return _ContactRow(
-                      contact: contact,
-                      onTap: () => context.go('/people/${contact.id}'),
-                      onEdit: () => showContactEditor(context, ref, contact: contact),
-                      onArchive: () => _setArchived(contact, archived: true),
-                      onUnarchive: () => _setArchived(contact, archived: false),
-                      onDelete: () => _delete(contact),
-                    );
-                  },
+        ViewSwitcherBar(
+          module: 'people',
+          layout: _layout,
+          groupBy: 'cadence_status',
+          onLayoutChanged: (v) => setState(() => _layout = v),
+        ),
+        const SizedBox(height: Space.md),
+        if (_layout == ViewLayout.board)
+          const Expanded(child: PeopleCadenceBoard())
+        else
+          Expanded(
+            child: AppPanel(
+              flush: true,
+              child: AsyncRegion<PeopleListState>(
+                value: people,
+                loading: const Padding(
+                    padding: EdgeInsets.all(Space.lg),
+                    child: SkeletonRows(rows: 6)),
+                isEmpty: (s) => s.items.isEmpty,
+                empty: EmptyState(
+                  title: hasFilters
+                      ? l10n.peopleEmptyFilteredTitle
+                      : l10n.peopleEmptyTitle,
+                  body: hasFilters
+                      ? l10n.peopleEmptyFilteredBody
+                      : l10n.peopleEmptyBody,
+                  icon: hasFilters
+                      ? Icons.search_off_rounded
+                      : Icons.people_outline_rounded,
+                  action: hasFilters
+                      ? AppButton(
+                          label: l10n.peopleClearFilters,
+                          variant: AppButtonVariant.secondary,
+                          onPressed: () {
+                            _search.clear();
+                            setState(() => _filter = ContactFilter.all);
+                            _apply();
+                          },
+                        )
+                      : AppButton(
+                          label: l10n.peopleNew,
+                          icon: Icons.person_add_alt_1_rounded,
+                          onPressed: () => showOrbitComposer(context, ref, initialKind: OrbitKind.person),
+                        ),
+                ),
+                onRetry: () =>
+                    ref.read(peopleControllerProvider.notifier).refresh(),
+                builder: (s) => RefreshIndicator(
+                  onRefresh: () =>
+                      ref.read(peopleControllerProvider.notifier).refresh(),
+                  child: ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    itemCount: s.items.length,
+                    separatorBuilder: (ctx, _) =>
+                        Divider(height: 1, color: ctx.colors.divider),
+                    itemBuilder: (context, index) {
+                      final contact = s.items[index];
+                      return _ContactRow(
+                        contact: contact,
+                        onTap: () => context.go('/people/${contact.id}'),
+                        onEdit: () =>
+                            showContactEditor(context, ref, contact: contact),
+                        onArchive: () => _setArchived(contact, archived: true),
+                        onUnarchive: () =>
+                            _setArchived(contact, archived: false),
+                        onDelete: () => _delete(contact),
+                      );
+                    },
+                  ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -262,12 +328,15 @@ class _ContactRow extends StatelessWidget {
     final t = context.type;
     final contact = this.contact;
     final name = contact.name.isEmpty ? l10n.peopleUnnamed : contact.name;
-    final reach = [contact.email, contact.phone].where((v) => v.trim().isNotEmpty).join(' · ');
+    final reach = [contact.email, contact.phone]
+        .where((v) => v.trim().isNotEmpty)
+        .join(' · ');
 
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
+        padding: const EdgeInsets.symmetric(
+            horizontal: Space.lg, vertical: Space.md),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -283,7 +352,10 @@ class _ContactRow extends StatelessWidget {
                   Row(
                     children: [
                       Flexible(
-                        child: Text(name, style: t.heading, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        child: Text(name,
+                            style: t.heading,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
                       ),
                       if (contact.isFavorite) ...[
                         const SizedBox(width: Space.xs),
@@ -293,7 +365,10 @@ class _ContactRow extends StatelessWidget {
                   ),
                   if (reach.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    Text(reach, style: t.bodySecondary, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(reach,
+                        style: t.bodySecondary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
                   ],
                   const SizedBox(height: Space.sm),
                   Wrap(
@@ -301,13 +376,25 @@ class _ContactRow extends StatelessWidget {
                     runSpacing: Space.xs,
                     children: [
                       AppBadge(
-                        label: relationshipTypeLabel(l10n, contact.relationshipType),
+                        label: relationshipTypeLabel(
+                            l10n, contact.relationshipType),
                         tone: relationshipTypeTone(contact.relationshipType),
                       ),
                       if (contact.isArchived)
-                        AppBadge(label: l10n.peopleArchivedBadge, tone: BadgeTone.neutral, icon: Icons.archive_outlined),
+                        AppBadge(
+                            label: l10n.peopleArchivedBadge,
+                            tone: BadgeTone.neutral,
+                            icon: Icons.archive_outlined),
+                      AreaChip(
+                          areaId: contact.areaId,
+                          areaName: contact.areaName,
+                          areaColor: contact.areaColor),
                     ],
                   ),
+                  if (contact.rollup != null) ...[
+                    const SizedBox(height: Space.sm),
+                    RollupChips(rollup: contact.rollup),
+                  ],
                 ],
               ),
             ),
@@ -317,7 +404,8 @@ class _ContactRow extends StatelessWidget {
               color: c.surfaceRaised,
               surfaceTintColor: Colors.transparent,
               position: PopupMenuPosition.under,
-              icon: Icon(Icons.more_horiz_rounded, size: 18, color: c.textTertiary),
+              icon: Icon(Icons.more_horiz_rounded,
+                  size: 18, color: c.textTertiary),
               onSelected: (v) {
                 switch (v) {
                   case 'edit':
@@ -333,10 +421,14 @@ class _ContactRow extends StatelessWidget {
               itemBuilder: (ctx) => [
                 _menuItem(ctx, 'edit', Icons.edit_outlined, l10n.peopleEdit),
                 if (contact.isArchived)
-                  _menuItem(ctx, 'unarchive', Icons.unarchive_outlined, l10n.peopleUnarchiveAction)
+                  _menuItem(ctx, 'unarchive', Icons.unarchive_outlined,
+                      l10n.peopleUnarchiveAction)
                 else
-                  _menuItem(ctx, 'archive', Icons.archive_outlined, l10n.peopleArchiveAction),
-                _menuItem(ctx, 'delete', Icons.delete_outline_rounded, l10n.delete, danger: true),
+                  _menuItem(ctx, 'archive', Icons.archive_outlined,
+                      l10n.peopleArchiveAction),
+                _menuItem(
+                    ctx, 'delete', Icons.delete_outline_rounded, l10n.delete,
+                    danger: true),
               ],
             ),
           ],
@@ -361,16 +453,18 @@ PopupMenuItem<String> _menuItem(
       children: [
         Icon(icon, size: 15, color: danger ? c.error : c.textSecondary),
         const SizedBox(width: Space.sm),
-        Text(label, style: context.type.body.copyWith(color: danger ? c.error : null)),
+        Text(label,
+            style: context.type.body.copyWith(color: danger ? c.error : null)),
       ],
     ),
   );
 }
 
 /// Create/edit contact dialog. Desktop: dialog; compact: bottom sheet.
-Future<void> showContactEditor(BuildContext context, WidgetRef ref, {Contact? contact}) {
+Future<void> showContactEditor(BuildContext context, WidgetRef ref,
+    {Contact? contact, String? initialAreaId}) {
   final compact = Breakpoints.of(MediaQuery.sizeOf(context).width).isCompact;
-  final body = _ContactEditor(contact: contact);
+  final body = _ContactEditor(contact: contact, initialAreaId: initialAreaId);
   if (compact) {
     return showModalBottomSheet<void>(
       context: context,
@@ -383,7 +477,8 @@ Future<void> showContactEditor(BuildContext context, WidgetRef ref, {Contact? co
             color: ctx.colors.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
           ),
-          child: SafeArea(top: false, child: SingleChildScrollView(child: body)),
+          child:
+              SafeArea(top: false, child: SingleChildScrollView(child: body)),
         ),
       ),
     );
@@ -403,9 +498,10 @@ Future<void> showContactEditor(BuildContext context, WidgetRef ref, {Contact? co
 }
 
 class _ContactEditor extends ConsumerStatefulWidget {
-  const _ContactEditor({this.contact});
+  const _ContactEditor({this.contact, this.initialAreaId});
 
   final Contact? contact;
+  final String? initialAreaId;
 
   @override
   ConsumerState<_ContactEditor> createState() => _ContactEditorState();
@@ -417,8 +513,13 @@ class _ContactEditorState extends ConsumerState<_ContactEditor> {
   late final TextEditingController _email;
   late final TextEditingController _phone;
   late final TextEditingController _notes;
+  late final TextEditingController _cadence;
   late RelationshipType _relationship;
   late bool _favorite;
+  String? _areaId;
+  String? _areaName;
+  String? _areaColor;
+  List<String> _tagIds = const [];
   bool _saving = false;
   AppError? _error;
 
@@ -431,8 +532,14 @@ class _ContactEditorState extends ConsumerState<_ContactEditor> {
     _email = TextEditingController(text: contact?.email ?? '');
     _phone = TextEditingController(text: contact?.phone ?? '');
     _notes = TextEditingController(text: contact?.notes ?? '');
+    _cadence =
+        TextEditingController(text: contact?.cadenceDays?.toString() ?? '');
     _relationship = contact?.relationshipType ?? RelationshipType.other;
     _favorite = contact?.isFavorite ?? false;
+    _areaId = contact?.areaId ?? widget.initialAreaId;
+    _areaName = contact?.areaName;
+    _areaColor = contact?.areaColor;
+    _tagIds = List.of(contact?.tagIds ?? const []);
   }
 
   @override
@@ -442,6 +549,7 @@ class _ContactEditorState extends ConsumerState<_ContactEditor> {
     _email.dispose();
     _phone.dispose();
     _notes.dispose();
+    _cadence.dispose();
     super.dispose();
   }
 
@@ -489,6 +597,9 @@ class _ContactEditorState extends ConsumerState<_ContactEditor> {
         description: existing?.description ?? '',
         notes: _notes.text,
         isFavorite: _favorite,
+        areaId: _areaId,
+        tagIds: _tagIds,
+        cadenceDays: int.tryParse(_cadence.text.trim()),
       ),
     );
     if (!mounted) {
@@ -498,7 +609,9 @@ class _ContactEditorState extends ConsumerState<_ContactEditor> {
       final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.of(context).pop();
       messenger?.showSnackBar(
-        SnackBar(content: Text(existing == null ? l10n.peopleCreated : l10n.peopleSaved)),
+        SnackBar(
+            content:
+                Text(existing == null ? l10n.peopleCreated : l10n.peopleSaved)),
       );
     } else {
       setState(() {
@@ -523,13 +636,20 @@ class _ContactEditorState extends ConsumerState<_ContactEditor> {
         children: [
           Row(
             children: [
-              Expanded(child: Text(isEdit ? l10n.peopleEdit : l10n.peopleNew, style: t.sectionTitle)),
-              AppIconButton(icon: Icons.close_rounded, tooltip: l10n.close, onPressed: () => Navigator.of(context).maybePop()),
+              Expanded(
+                  child: Text(isEdit ? l10n.peopleEdit : l10n.peopleNew,
+                      style: t.sectionTitle)),
+              AppIconButton(
+                  icon: Icons.close_rounded,
+                  tooltip: l10n.close,
+                  onPressed: () => Navigator.of(context).maybePop()),
             ],
           ),
           const SizedBox(height: Space.md),
           if (_error != null) ...[
-            AppNotice(message: localizedErrorMessage(l10n, _error!), tone: BadgeTone.error),
+            AppNotice(
+                message: localizedErrorMessage(l10n, _error!),
+                tone: BadgeTone.error),
             const SizedBox(height: Space.md),
           ],
           Row(
@@ -575,19 +695,48 @@ class _ContactEditorState extends ConsumerState<_ContactEditor> {
             style: t.body.copyWith(color: c.textPrimary),
             items: [
               for (final r in RelationshipType.values)
-                DropdownMenuItem(value: r, child: Text(relationshipTypeLabel(l10n, r))),
+                DropdownMenuItem(
+                    value: r, child: Text(relationshipTypeLabel(l10n, r))),
             ],
-            onChanged: _saving ? null : (v) => setState(() => _relationship = v ?? _relationship),
+            onChanged: _saving
+                ? null
+                : (v) => setState(() => _relationship = v ?? _relationship),
           ),
           const SizedBox(height: Space.md),
-          AppTextField(label: l10n.peopleNotesLabel, controller: _notes, maxLines: 3),
+          AppTextField(
+              label: l10n.peopleNotesLabel, controller: _notes, maxLines: 3),
+          const SizedBox(height: Space.md),
+          AppTextField(
+            label: l10n.p2Cadence,
+            controller: _cadence,
+            hint: '30',
+            keyboardType: TextInputType.number,
+          ),
+          const SizedBox(height: Space.md),
+          AreaSelectorField(
+            areaId: _areaId,
+            areaName: _areaName,
+            areaColor: _areaColor,
+            onChanged: (area) => setState(() {
+              _areaId = area?.id;
+              _areaName = area?.name;
+              _areaColor = area?.color;
+            }),
+          ),
+          const SizedBox(height: Space.md),
+          TagSelectorField(
+            tagIds: _tagIds,
+            onChanged: (ids) => setState(() => _tagIds = ids),
+          ),
           const SizedBox(height: Space.sm),
           Row(
             children: [
               Checkbox(
                 value: _favorite,
                 activeColor: c.accent,
-                onChanged: _saving ? null : (v) => setState(() => _favorite = v ?? false),
+                onChanged: _saving
+                    ? null
+                    : (v) => setState(() => _favorite = v ?? false),
               ),
               const SizedBox(width: Space.xs),
               Text(l10n.peopleFavoriteLabel, style: t.body),
@@ -600,7 +749,8 @@ class _ContactEditorState extends ConsumerState<_ContactEditor> {
               AppButton(
                 label: l10n.cancel,
                 variant: AppButtonVariant.ghost,
-                onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
+                onPressed:
+                    _saving ? null : () => Navigator.of(context).maybePop(),
               ),
               const SizedBox(width: Space.sm),
               AppButton(

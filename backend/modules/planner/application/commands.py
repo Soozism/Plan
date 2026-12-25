@@ -28,6 +28,14 @@ class CreateTaskCommand(Command):
     parent_task_id: Optional[uuid.UUID] = None
     tag_ids: List[uuid.UUID] = field(default_factory=list)
     category_id: Optional[uuid.UUID] = None
+    area_id: Optional[uuid.UUID] = None
+    # Link-backed relations (feature 5): habit/contact/note via Link.
+    habit_id: Optional[uuid.UUID] = None
+    contact_ids: Optional[List[uuid.UUID]] = None
+    note_ids: Optional[List[uuid.UUID]] = None
+    horizon: Optional[str] = None
+    milestone_id: Optional[uuid.UUID] = None
+    board_order: Optional[int] = None
 
 
 @dataclass
@@ -48,6 +56,13 @@ class UpdateTaskCommand(Command):
     parent_task_id: Optional[uuid.UUID] = None
     tag_ids: Optional[List[uuid.UUID]] = None
     category_id: Optional[uuid.UUID] = None
+    area_id: Optional[uuid.UUID] = None
+    habit_id: Optional[uuid.UUID] = None
+    contact_ids: Optional[List[uuid.UUID]] = None
+    note_ids: Optional[List[uuid.UUID]] = None
+    horizon: Optional[str] = None
+    milestone_id: Optional[uuid.UUID] = None
+    board_order: Optional[int] = None
     # Keys the client actually sent; a sent null clears the field,
     # an absent key leaves it untouched.
     fields_set: set = field(default_factory=set)
@@ -117,6 +132,7 @@ class CreateCalendarEventCommand(Command):
     reminder_minutes: List[int] = field(default_factory=list)
     task_id: Optional[uuid.UUID] = None
     habit_id: Optional[uuid.UUID] = None
+    area_id: Optional[uuid.UUID] = None
 
 
 @dataclass
@@ -138,6 +154,8 @@ class UpdateCalendarEventCommand(Command):
     recurrence_exceptions: Optional[List[datetime]] = None
     reminder_minutes: Optional[List[int]] = None
     task_id: Optional[uuid.UUID] = None
+    habit_id: Optional[uuid.UUID] = None
+    area_id: Optional[uuid.UUID] = None
     fields_set: set = field(default_factory=set)
 
 

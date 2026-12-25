@@ -21,7 +21,8 @@ class ProjectListState {
   final bool hasNext;
   final ProjectQuery query;
 
-  ProjectListState copyWith({List<Project>? items, int? total, int? page, bool? hasNext}) =>
+  ProjectListState copyWith(
+          {List<Project>? items, int? total, int? page, bool? hasNext}) =>
       ProjectListState(
         items: items ?? this.items,
         total: total ?? this.total,
@@ -69,10 +70,16 @@ class ProjectsController extends AsyncNotifier<ProjectListState> {
   Future<void> refresh() async {
     state = await AsyncValue.guard(() => _fetch(_query));
   }
+
+  String? get areaId => _query.areaId;
+
+  Future<void> setAreaFilter(String? areaId) =>
+      applyFilter(_query.copyWith(areaId: areaId, clearArea: areaId == null));
 }
 
 final projectsControllerProvider =
-    AsyncNotifierProvider<ProjectsController, ProjectListState>(ProjectsController.new);
+    AsyncNotifierProvider<ProjectsController, ProjectListState>(
+        ProjectsController.new);
 
 /// Everything the detail page renders: project, flat node list (hierarchy via
 /// `parentId`), server progress and milestones.
@@ -90,7 +97,8 @@ class ProjectDetailData {
   final ProjectProgress? progress;
 }
 
-final projectDetailProvider = FutureProvider.autoDispose.family<ProjectDetailData, String>((ref, projectId) async {
+final projectDetailProvider = FutureProvider.autoDispose
+    .family<ProjectDetailData, String>((ref, projectId) async {
   ref.watch(sessionEpochProvider);
   final repo = ref.read(projectsRepositoryProvider);
 
@@ -137,7 +145,8 @@ final projectDetailProvider = FutureProvider.autoDispose.family<ProjectDetailDat
 
 // Project mutations -----------------------------------------------------------
 
-Future<AppError?> saveProject(WidgetRef ref, {Project? existing, required ProjectDraft draft}) async {
+Future<AppError?> saveProject(WidgetRef ref,
+    {Project? existing, required ProjectDraft draft}) async {
   final repo = ref.read(projectsRepositoryProvider);
   final res = existing == null
       ? await repo.createProject(draft)
@@ -191,7 +200,9 @@ Future<AppError?> setNodeActive(
   required ProjectNode node,
   required bool active,
 }) async {
-  final res = await ref.read(projectsRepositoryProvider).updateNode(node.id, {'is_active': active});
+  final res = await ref
+      .read(projectsRepositoryProvider)
+      .updateNode(node.id, {'is_active': active});
   if (res.errorOrNull != null) return res.errorOrNull;
   ref.invalidate(projectDetailProvider(projectId));
   return null;
@@ -235,7 +246,9 @@ Future<AppError?> runMilestoneAction(
   required String milestoneId,
   required String action,
 }) async {
-  final res = await ref.read(projectsRepositoryProvider).runMilestoneAction(milestoneId, action);
+  final res = await ref
+      .read(projectsRepositoryProvider)
+      .runMilestoneAction(milestoneId, action);
   if (res.errorOrNull != null) return res.errorOrNull;
   ref.invalidate(projectDetailProvider(projectId));
   return null;
@@ -246,7 +259,8 @@ Future<AppError?> deleteMilestone(
   required String projectId,
   required String milestoneId,
 }) async {
-  final res = await ref.read(projectsRepositoryProvider).deleteMilestone(milestoneId);
+  final res =
+      await ref.read(projectsRepositoryProvider).deleteMilestone(milestoneId);
   if (res.errorOrNull != null) return res.errorOrNull;
   ref.invalidate(projectDetailProvider(projectId));
   return null;

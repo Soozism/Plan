@@ -13,15 +13,19 @@ class CreateProjectCommand(Command):
     owner_id: uuid.UUID
     title: str
     description: str = ""
+    outcome: str = ""
     status: ProjectStatus = ProjectStatus.IDEA
     priority: ProjectPriority = ProjectPriority.MEDIUM
     start_date: Optional[datetime] = None
     target_date: Optional[datetime] = None
     budget: Optional[float] = None
-    budget_currency: str = "USD"
+    budget_currency: str = "IRR"
     color: str = "#6366f1"
     icon: str = ""
     workflow_stages: List[str] = field(default_factory=lambda: ["backlog", "todo", "in_progress", "review", "done"])
+    area_id: Optional[uuid.UUID] = None
+    category_id: Optional[uuid.UUID] = None
+    tag_ids: Optional[List[uuid.UUID]] = None
 
 
 @dataclass
@@ -30,6 +34,7 @@ class UpdateProjectCommand(Command):
     owner_id: uuid.UUID
     title: Optional[str] = None
     description: Optional[str] = None
+    outcome: Optional[str] = None
     status: Optional[ProjectStatus] = None
     priority: Optional[ProjectPriority] = None
     start_date: Optional[datetime] = None
@@ -39,6 +44,10 @@ class UpdateProjectCommand(Command):
     color: Optional[str] = None
     icon: Optional[str] = None
     workflow_stages: Optional[List[str]] = None
+    area_id: Optional[uuid.UUID] = None
+    category_id: Optional[uuid.UUID] = None
+    tag_ids: Optional[List[uuid.UUID]] = None
+    fields_set: frozenset = frozenset()
 
 
 @dataclass
@@ -79,6 +88,7 @@ class UpdateProjectNodeCommand(Command):
     sort_order: Optional[int] = None
     workflow_stage: Optional[str] = None
     parent_id: Optional[uuid.UUID] = None
+    fields_set: frozenset = frozenset()
 
 
 @dataclass
@@ -113,6 +123,7 @@ class UpdateMilestoneCommand(Command):
     status: Optional[MilestoneStatus] = None
     due_date: Optional[datetime] = None
     project_node_id: Optional[uuid.UUID] = None
+    fields_set: frozenset = frozenset()
 
 
 @dataclass

@@ -17,6 +17,22 @@ router.register(r"interactions", InteractionViewSet, basename="interactions")
 router.register(r"availability", AvailabilityViewSet, basename="availability")
 router.register(r"summary", ContactSummaryViewSet, basename="summary")
 
+from modules.relations.interfaces.api.phase3_views import (
+    ContactGroupMembersView, ContactPersonEventsView, PeopleNetworkView,
+    PersonEventsView,
+)
+
 urlpatterns = [
+    # Phase 3 (48, 49).
+    path("person-events/", PersonEventsView.as_view(),
+         name="people-person-events"),
+    path("contacts/<uuid:pk>/person-events/",
+         ContactPersonEventsView.as_view(),
+         name="people-contact-person-events"),
+    path("contact-groups/<uuid:pk>/members/",
+         ContactGroupMembersView.as_view(),
+         name="people-contact-group-members"),
+    path("network-graph/", PeopleNetworkView.as_view(),
+         name="people-network-graph"),
     path("", include(router.urls)),
 ]

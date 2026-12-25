@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, date
 from typing import Optional, List
 import uuid
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models
 from django.utils import timezone
 from shared.database.repositories import BaseRepository
@@ -44,13 +45,22 @@ class ContactGroupRepository(BaseRepository):
     def get_by_id(self, group_id: uuid.UUID, owner_id: uuid.UUID, include_deleted: bool = False) -> Optional[ContactGroup]:
         qs = self.get_queryset(include_deleted)
         qs = qs.filter(owner_id=owner_id, id=group_id)
-        return qs.first()
+        try:
+            return qs.first()
+        except (DjangoValidationError, ValueError):
+            return None
 
     def get_for_contact(self, owner_id: uuid.UUID, contact_id: uuid.UUID) -> List[ContactGroup]:
-        return list(self.for_owner(owner_id).filter(members__contact_id=contact_id))
+        return list(
+            self.for_owner(owner_id)
+            .filter(members__contact_id=contact_id, members__is_deleted=False)
+            .distinct()
+        )
 
     def get_member_count(self, group_id: uuid.UUID) -> int:
-        return ContactGroupMember.objects.filter(group_id=group_id).count()
+        return ContactGroupMember.objects.filter(
+            group_id=group_id, is_deleted=False, contact__is_deleted=False
+        ).count()
 
 
 class AvailabilityRuleRepository(BaseRepository):
@@ -65,33 +75,38 @@ class AvailabilityRuleRepository(BaseRepository):
     def create(self, entity=None, **kwargs) -> AvailabilityRule:
         """Create availability rule from domain entity or kwargs."""
         if entity is not None and not kwargs:
-            # Handle domain entity with TimeRange
-            if hasattr(entity, 'time_range') and entity.time_range:
+            # Domain entity carries a TimeRange; the model has
+            # start_time/end_time columns. Copy every field explicitly:
+            # delegating with partial kwargs silently dropped
+            # availability_type / valid_from / valid_until / source.
+            if getattr(entity, 'time_range', None):
                 kwargs['start_time'] = entity.time_range.start.to_time()
                 kwargs['end_time'] = entity.time_range.end.to_time()
-            # Handle weekday field
-            if hasattr(entity, 'weekday'):
-                kwargs['weekday'] = entity.weekday
-            # Handle contact_id field
-            if hasattr(entity, 'contact_id'):
-                kwargs['contact_id'] = entity.contact_id
-            # Handle owner_id field
-            if hasattr(entity, 'owner_id'):
-                kwargs['owner_id'] = entity.owner_id
+            for field in ('weekday', 'contact_id', 'owner_id',
+                          'valid_from', 'valid_until'):
+                if hasattr(entity, field):
+                    kwargs[field] = getattr(entity, field)
+            for field in ('availability_type', 'source'):
+                value = getattr(entity, field, None)
+                if value is not None:
+                    kwargs[field] = getattr(value, 'value', value)
+            return self.model.objects.create(**kwargs)
         return super().create(entity, **kwargs)
 
-    def for_owner(self, owner, include_deleted: bool = False):
-        qs = super().for_owner(owner, include_deleted)
-        return qs.select_related("contact")
-
-    def get_for_contact(self, contact_id: uuid.UUID) -> List[AvailabilityRule]:
-        return list(self.model.objects.filter(contact_id=contact_id).order_by("weekday", "start_time"))
-
-    def get_by_id(self, rule_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[AvailabilityRule]:
-        qs = self.model.objects.filter(id=rule_id)
+    def get_for_contact(self, contact_id: uuid.UUID, owner_id: uuid.UUID = None) -> List[AvailabilityRule]:
+        qs = self.model.objects.filter(contact_id=contact_id, is_deleted=False)
         if owner_id:
             qs = qs.filter(owner_id=owner_id)
-        return qs.first()
+        return list(qs.order_by("weekday", "start_time"))
+
+    def get_by_id(self, rule_id: uuid.UUID, owner_id: uuid.UUID = None) -> Optional[AvailabilityRule]:
+        qs = self.model.objects.filter(id=rule_id, is_deleted=False)
+        if owner_id:
+            qs = qs.filter(owner_id=owner_id)
+        try:
+            return qs.first()
+        except (DjangoValidationError, ValueError):
+            return None
 
 
 class ContactEventRepository(BaseRepository):

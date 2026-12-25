@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional, List
 import uuid
-from django.db import transaction
+from django.db import models, transaction
 from shared.application.services import ApplicationService
 from shared.domain.exceptions import NotFoundError, ValidationError
 from modules.projects.domain.exceptions import (
@@ -32,10 +32,16 @@ class ProjectService(ApplicationService):
         self.milestone_repo = MilestoneRepository()
 
     def create_project(self, command: CreateProjectCommand) -> ProjectDTO:
+        if (
+            command.start_date and command.target_date
+            and command.target_date < command.start_date
+        ):
+            raise ValidationError("target_date must not be before start_date")
         project = Project(
             owner_id=command.owner_id,
             name=command.title,
             description=command.description,
+            outcome=getattr(command, "outcome", "") or "",
             status=command.status,
             priority=command.priority,
             start_date=command.start_date,
@@ -48,6 +54,9 @@ class ProjectService(ApplicationService):
         )
 
         project = self.project_repo.create(project)
+        self._apply_assignments(command, project, fields_set={
+            name for name in ("area_id", "category_id", "tag_ids")
+            if getattr(command, name) is not None})
         self.publish_domain_events(project)
 
         return self._project_to_dto(project)
@@ -62,27 +71,56 @@ class ProjectService(ApplicationService):
         updates = {}
         if command.title is not None:
             updates["name"] = command.title
-        for field in ["description", "status", "priority", "start_date",
+        for field in ["description", "outcome", "status", "priority", "start_date",
                       "target_date", "budget", "budget_currency", "color", "icon",
                       "workflow_stages"]:
             value = getattr(command, field)
-            if value is not None:
-                updates[field] = value
+            # Explicit nulls (fields_set) clear nullable fields.
+            if value is not None or field in command.fields_set:
+                updates[field] = getattr(value, "value", value)
 
         for key, value in updates.items():
             setattr(project, key, value)
+        if (
+            project.start_date and project.target_date
+            and project.target_date < project.start_date
+        ):
+            raise ValidationError("target_date must not be before start_date")
         self.project_repo.update(project)
+        self._apply_assignments(command, project,
+                                fields_set=set(command.fields_set))
         self.publish_domain_events(project)
 
         return self._project_to_dto(project)
+
+    def _apply_assignments(self, command, project, fields_set):
+        from django.contrib.auth import get_user_model
+        from modules.relations.application.assignments import apply_assignments
+        owner = get_user_model().objects.get(id=command.owner_id)
+        apply_assignments(owner, project, {
+            "area_id": command.area_id,
+            "category_id": command.category_id,
+            "tag_ids": command.tag_ids,
+        }, fields_set=fields_set)
 
     def complete_project(self, command: CompleteProjectCommand) -> ProjectDTO:
         project = self.project_repo.get_by_id(command.project_id, command.owner_id)
         if not project:
             raise ProjectNotFoundError("Project not found")
 
-        project.complete()
+        try:
+            project.complete()
+        except ValueError as exc:
+            raise InvalidProjectTransitionError(str(exc))
         self.project_repo.update(project)
+        try:
+            from django.contrib.auth import get_user_model
+            from modules.relations.application.phase2 import (
+                auto_archive_project_notes)
+            auto_archive_project_notes(
+                get_user_model().objects.get(id=command.owner_id), project)
+        except Exception:
+            pass
         self.publish_domain_events(project)
 
         return self._project_to_dto(project)
@@ -92,7 +130,10 @@ class ProjectService(ApplicationService):
         if not project:
             raise ProjectNotFoundError("Project not found")
 
-        project.cancel()
+        try:
+            project.cancel()
+        except ValueError as exc:
+            raise InvalidProjectTransitionError(str(exc))
         self.project_repo.update(project)
         self.publish_domain_events(project)
 
@@ -117,12 +158,20 @@ class ProjectService(ApplicationService):
         qs = self.project_repo.for_owner(query.owner_id)
 
         if query.status:
-            qs = qs.filter(status__in=[s.value for s in query.status])
-        if query.priority:
-            qs = qs.filter(priority__in=[p.value for p in query.priority])
-        if query.search:
             qs = qs.filter(
-                models.Q(title__icontains=query.search) |
+                status__in=[getattr(s, "value", s) for s in query.status]
+            )
+        if query.priority:
+            qs = qs.filter(
+                priority__in=[getattr(p, "value", p) for p in query.priority]
+            )
+        if getattr(query, "area_id", None):
+            qs = qs.filter(area_id=query.area_id)
+        if query.search:
+            # The model field is ``name``; ``title`` is only a property
+            # alias and cannot be used in a queryset filter.
+            qs = qs.filter(
+                models.Q(name__icontains=query.search) |
                 models.Q(description__icontains=query.search)
             )
 
@@ -134,7 +183,9 @@ class ProjectService(ApplicationService):
             total=total,
             page=query.params.page,
             page_size=query.params.page_size,
-            total_pages=(total + query.params.page_size - 1) // query.params.page_size,
+            total_pages=max(
+                1, (total + query.params.page_size - 1) // query.params.page_size
+            ),
         )
 
     def create_node(self, command: CreateProjectNodeCommand) -> ProjectNodeDTO:
@@ -184,13 +235,31 @@ class ProjectService(ApplicationService):
             if value is not None:
                 updates[field] = value
 
-        if command.parent_id is not None:
-            parent = self.node_repo.get_by_id(command.parent_id, command.owner_id)
-            if not parent:
-                raise ProjectNodeNotFoundError("Parent node not found")
-            if parent.project_id != node.project_id:
-                raise ValidationError("Parent node belongs to different project")
-            node.parent_id = command.parent_id
+        if command.parent_id is not None or "parent_id" in command.fields_set:
+            if command.parent_id is None:
+                node.parent_id = None
+            else:
+                parent = self.node_repo.get_by_id(command.parent_id, command.owner_id)
+                if not parent:
+                    raise ProjectNodeNotFoundError("Parent node not found")
+                if parent.project_id != node.project_id:
+                    raise ValidationError("Parent node belongs to different project")
+                if str(parent.id) == str(node.id):
+                    raise CircularProjectNodeError("Node cannot be its own parent")
+                ancestor = parent
+                seen = set()
+                while ancestor is not None and ancestor.parent_id:
+                    if str(ancestor.parent_id) == str(node.id):
+                        raise CircularProjectNodeError(
+                            "Node cannot be moved under its own descendant"
+                        )
+                    if ancestor.parent_id in seen:
+                        break
+                    seen.add(ancestor.parent_id)
+                    ancestor = self.node_repo.get_by_id(
+                        ancestor.parent_id, command.owner_id
+                    )
+                node.parent_id = command.parent_id
 
         for key, value in updates.items():
             setattr(node, key, value)
@@ -292,7 +361,9 @@ class ProjectService(ApplicationService):
             total=total,
             page=query.params.page,
             page_size=query.params.page_size,
-            total_pages=(total + query.params.page_size - 1) // query.params.page_size,
+            total_pages=max(
+                1, (total + query.params.page_size - 1) // query.params.page_size
+            ),
         )
 
     def get_project_tree(self, query: GetProjectTreeQuery) -> ProjectTreeDTO:
@@ -308,11 +379,12 @@ class ProjectService(ApplicationService):
         root_nodes = []
         for node in all_nodes:
             dto = nodes_by_id[node.id]
-            if node.parent_id:
-                parent_dto = nodes_by_id.get(node.parent_id)
-                if parent_dto:
-                    parent_dto.children.append(dto)
+            parent_dto = nodes_by_id.get(node.parent_id) if node.parent_id else None
+            if parent_dto is not None and parent_dto is not dto:
+                parent_dto.children.append(dto)
             else:
+                # Root, or parent was deleted: surface as root instead of
+                # silently dropping the subtree.
                 root_nodes.append(dto)
 
         return ProjectTreeDTO(
@@ -321,13 +393,24 @@ class ProjectService(ApplicationService):
         )
 
     def reorder_nodes(self, command: ReorderProjectNodesCommand) -> ReorderNodesResponse:
+        if not isinstance(command.node_orders, list):
+            raise ValidationError("node_orders must be a list")
         updated = 0
-        for item in command.node_orders:
-            node = self.node_repo.get_by_id(item["node_id"], command.owner_id)
-            if node and str(node.project_id) == str(command.project_id):
-                node.sort_order = item["sort_order"]
-                self.node_repo.update(node)
-                updated += 1
+        with transaction.atomic():
+            for item in command.node_orders:
+                if not isinstance(item, dict) or "node_id" not in item \
+                        or "sort_order" not in item:
+                    raise ValidationError(
+                        "Each node order needs node_id and sort_order"
+                    )
+                sort_order = item["sort_order"]
+                if isinstance(sort_order, bool) or not isinstance(sort_order, int):
+                    raise ValidationError("sort_order must be an integer")
+                node = self.node_repo.get_by_id(item["node_id"], command.owner_id)
+                if node and str(node.project_id) == str(command.project_id):
+                    node.sort_order = sort_order
+                    self.node_repo.update(node)
+                    updated += 1
 
         return ReorderNodesResponse(updated_count=updated)
 
@@ -362,7 +445,7 @@ class ProjectService(ApplicationService):
         if not milestone:
             raise NotFoundError("Milestone not found")
 
-        if command.project_node_id is not None:
+        if command.project_node_id is not None or "project_node_id" in command.fields_set:
             if command.project_node_id:
                 node = self.node_repo.get_by_id(command.project_node_id, command.owner_id)
                 if not node or node.project_id != milestone.project_id:
@@ -372,8 +455,8 @@ class ProjectService(ApplicationService):
         updates = {}
         for field in ["title", "description", "status", "due_date"]:
             value = getattr(command, field)
-            if value is not None:
-                updates[field] = value
+            if value is not None or field in command.fields_set:
+                updates[field] = getattr(value, "value", value)
 
         for key, value in updates.items():
             setattr(milestone, key, value)
@@ -387,6 +470,10 @@ class ProjectService(ApplicationService):
         if not milestone:
             raise NotFoundError("Milestone not found")
 
+        if milestone.status == MilestoneStatus.CANCELLED.value:
+            raise InvalidProjectTransitionError(
+                "Cannot complete a cancelled milestone"
+            )
         milestone.complete()
         self.milestone_repo.update(milestone)
 
@@ -397,6 +484,10 @@ class ProjectService(ApplicationService):
         if not milestone:
             raise NotFoundError("Milestone not found")
 
+        if milestone.status == MilestoneStatus.COMPLETED.value:
+            raise InvalidProjectTransitionError(
+                "Cannot cancel a completed milestone"
+            )
         milestone.cancel()
         self.milestone_repo.update(milestone)
 
@@ -410,7 +501,9 @@ class ProjectService(ApplicationService):
         if query.project_node_id:
             qs = qs.filter(project_node_id=query.project_node_id)
         if query.status:
-            qs = qs.filter(status__in=[s.value for s in query.status])
+            qs = qs.filter(
+                status__in=[getattr(s, "value", s) for s in query.status]
+            )
         if query.overdue_only:
             from shared.utilities.timezone import utc_now
             qs = qs.filter(due_date__lt=utc_now()).exclude(
@@ -425,7 +518,9 @@ class ProjectService(ApplicationService):
             total=total,
             page=query.params.page,
             page_size=query.params.page_size,
-            total_pages=(total + query.params.page_size - 1) // query.params.page_size,
+            total_pages=max(
+                1, (total + query.params.page_size - 1) // query.params.page_size
+            ),
         )
 
     def get_project_progress(self, query: GetProjectProgressQuery) -> ProjectProgressDTO:
@@ -443,9 +538,18 @@ class ProjectService(ApplicationService):
         total_milestones = len(milestones)
         completed_milestones = sum(1 for m in milestones if m.status == MilestoneStatus.COMPLETED)
 
-        overall_progress = 0.0
-        if total_nodes > 0:
-            overall_progress = (completed_nodes / total_nodes) * 100
+        # Combined task+node+milestone progress (feature 39).
+        from modules.planner.infrastructure.models import Task
+        tasks = Task.objects.filter(
+            owner_id=query.owner_id, project_id=query.project_id,
+            is_deleted=False)
+        total_tasks = tasks.count()
+        completed_tasks = tasks.filter(status="done").count()
+        in_progress_tasks = tasks.filter(status="in_progress").count()
+        combined_total = total_nodes + total_milestones + total_tasks
+        combined_done = completed_nodes + completed_milestones + completed_tasks
+        overall_progress = (
+            (combined_done / combined_total) * 100 if combined_total else 0.0)
 
         return ProjectProgressDTO(
             project_id=query.project_id,
@@ -455,6 +559,9 @@ class ProjectService(ApplicationService):
             total_milestones=total_milestones,
             completed_milestones=completed_milestones,
             overall_progress=overall_progress,
+            total_tasks=total_tasks,
+            completed_tasks=completed_tasks,
+            in_progress_tasks=in_progress_tasks,
         )
 
     def _project_to_dto(self, project) -> ProjectDTO:
@@ -467,6 +574,7 @@ class ProjectService(ApplicationService):
             owner_id=owner_id,
             title=project.name,
             description=project.description,
+            outcome=getattr(project, "outcome", "") or "",
             status=project.status,
             priority=project.priority,
             start_date=project.start_date,
@@ -479,11 +587,33 @@ class ProjectService(ApplicationService):
             workflow_stages=project.workflow_stages,
             created_at=project.created_at,
             updated_at=project.updated_at,
-            node_count=project.nodes.count() if hasattr(project, "nodes") else 0,
-            milestone_count=(
-                project.milestones.count() if hasattr(project, "milestones") else 0
+            node_count=(
+                project.nodes.filter(is_deleted=False).count()
+                if hasattr(project, "nodes") else 0
             ),
+            milestone_count=(
+                project.milestones.filter(is_deleted=False).count()
+                if hasattr(project, "milestones") else 0
+            ),
+            area_id=getattr(project, "area_id", None),
+            area_name=(project.area.name
+                       if getattr(project, "area_id", None) else None),
+            area_color=(project.area.color
+                        if getattr(project, "area_id", None) else None),
+            category_id=getattr(project, "category_id", None),
+            tag_ids=([t.id for t in project.tags.all()]
+                     if hasattr(project, "tags") else []),
+            rollup=self._rollup(project),
         )
+
+    def _rollup(self, project):
+        try:
+            from django.contrib.auth import get_user_model
+            from modules.relations.application.rollups import project_rollup
+            owner = get_user_model().objects.get(id=project.owner_id)
+            return project_rollup(owner, project)
+        except Exception:
+            return {}
 
     def _node_to_dto(self, node) -> ProjectNodeDTO:
         owner_id = getattr(node, 'owner_id', None)
@@ -526,5 +656,4 @@ class ProjectService(ApplicationService):
         )
 
 
-# Need to import models at the top
 from django.db import models

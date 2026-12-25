@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../../app/widgets/orbit_composer.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
 import '../../../core/design_system/components/async_region.dart';
@@ -18,6 +18,15 @@ import '../data/projects_repository.dart';
 import '../domain/project.dart';
 import 'project_labels.dart';
 import 'projects_controller.dart';
+import '../../../core/utils/money.dart';
+import '../../boards/domain/boards.dart';
+import '../../boards/presentation/board_widgets.dart';
+import '../../boards/presentation/module_boards.dart';
+import '../../../core/utils/jalali.dart';
+import '../../../core/design_system/components/app_date_picker.dart';
+import '../../relations/presentation/area_widgets.dart';
+import '../../relations/presentation/entity_picker.dart';
+import '../../relations/presentation/related_panel.dart';
 
 class ProjectsPage extends ConsumerStatefulWidget {
   const ProjectsPage({super.key});
@@ -30,6 +39,8 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
   final _search = TextEditingController();
   Timer? _debounce;
   ProjectStatus? _status;
+  String? _areaId;
+  ViewLayout _layout = ViewLayout.list;
 
   @override
   void dispose() {
@@ -44,6 +55,7 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
             search: _search.text.trim().isEmpty ? null : _search.text.trim(),
             statuses: _status == null ? const [] : [_status!],
             ordering: '-created_at',
+            areaId: _areaId,
           ),
         );
   }
@@ -62,10 +74,21 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(borderRadius: Radii.allLg),
         title: Text(l10n.projectsDeleteTitle, style: ctx.type.sectionTitle),
-        content: Text(l10n.projectsDeleteBody(project.title), style: ctx.type.bodySecondary),
+        content: Text(
+          l10n.projectsDeleteBody(project.title),
+          style: ctx.type.bodySecondary,
+        ),
         actions: [
-          AppButton(label: l10n.cancel, variant: AppButtonVariant.ghost, onPressed: () => Navigator.of(ctx).pop(false)),
-          AppButton(label: l10n.delete, variant: AppButtonVariant.danger, onPressed: () => Navigator.of(ctx).pop(true)),
+          AppButton(
+            label: l10n.cancel,
+            variant: AppButtonVariant.ghost,
+            onPressed: () => Navigator.of(ctx).pop(false),
+          ),
+          AppButton(
+            label: l10n.delete,
+            variant: AppButtonVariant.danger,
+            onPressed: () => Navigator.of(ctx).pop(true),
+          ),
         ],
       ),
     );
@@ -73,7 +96,13 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     final error = await deleteProject(ref, project.id);
     if (!mounted) return;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(error == null ? l10n.projectsDeleted : localizedErrorMessage(l10n, error))),
+      SnackBar(
+        content: Text(
+          error == null
+              ? l10n.projectsDeleted
+              : localizedErrorMessage(l10n, error),
+        ),
+      ),
     );
   }
 
@@ -85,16 +114,28 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
         backgroundColor: ctx.colors.surface,
         surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(borderRadius: Radii.allLg),
-        title: Text(complete ? l10n.projectCompleteTitle : l10n.projectCancelTitle, style: ctx.type.sectionTitle),
+        title: Text(
+          complete ? l10n.projectCompleteTitle : l10n.projectCancelTitle,
+          style: ctx.type.sectionTitle,
+        ),
         content: Text(
-          complete ? l10n.projectCompleteBody(project.title) : l10n.projectCancelBody(project.title),
+          complete
+              ? l10n.projectCompleteBody(project.title)
+              : l10n.projectCancelBody(project.title),
           style: ctx.type.bodySecondary,
         ),
         actions: [
-          AppButton(label: l10n.cancel, variant: AppButtonVariant.ghost, onPressed: () => Navigator.of(ctx).pop(false)),
           AppButton(
-            label: complete ? l10n.projectCompleteAction : l10n.projectCancelAction,
-            variant: complete ? AppButtonVariant.primary : AppButtonVariant.danger,
+            label: l10n.cancel,
+            variant: AppButtonVariant.ghost,
+            onPressed: () => Navigator.of(ctx).pop(false),
+          ),
+          AppButton(
+            label: complete
+                ? l10n.projectCompleteAction
+                : l10n.projectCancelAction,
+            variant:
+                complete ? AppButtonVariant.primary : AppButtonVariant.danger,
             onPressed: () => Navigator.of(ctx).pop(true),
           ),
         ],
@@ -105,7 +146,11 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
     if (!mounted) return;
     final fallback = complete ? l10n.projectCompleted : l10n.projectCancelled;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(error == null ? fallback : localizedErrorMessage(l10n, error))),
+      SnackBar(
+        content: Text(
+          error == null ? fallback : localizedErrorMessage(l10n, error),
+        ),
+      ),
     );
   }
 
@@ -125,9 +170,17 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
             AppButton(
               label: l10n.projectsNew,
               icon: Icons.add_rounded,
-              onPressed: () => showProjectEditor(context, ref),
+              onPressed: () => showOrbitComposer(context, ref, initialKind: OrbitKind.project),
             ),
           ],
+        ),
+        const SizedBox(height: Space.md),
+        AreaFilterChips(
+          selectedAreaId: _areaId,
+          onChanged: (areaId) {
+            setState(() => _areaId = areaId);
+            _apply();
+          },
         ),
         const SizedBox(height: Space.md),
         Wrap(
@@ -153,13 +206,16 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
               surfaceTintColor: Colors.transparent,
               position: PopupMenuPosition.under,
               onSelected: (v) {
-                setState(() => _status = v == 'all' ? null : ProjectStatus.fromWire(v));
+                setState(
+                  () => _status = v == 'all' ? null : ProjectStatus.fromWire(v),
+                );
                 _apply();
               },
               itemBuilder: (ctx) => [
                 for (final (value, label) in <(String, String)>[
                   ('all', l10n.projectsAllStatuses),
-                  for (final s in ProjectStatus.values) (s.wire, projectStatusLabel(l10n, s)),
+                  for (final s in ProjectStatus.values)
+                    (s.wire, projectStatusLabel(l10n, s)),
                 ])
                   PopupMenuItem(
                     value: value,
@@ -167,7 +223,8 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
                     child: Row(
                       children: [
                         Icon(
-                          (_status == null && value == 'all') || _status?.wire == value
+                          (_status == null && value == 'all') ||
+                                  _status?.wire == value
                               ? Icons.check_rounded
                               : Icons.label_outline_rounded,
                           size: 15,
@@ -190,10 +247,16 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.filter_list_rounded, size: 15, color: context.colors.textSecondary),
+                    Icon(
+                      Icons.filter_list_rounded,
+                      size: 15,
+                      color: context.colors.textSecondary,
+                    ),
                     const SizedBox(width: Space.xs),
                     Text(
-                      _status == null ? l10n.projectsAllStatuses : projectStatusLabel(l10n, _status!),
+                      _status == null
+                          ? l10n.projectsAllStatuses
+                          : projectStatusLabel(l10n, _status!),
                       style: context.type.bodySecondary,
                     ),
                   ],
@@ -203,55 +266,92 @@ class _ProjectsPageState extends ConsumerState<ProjectsPage> {
           ],
         ),
         const SizedBox(height: Space.md),
-        Expanded(
-          child: AppPanel(
-            flush: true,
+        ViewSwitcherBar(
+          module: 'projects',
+          layout: _layout,
+          groupBy: 'workflow_stage',
+          onLayoutChanged: (v) => setState(() => _layout = v),
+        ),
+        const SizedBox(height: Space.md),
+        if (_layout == ViewLayout.board)
+          const Expanded(child: ProjectsBoard())
+        else
+          Expanded(
             child: AsyncRegion<ProjectListState>(
-              value: projects,
-              loading: const Padding(padding: EdgeInsets.all(Space.lg), child: SkeletonRows(rows: 6)),
-              isEmpty: (s) => s.items.isEmpty,
-              empty: EmptyState(
-                title: hasFilters ? l10n.projectsEmptyFilteredTitle : l10n.projectsEmptyTitle,
-                body: hasFilters ? l10n.projectsEmptyFilteredBody : l10n.projectsEmptyBody,
-                icon: hasFilters ? Icons.search_off_rounded : Icons.folder_open_rounded,
-                action: hasFilters
-                    ? AppButton(
-                        label: l10n.projectsClearFilters,
-                        variant: AppButtonVariant.secondary,
-                        onPressed: () {
-                          _search.clear();
-                          setState(() => _status = null);
-                          _apply();
-                        },
-                      )
-                    : AppButton(
-                        label: l10n.projectsNew,
-                        icon: Icons.add_rounded,
-                        onPressed: () => showProjectEditor(context, ref),
+                value: projects,
+                loading: const Padding(
+                  padding: EdgeInsets.all(Space.lg),
+                  child: SkeletonRows(rows: 6),
+                ),
+                isEmpty: (s) => s.items.isEmpty,
+                empty: EmptyState(
+                  title: hasFilters
+                      ? l10n.projectsEmptyFilteredTitle
+                      : l10n.projectsEmptyTitle,
+                  body: hasFilters
+                      ? l10n.projectsEmptyFilteredBody
+                      : l10n.projectsEmptyBody,
+                  icon: hasFilters
+                      ? Icons.search_off_rounded
+                      : Icons.folder_open_rounded,
+                  action: hasFilters
+                      ? AppButton(
+                          label: l10n.projectsClearFilters,
+                          variant: AppButtonVariant.secondary,
+                          onPressed: () {
+                            _search.clear();
+                            setState(() => _status = null);
+                            _apply();
+                          },
+                        )
+                      : AppButton(
+                          label: l10n.projectsNew,
+                          icon: Icons.add_rounded,
+                          onPressed: () => showOrbitComposer(context, ref, initialKind: OrbitKind.project),
+                        ),
+                ),
+                onRetry: () =>
+                    ref.read(projectsControllerProvider.notifier).refresh(),
+                builder: (s) => RefreshIndicator(
+                  onRefresh: () =>
+                      ref.read(projectsControllerProvider.notifier).refresh(),
+                  child: LayoutBuilder(builder: (context, constraints) {
+                    final cols = constraints.maxWidth >= 1100
+                        ? 3
+                        : constraints.maxWidth >= 680
+                            ? 2
+                            : 1;
+                    final width =
+                        (constraints.maxWidth - Space.lg * (cols - 1)) / cols;
+                    return SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      child: Wrap(
+                        spacing: Space.lg,
+                        runSpacing: Space.lg,
+                        children: [
+                          for (final project in s.items)
+                            SizedBox(
+                              width: width,
+                              child: _ProjectRow(
+                                project: project,
+                                onTap: () =>
+                                    context.go('/projects/${project.id}'),
+                                onEdit: () => showProjectEditor(context, ref,
+                                    project: project),
+                                onDelete: () => _delete(project),
+                                onComplete: () =>
+                                    _confirmAction(project, complete: true),
+                                onCancel: () =>
+                                    _confirmAction(project, complete: false),
+                              ),
+                            ),
+                        ],
                       ),
-              ),
-              onRetry: () => ref.read(projectsControllerProvider.notifier).refresh(),
-              builder: (s) => RefreshIndicator(
-                onRefresh: () => ref.read(projectsControllerProvider.notifier).refresh(),
-                child: ListView.separated(
-                  itemCount: s.items.length,
-                  separatorBuilder: (ctx, _) => Divider(height: 1, color: ctx.colors.divider),
-                  itemBuilder: (context, index) {
-                    final project = s.items[index];
-                    return _ProjectRow(
-                      project: project,
-                      onTap: () => context.go('/projects/${project.id}'),
-                      onEdit: () => showProjectEditor(context, ref, project: project),
-                      onDelete: () => _delete(project),
-                      onComplete: () => _confirmAction(project, complete: true),
-                      onCancel: () => _confirmAction(project, complete: false),
                     );
-                  },
+                  }),
                 ),
               ),
-            ),
           ),
-        ),
       ],
     );
   }
@@ -281,21 +381,46 @@ class _ProjectRow extends StatelessWidget {
     final t = context.type;
     final locale = Localizations.localeOf(context).toLanguageTag();
     final p = project;
-    return InkWell(
+    final jewel = c.jewelFor(
+        (p.areaColor ?? '').isEmpty ? p.title : p.areaColor!);
+    return Material(
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: Radii.allMd,
+        side: BorderSide(color: c.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+      hoverColor: c.surfaceHover,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
+        padding: const EdgeInsets.symmetric(
+          horizontal: Space.lg,
+          vertical: Space.md,
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Container(width: 3, height: 72, decoration: BoxDecoration(color: jewel, borderRadius: Radii.allFull)),
+            const SizedBox(width: Space.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(p.title, style: t.heading, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(
+                    p.title,
+                    style: t.heading,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   if (p.description.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    Text(p.description, style: t.bodySecondary, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(
+                      p.description,
+                      style: t.bodySecondary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ],
                   const SizedBox(height: Space.sm),
                   Wrap(
@@ -303,22 +428,52 @@ class _ProjectRow extends StatelessWidget {
                     runSpacing: Space.xs,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      AppBadge(label: projectStatusLabel(l10n, p.status), tone: projectStatusTone(p.status), dot: true),
-                      AppBadge(label: projectPriorityLabel(l10n, p.priority), tone: projectPriorityTone(p.priority)),
-                      AppBadge(label: l10n.projectNodeCount(p.nodeCount), tone: BadgeTone.neutral),
-                      AppBadge(label: l10n.projectMilestoneCount(p.milestoneCount), tone: BadgeTone.neutral),
+                      AppBadge(
+                        label: projectStatusLabel(l10n, p.status),
+                        tone: projectStatusTone(p.status),
+                        dot: true,
+                      ),
+                      AppBadge(
+                        label: projectPriorityLabel(l10n, p.priority),
+                        tone: projectPriorityTone(p.priority),
+                      ),
+                      AppBadge(
+                        label: l10n.projectNodeCount(p.nodeCount),
+                        tone: BadgeTone.neutral,
+                      ),
+                      AppBadge(
+                        label: l10n.projectMilestoneCount(p.milestoneCount),
+                        tone: BadgeTone.neutral,
+                      ),
+                      AreaChip(
+                        areaId: p.areaId,
+                        areaName: p.areaName,
+                        areaColor: p.areaColor,
+                      ),
                     ],
                   ),
+                  if (p.rollup != null) ...[
+                    const SizedBox(height: Space.sm),
+                    ProjectRollupSummary(
+                      rollup: p.rollup,
+                      budgetAmount: p.budget?.toString(),
+                      currencyCode: p.budgetCurrency,
+                    ),
+                  ],
                   if (p.targetDate != null) ...[
                     const SizedBox(height: Space.xs),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.flag_outlined, size: 13, color: c.textTertiary),
+                        Icon(
+                          Icons.flag_outlined,
+                          size: 13,
+                          color: c.textTertiary,
+                        ),
                         const SizedBox(width: Space.xs),
                         Flexible(
                           child: Text(
-                            '${l10n.projectTargetDate}: ${DateFormat.yMMMd(locale).format(p.targetDate!)}',
+                            '${l10n.projectTargetDate}: ${formatAppDate(p.targetDate!, locale)}',
                             style: t.caption,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -335,7 +490,11 @@ class _ProjectRow extends StatelessWidget {
               color: c.surfaceRaised,
               surfaceTintColor: Colors.transparent,
               position: PopupMenuPosition.under,
-              icon: Icon(Icons.more_horiz_rounded, size: 18, color: c.textTertiary),
+              icon: Icon(
+                Icons.more_horiz_rounded,
+                size: 18,
+                color: c.textTertiary,
+              ),
               onSelected: (v) {
                 switch (v) {
                   case 'edit':
@@ -350,13 +509,32 @@ class _ProjectRow extends StatelessWidget {
               },
               itemBuilder: (ctx) => [
                 _menuItem(ctx, 'edit', Icons.edit_outlined, l10n.projectEdit),
-                if (!p.isClosed) _menuItem(ctx, 'complete', Icons.task_alt_rounded, l10n.projectCompleteAction),
-                if (!p.isClosed) _menuItem(ctx, 'cancel', Icons.block_rounded, l10n.projectCancelAction),
-                _menuItem(ctx, 'delete', Icons.delete_outline_rounded, l10n.delete, danger: true),
+                if (!p.isClosed)
+                  _menuItem(
+                    ctx,
+                    'complete',
+                    Icons.task_alt_rounded,
+                    l10n.projectCompleteAction,
+                  ),
+                if (!p.isClosed)
+                  _menuItem(
+                    ctx,
+                    'cancel',
+                    Icons.block_rounded,
+                    l10n.projectCancelAction,
+                  ),
+                _menuItem(
+                  ctx,
+                  'delete',
+                  Icons.delete_outline_rounded,
+                  l10n.delete,
+                  danger: true,
+                ),
               ],
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -377,16 +555,24 @@ PopupMenuItem<String> _menuItem(
       children: [
         Icon(icon, size: 15, color: danger ? c.error : c.textSecondary),
         const SizedBox(width: Space.sm),
-        Text(label, style: context.type.body.copyWith(color: danger ? c.error : null)),
+        Text(
+          label,
+          style: context.type.body.copyWith(color: danger ? c.error : null),
+        ),
       ],
     ),
   );
 }
 
 /// Create/edit project dialog. Desktop: dialog; mobile: bottom sheet.
-Future<void> showProjectEditor(BuildContext context, WidgetRef ref, {Project? project}) {
+Future<void> showProjectEditor(
+  BuildContext context,
+  WidgetRef ref, {
+  Project? project,
+  String? initialAreaId,
+}) {
   final compact = Breakpoints.of(MediaQuery.sizeOf(context).width).isCompact;
-  final body = _ProjectEditor(project: project);
+  final body = _ProjectEditor(project: project, initialAreaId: initialAreaId);
   if (compact) {
     return showModalBottomSheet<void>(
       context: context,
@@ -399,7 +585,10 @@ Future<void> showProjectEditor(BuildContext context, WidgetRef ref, {Project? pr
             color: ctx.colors.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
           ),
-          child: SafeArea(top: false, child: SingleChildScrollView(child: body)),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(child: body),
+          ),
         ),
       ),
     );
@@ -419,8 +608,9 @@ Future<void> showProjectEditor(BuildContext context, WidgetRef ref, {Project? pr
 }
 
 class _ProjectEditor extends ConsumerStatefulWidget {
-  const _ProjectEditor({this.project});
+  const _ProjectEditor({this.project, this.initialAreaId});
   final Project? project;
+  final String? initialAreaId;
 
   @override
   ConsumerState<_ProjectEditor> createState() => _ProjectEditorState();
@@ -429,10 +619,15 @@ class _ProjectEditor extends ConsumerStatefulWidget {
 class _ProjectEditorState extends ConsumerState<_ProjectEditor> {
   late final TextEditingController _title;
   late final TextEditingController _description;
+  late final TextEditingController _outcome;
   late ProjectStatus _status;
   late ProjectPriority _priority;
   DateTime? _startDate;
   DateTime? _targetDate;
+  String? _areaId;
+  String? _areaName;
+  String? _areaColor;
+  List<String> _tagIds = const [];
   bool _saving = false;
   AppError? _error;
 
@@ -440,8 +635,13 @@ class _ProjectEditorState extends ConsumerState<_ProjectEditor> {
   void initState() {
     super.initState();
     final p = widget.project;
+    _areaId = p?.areaId ?? widget.initialAreaId;
+    _areaName = p?.areaName;
+    _areaColor = p?.areaColor;
+    _tagIds = List.of(p?.tagIds ?? const []);
     _title = TextEditingController(text: p?.title ?? '');
     _description = TextEditingController(text: p?.description ?? '');
+    _outcome = TextEditingController(text: p?.outcome ?? '');
     _status = p?.status ?? ProjectStatus.idea;
     _priority = p?.priority ?? ProjectPriority.medium;
     _startDate = p?.startDate;
@@ -452,13 +652,14 @@ class _ProjectEditorState extends ConsumerState<_ProjectEditor> {
   void dispose() {
     _title.dispose();
     _description.dispose();
+    _outcome.dispose();
     super.dispose();
   }
 
   Future<void> _pickDate({required bool start}) async {
     final now = DateTime.now();
     final current = start ? _startDate : _targetDate;
-    final picked = await showDatePicker(
+    final picked = await showAppDatePicker(
       context: context,
       initialDate: current ?? now,
       firstDate: DateTime(now.year - 1),
@@ -476,8 +677,21 @@ class _ProjectEditorState extends ConsumerState<_ProjectEditor> {
 
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context);
-    if (_title.text.trim().isEmpty) {
-      setState(() => _error = const ValidationError(fieldErrors: {'title': ['Title is required']}));
+    if (_title.text.trim().isEmpty ||
+        _outcome.text.trim().isEmpty ||
+        _targetDate == null) {
+      setState(
+        () => _error = ValidationError(
+          fieldErrors: {
+            if (_title.text.trim().isEmpty)
+              'title': const ['Title is required'],
+            if (_outcome.text.trim().isEmpty)
+              'outcome': [AppLocalizations.of(context).p2OutcomeHint],
+            if (_targetDate == null)
+              'target_date': [AppLocalizations.of(context).p2TargetDate],
+          },
+        ),
+      );
       return;
     }
     setState(() {
@@ -496,10 +710,13 @@ class _ProjectEditorState extends ConsumerState<_ProjectEditor> {
         startDate: _startDate,
         targetDate: _targetDate,
         budget: existing?.budget,
-        budgetCurrency: existing?.budgetCurrency ?? 'USD',
+        budgetCurrency: existing?.budgetCurrency ?? defaultCurrencyCode,
         color: existing?.color ?? '',
         icon: existing?.icon ?? '',
         workflowStages: existing?.workflowStages ?? const [],
+        areaId: _areaId,
+        tagIds: _tagIds,
+        outcome: _outcome.text,
       ),
     );
     if (!mounted) return;
@@ -507,7 +724,11 @@ class _ProjectEditorState extends ConsumerState<_ProjectEditor> {
       final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.of(context).pop();
       messenger?.showSnackBar(
-        SnackBar(content: Text(existing == null ? l10n.projectCreated : l10n.projectSaved)),
+        SnackBar(
+          content: Text(
+            existing == null ? l10n.projectCreated : l10n.projectSaved,
+          ),
+        ),
       );
     } else {
       setState(() {
@@ -532,23 +753,50 @@ class _ProjectEditorState extends ConsumerState<_ProjectEditor> {
         children: [
           Row(
             children: [
-              Expanded(child: Text(isEdit ? l10n.projectEdit : l10n.projectsNew, style: t.sectionTitle)),
-              AppIconButton(icon: Icons.close_rounded, tooltip: l10n.close, onPressed: () => Navigator.of(context).maybePop()),
+              Expanded(
+                child: Text(
+                  isEdit ? l10n.projectEdit : l10n.projectsNew,
+                  style: t.sectionTitle,
+                ),
+              ),
+              AppIconButton(
+                icon: Icons.close_rounded,
+                tooltip: l10n.close,
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
             ],
           ),
           const SizedBox(height: Space.md),
           if (_error != null) ...[
-            AppNotice(message: localizedErrorMessage(l10n, _error!), tone: BadgeTone.error),
+            AppNotice(
+              message: localizedErrorMessage(l10n, _error!),
+              tone: BadgeTone.error,
+            ),
             const SizedBox(height: Space.md),
           ],
           AppTextField(
             label: l10n.projectTitleLabel,
             controller: _title,
             autofocus: !isEdit,
-            errorText: _error is ValidationError ? (_error as ValidationError).fieldErrors['title']?.first : null,
+            errorText: _error is ValidationError
+                ? (_error as ValidationError).fieldErrors['title']?.first
+                : null,
           ),
           const SizedBox(height: Space.md),
-          AppTextField(label: l10n.projectDescriptionLabel, controller: _description, maxLines: 3),
+          AppTextField(
+            label: l10n.projectDescriptionLabel,
+            controller: _description,
+            maxLines: 3,
+          ),
+          const SizedBox(height: Space.md),
+          AppTextField(
+            label: l10n.p2Outcome,
+            controller: _outcome,
+            hint: l10n.p2OutcomeHint,
+            errorText: _error is ValidationError
+                ? (_error as ValidationError).fieldErrors['outcome']?.first
+                : null,
+          ),
           const SizedBox(height: Space.md),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -588,7 +836,10 @@ class _ProjectEditorState extends ConsumerState<_ProjectEditor> {
                       style: t.body.copyWith(color: c.textPrimary),
                       items: [
                         for (final s in ProjectStatus.values)
-                          DropdownMenuItem(value: s, child: Text(projectStatusLabel(l10n, s))),
+                          DropdownMenuItem(
+                            value: s,
+                            child: Text(projectStatusLabel(l10n, s)),
+                          ),
                       ],
                       onChanged: (v) => setState(() => _status = v ?? _status),
                     ),
@@ -620,6 +871,22 @@ class _ProjectEditorState extends ConsumerState<_ProjectEditor> {
               ),
             ],
           ),
+          const SizedBox(height: Space.md),
+          AreaSelectorField(
+            areaId: _areaId,
+            areaName: _areaName,
+            areaColor: _areaColor,
+            onChanged: (area) => setState(() {
+              _areaId = area?.id;
+              _areaName = area?.name;
+              _areaColor = area?.color;
+            }),
+          ),
+          const SizedBox(height: Space.md),
+          TagSelectorField(
+            tagIds: _tagIds,
+            onChanged: (ids) => setState(() => _tagIds = ids),
+          ),
           const SizedBox(height: Space.lg),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
@@ -627,7 +894,8 @@ class _ProjectEditorState extends ConsumerState<_ProjectEditor> {
               AppButton(
                 label: l10n.cancel,
                 variant: AppButtonVariant.ghost,
-                onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
+                onPressed:
+                    _saving ? null : () => Navigator.of(context).maybePop(),
               ),
               const SizedBox(width: Space.sm),
               AppButton(
@@ -644,7 +912,12 @@ class _ProjectEditorState extends ConsumerState<_ProjectEditor> {
 }
 
 class _DateField extends StatelessWidget {
-  const _DateField({required this.label, required this.value, required this.onPick, required this.onClear});
+  const _DateField({
+    required this.label,
+    required this.value,
+    required this.onPick,
+    required this.onClear,
+  });
 
   final String label;
   final DateTime? value;
@@ -669,14 +942,18 @@ class _DateField extends StatelessWidget {
                 onPressed: onPick,
                 icon: const Icon(Icons.calendar_today_rounded, size: 14),
                 label: Text(
-                  value == null ? l10n.projectNoDate : DateFormat.yMMMd(locale).format(value!),
+                  value == null
+                      ? l10n.projectNoDate
+                      : formatAppDate(value!, locale),
                   overflow: TextOverflow.ellipsis,
                 ),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(0, Space.controlHeight),
                   foregroundColor: c.textPrimary,
                   side: BorderSide(color: c.borderStrong),
-                  shape: const RoundedRectangleBorder(borderRadius: Radii.allSm),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: Radii.allSm,
+                  ),
                   textStyle: t.body,
                 ),
               ),
@@ -684,7 +961,11 @@ class _DateField extends StatelessWidget {
             if (value != null)
               IconButton(
                 tooltip: l10n.projectClearDate,
-                icon: Icon(Icons.close_rounded, size: 15, color: c.textTertiary),
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 15,
+                  color: c.textTertiary,
+                ),
                 onPressed: onClear,
               ),
           ],
@@ -695,7 +976,11 @@ class _DateField extends StatelessWidget {
 }
 
 class _ChoiceChip extends StatelessWidget {
-  const _ChoiceChip({required this.label, required this.selected, required this.onTap});
+  const _ChoiceChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -715,7 +1000,12 @@ class _ChoiceChip extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-          child: Text(label, style: t.label.copyWith(color: selected ? c.accentText : c.textSecondary)),
+          child: Text(
+            label,
+            style: t.label.copyWith(
+              color: selected ? c.accentText : c.textSecondary,
+            ),
+          ),
         ),
       ),
     );

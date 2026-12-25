@@ -63,6 +63,24 @@ def _to_enum(enum_cls, value):
     return enum_cls(value)
 
 
+def _validate_area(owner_id, area_id):
+    """Area must belong to the owner (else 400, finance pattern)."""
+    if area_id:
+        from modules.core.infrastructure.models import Area
+        if not Area.objects.filter(
+                id=area_id, owner_id=owner_id, is_deleted=False).exists():
+            raise ValidationError("Area not found")
+
+
+def _area_dto_fields(obj):
+    area = getattr(obj, "area", None) if getattr(obj, "area_id", None) else None
+    return {
+        "area_id": getattr(obj, "area_id", None),
+        "area_name": getattr(area, "name", None),
+        "area_color": getattr(area, "color", None),
+    }
+
+
 class AccountService(ApplicationService):
     """Financial account service."""
 
@@ -78,6 +96,7 @@ class AccountService(ApplicationService):
         currency = Currency(code=command.currency_code, name="", symbol="")
         functional_currency = Currency(code=command.functional_currency_code, name="", symbol="")
 
+        _validate_area(command.owner_id, getattr(command, "area_id", None))
         with db_transaction.atomic():
             account = FinancialAccount.objects.create(
                 owner_id=command.owner_id,
@@ -90,6 +109,7 @@ class AccountService(ApplicationService):
                 institution=command.institution,
                 account_number=command.account_number,
                 description=command.description,
+                area_id=getattr(command, "area_id", None),
             )
 
         self._record_event("account_created", {"account_id": str(account.id), "name": account.name})
@@ -116,6 +136,10 @@ class AccountService(ApplicationService):
             account.is_hidden = command.is_hidden
         if command.sort_order is not None:
             account.sort_order = command.sort_order
+        if "area_id" in (getattr(command, "fields_set", frozenset()) or frozenset()) \
+                or getattr(command, "area_id", None) is not None:
+            _validate_area(command.owner_id, command.area_id)
+            account.area_id = command.area_id
 
         account.save()
         self._record_event("account_updated", {"account_id": str(account.id)})
@@ -134,7 +158,14 @@ class AccountService(ApplicationService):
         if txn_count > 0 and not command.force:
             raise ConflictError(f"Account has {txn_count} transactions. Use force=True to delete.")
 
-        account.hard_delete()
+        from django.db.models import ProtectedError
+        try:
+            account.hard_delete()
+        except ProtectedError:
+            raise ConflictError(
+                "Account is referenced by transactions or journal lines "
+                "and cannot be deleted."
+            )
         self._record_event("account_deleted", {"account_id": str(command.account_id)})
 
     def get_account(self, query: GetAccountQuery) -> AccountDTO:
@@ -153,6 +184,8 @@ class AccountService(ApplicationService):
             filters["is_active"] = query.is_active
         if not query.include_hidden:
             filters["is_hidden"] = False
+        if getattr(query, "area_id", None):
+            filters["area_id"] = query.area_id
 
         items, total = self.account_repo.list(query.owner_id, filters=filters)
         return AccountListResponse(
@@ -197,6 +230,7 @@ class AccountService(ApplicationService):
             is_active=account.is_active,
             is_hidden=account.is_hidden,
             sort_order=account.sort_order,
+            **_area_dto_fields(account),
             last_synced=account.last_synced,
             created_at=account.created_at,
             updated_at=account.updated_at,
@@ -213,13 +247,34 @@ class PayeeService(ApplicationService):
     def create_payee(self, command: CreatePayeeCommand) -> PayeeDTO:
         from modules.finance.infrastructure.models import Payee
 
+        name, email, phone, address = (command.name, command.email,
+                                       command.phone, command.address)
+        if getattr(command, "contact_id", None):
+            from modules.people.infrastructure.models import Contact
+            contact = Contact.objects.filter(
+                id=command.contact_id, owner_id=command.owner_id,
+                is_deleted=False).first()
+            if not contact:
+                raise ValidationError("Contact not found")
+            existing = Payee.objects.filter(
+                owner_id=command.owner_id, contact=contact,
+                is_deleted=False).first()
+            if existing:
+                return self._payee_to_dto(existing)
+            name = name or contact.display_name
+            email = email or contact.email
+            phone = phone or contact.phone
+            address = address or contact.address
+        if not name:
+            raise ValidationError("Payee name or contact_id is required")
         payee = Payee.objects.create(
             owner_id=command.owner_id,
-            name=command.name,
-            email=command.email,
-            phone=command.phone,
-            address=command.address,
+            name=name,
+            email=email,
+            phone=phone,
+            address=address,
             notes=command.notes,
+            contact_id=getattr(command, "contact_id", None),
         )
         self._record_event("payee_created", {"payee_id": str(payee.id), "name": payee.name})
         return self._payee_to_dto(payee)
@@ -241,6 +296,8 @@ class PayeeService(ApplicationService):
             payee.notes = command.notes
         if command.is_active is not None:
             payee.is_active = command.is_active
+        if getattr(command, "contact_id", None) is not None:
+            payee.contact_id = command.contact_id
 
         payee.save()
         self._record_event("payee_updated", {"payee_id": str(payee.id)})
@@ -280,6 +337,7 @@ class PayeeService(ApplicationService):
             address=payee.address,
             notes=payee.notes,
             is_active=payee.is_active,
+            contact_id=getattr(payee, "contact_id", None),
             created_at=payee.created_at,
             updated_at=payee.updated_at,
         )
@@ -295,6 +353,24 @@ class CategoryService(ApplicationService):
     def create_category(self, command: CreateCategoryCommand) -> CategoryDTO:
         from modules.finance.infrastructure.models import Category
 
+        if command.parent_id and not self.category_repo.get_by_id(
+            command.parent_id, command.owner_id
+        ):
+            raise ValidationError("Parent category not found")
+
+        # unique_together(owner, parent, name) does not fire when parent
+        # is NULL, so enforce duplicates explicitly.
+        if Category.objects.filter(
+            owner_id=command.owner_id,
+            parent_id=command.parent_id,
+            name=command.name,
+            is_deleted=False,
+        ).exists():
+            raise ConflictError(
+                f"Category '{command.name}' already exists"
+            )
+
+        _validate_area(command.owner_id, getattr(command, "area_id", None))
         category = Category.objects.create(
             owner_id=command.owner_id,
             name=command.name,
@@ -304,6 +380,7 @@ class CategoryService(ApplicationService):
             icon=command.icon,
             is_active=command.is_active,
             sort_order=command.sort_order,
+            area_id=getattr(command, "area_id", None),
         )
         self._record_event("category_created", {"category_id": str(category.id), "name": category.name})
         return self._category_to_dto(category)
@@ -315,7 +392,22 @@ class CategoryService(ApplicationService):
 
         if command.name is not None:
             category.name = command.name
+        if command.category_type is not None:
+            category.category_type = command.category_type.value
         if command.parent_id is not None:
+            if str(command.parent_id) == str(category.id):
+                raise ValidationError("Category cannot be its own parent")
+            if not self.category_repo.get_by_id(command.parent_id, command.owner_id):
+                raise ValidationError("Parent category not found")
+            # Reject cycles: parent must not be a descendant.
+            ancestor = self.category_repo.get_by_id(command.parent_id, command.owner_id)
+            while ancestor is not None:
+                if str(ancestor.id) == str(category.id):
+                    raise ValidationError("Category parent would create a cycle")
+                ancestor = (
+                    self.category_repo.get_by_id(ancestor.parent_id, command.owner_id)
+                    if ancestor.parent_id else None
+                )
             category.parent_id = command.parent_id
         if command.color is not None:
             category.color = command.color
@@ -325,6 +417,10 @@ class CategoryService(ApplicationService):
             category.is_active = command.is_active
         if command.sort_order is not None:
             category.sort_order = command.sort_order
+        if "area_id" in (getattr(command, "fields_set", frozenset()) or frozenset()) \
+                or getattr(command, "area_id", None) is not None:
+            _validate_area(command.owner_id, command.area_id)
+            category.area_id = command.area_id
 
         category.save()
         self._record_event("category_updated", {"category_id": str(category.id)})
@@ -342,8 +438,11 @@ class CategoryService(ApplicationService):
             filters["category_type"] = query.category_type.value
         if query.parent_id:
             filters["parent_id"] = query.parent_id
-        elif not query.include_children:
+        elif not query.include_children and not getattr(query, "area_id", None):
+            # An area filter must not hide child categories in that area.
             filters["parent__isnull"] = True
+        if getattr(query, "area_id", None):
+            filters["area_id"] = query.area_id
         if query.is_active is not None:
             filters["is_active"] = query.is_active
 
@@ -359,7 +458,7 @@ class CategoryService(ApplicationService):
     def _category_to_dto(self, category) -> CategoryDTO:
         children = []
         if hasattr(category, "children"):
-            children = [self._category_to_dto(c) for c in category.children.all() if c.is_active]
+            children = [self._category_to_dto(c) for c in category.children.all() if c.is_active and not c.is_deleted]
         return CategoryDTO(
             id=category.id,
             owner_id=category.owner_id,
@@ -370,6 +469,7 @@ class CategoryService(ApplicationService):
             icon=category.icon,
             is_active=category.is_active,
             sort_order=category.sort_order,
+            **_area_dto_fields(category),
             created_at=category.created_at,
             updated_at=category.updated_at,
             children=children,
@@ -389,9 +489,16 @@ class JournalEntryService(ApplicationService):
         from modules.finance.infrastructure.models import JournalEntry, JournalEntryLine
         from modules.finance.domain.value_objects import JournalLine
 
+        lines = command.lines or []
+        if not lines:
+            raise ValidationError("Journal entry requires at least one line")
+        for line in lines:
+            if not self.account_repo.get_by_id(line.get("account_id"), command.owner_id):
+                raise ValidationError("Journal line account not found")
+
         # Validate lines balance
-        total_debits = sum(Decimal(str(line.get("debit", 0))) for line in command.lines)
-        total_credits = sum(Decimal(str(line.get("credit", 0))) for line in command.lines)
+        total_debits = sum(Decimal(str(line.get("debit", 0))) for line in lines)
+        total_credits = sum(Decimal(str(line.get("credit", 0))) for line in lines)
 
         if total_debits != total_credits:
             raise JournalEntryImbalanceError(str(total_debits), str(total_credits))
@@ -399,7 +506,7 @@ class JournalEntryService(ApplicationService):
         with db_transaction.atomic():
             entry = JournalEntry.objects.create(
                 owner_id=command.owner_id,
-                entry_number=command.entry_number,
+                entry_number=command.entry_number or f"JE-{uuid.uuid4().hex[:12].upper()}",
                 date=command.date,
                 description=command.description,
                 functional_currency_code=command.functional_currency_code,
@@ -408,7 +515,7 @@ class JournalEntryService(ApplicationService):
                 status=JournalEntryStatus.DRAFT.value,
             )
 
-            for line_data in command.lines:
+            for line_data in lines:
                 JournalEntryLine.objects.create(
                     owner_id=command.owner_id,
                     journal_entry=entry,
@@ -470,6 +577,25 @@ class JournalEntryService(ApplicationService):
 
         entry.void(command.reason)
         self._record_event("journal_entry_voided", {"entry_id": str(entry.id)})
+        return self._entry_to_dto(entry)
+
+    def update_journal_entry(self, command: UpdateJournalEntryCommand) -> JournalEntryDTO:
+        entry = self.je_repo.get_by_id(command.entry_id, command.owner_id)
+        if not entry:
+            raise NotFoundError("Journal entry not found")
+        if entry.status != JournalEntryStatus.DRAFT.value:
+            raise ImmutableLedgerError("update", "journal entry", str(entry.id))
+        if command.date is not None:
+            entry.date = command.date
+        if command.description is not None:
+            entry.description = command.description
+        if command.functional_currency_code is not None:
+            entry.functional_currency_code = command.functional_currency_code.upper()
+        if command.reference_id is not None:
+            entry.reference_id = command.reference_id
+        if command.reference_type is not None:
+            entry.reference_type = command.reference_type
+        entry.save()
         return self._entry_to_dto(entry)
 
     def get_journal_entry(self, query: GetJournalEntryQuery) -> JournalEntryDTO:
@@ -557,6 +683,10 @@ class TransactionService(ApplicationService):
             notes=command.notes,
             reference_id=command.reference_id,
             reference_type=command.reference_type,
+            project_id=command.project_id,
+            goal_id=command.goal_id,
+            contact_id=command.contact_id,
+            area_id=getattr(command, "area_id", None),
         )
 
     def create_income(self, command: CreateIncomeCommand) -> TransactionDTO:
@@ -570,6 +700,10 @@ class TransactionService(ApplicationService):
             category_id=command.category_id,
             payee_id=command.payee_id,
             description=command.description,
+            area_id=getattr(command, "area_id", None),
+            project_id=getattr(command, "project_id", None),
+            goal_id=getattr(command, "goal_id", None),
+            contact_id=getattr(command, "contact_id", None),
         )
 
     def create_expense(self, command: CreateExpenseCommand) -> TransactionDTO:
@@ -583,6 +717,10 @@ class TransactionService(ApplicationService):
             category_id=command.category_id,
             payee_id=command.payee_id,
             description=command.description,
+            area_id=getattr(command, "area_id", None),
+            project_id=getattr(command, "project_id", None),
+            goal_id=getattr(command, "goal_id", None),
+            contact_id=getattr(command, "contact_id", None),
         )
 
     def create_transfer(self, command: CreateTransferCommand) -> tuple[TransactionDTO, TransactionDTO]:
@@ -612,7 +750,7 @@ class TransactionService(ApplicationService):
                 account=from_account,
                 amount=command.amount + command.fee,
                 currency_code=command.currency_code,
-                transaction_type=TransactionCategory.TRANSFER,
+                transaction_type=TransactionCategory.TRANSFER.value,
                 date=command.date,
                 description=command.description,
                 reference_id=command.to_account_id,
@@ -625,7 +763,7 @@ class TransactionService(ApplicationService):
                 account=to_account,
                 amount=command.amount,
                 currency_code=command.currency_code,
-                transaction_type=TransactionCategory.TRANSFER,
+                transaction_type=TransactionCategory.TRANSFER.value,
                 date=command.date,
                 description=command.description,
                 reference_id=command.from_account_id,
@@ -640,19 +778,9 @@ class TransactionService(ApplicationService):
             from_account.update_balance(-(command.amount + command.fee))
             to_account.update_balance(command.amount)
 
-            # Handle fee if different currency
-            if command.fee > 0 and command.fee_currency_code and command.fee_currency_code != command.currency_code:
-                # Create a separate fee expense transaction
-                self._create_transaction(
-                    owner_id=command.owner_id,
-                    account_id=command.from_account_id,
-                    amount=command.fee,
-                    currency_code=command.fee_currency_code,
-                    transaction_type=TransactionCategory.EXPENSE,
-                    date=command.date,
-                    description=f"Transfer fee: {command.description}",
-                    reference_type="transfer_fee",
-                )
+            # The fee is already included in the from-transaction amount;
+            # no separate fee transaction (one in a different currency
+            # against this account would always currency-mismatch).
 
         self._record_event("transfer_created", {
             "from_txn_id": str(from_txn.id),
@@ -672,6 +800,30 @@ class TransactionService(ApplicationService):
         if account.currency_code != kwargs["currency_code"]:
             raise CurrencyMismatchError(kwargs["currency_code"], account.currency_code, "transaction")
 
+        if kwargs.get("category_id") and not self.category_repo.get_by_id(
+            kwargs["category_id"], kwargs["owner_id"]
+        ):
+            raise ValidationError("Category not found")
+        _validate_area(kwargs["owner_id"], kwargs.get("area_id"))
+        if kwargs.get("payee_id") and not self.payee_repo.get_by_id(
+            kwargs["payee_id"], kwargs["owner_id"]
+        ):
+            raise ValidationError("Payee not found")
+        # Validate link targets before writing anything.
+        link_targets = []
+        if kwargs.get("project_id"):
+            link_targets.append(("project", kwargs["project_id"], "funds"))
+        if kwargs.get("goal_id"):
+            link_targets.append(("goal", kwargs["goal_id"], "funds"))
+        if kwargs.get("contact_id"):
+            link_targets.append(("contact", kwargs["contact_id"], "involves"))
+        if link_targets:
+            from django.contrib.auth import get_user_model
+            from modules.relations.application import registry
+            owner = get_user_model().objects.get(id=kwargs["owner_id"])
+            for entity_type, entity_id, _rel in link_targets:
+                registry.resolve(owner, entity_type, entity_id)
+
         with db_transaction.atomic():
             txn = Transaction.objects.create(
                 owner_id=kwargs["owner_id"],
@@ -686,6 +838,11 @@ class TransactionService(ApplicationService):
                 notes=kwargs.get("notes", ""),
                 reference_id=kwargs.get("reference_id"),
                 reference_type=kwargs.get("reference_type", ""),
+                project_id=kwargs.get("project_id"),
+                goal_id=kwargs.get("goal_id"),
+                contact_id=kwargs.get("contact_id"),
+                area_id=kwargs.get("area_id"),
+                recurring_template_id=kwargs.get("recurring_template_id"),
             )
 
             # Update account balance
@@ -694,6 +851,14 @@ class TransactionService(ApplicationService):
             elif kwargs["transaction_type"] == TransactionCategory.EXPENSE:
                 account.update_balance(-kwargs["amount"])
             # Transfers handled separately
+            if link_targets:
+                from django.contrib.auth import get_user_model
+                from modules.relations.application import services as link_svc
+                owner = get_user_model().objects.get(id=kwargs["owner_id"])
+                for entity_type, entity_id, relation in link_targets:
+                    link_svc.create_link(
+                        owner, "transaction", txn.id,
+                        entity_type, entity_id, relation)
 
         self._record_event("transaction_created", {"txn_id": str(txn.id), "type": kwargs["transaction_type"].value})
         return self._txn_to_dto(txn)
@@ -708,12 +873,19 @@ class TransactionService(ApplicationService):
 
         old_amount = txn.amount
         old_type = txn.transaction_type
+        old_reference_type = txn.reference_type
 
         if command.amount is not None:
             txn.amount = command.amount
+        if command.transaction_type is not None:
+            txn.transaction_type = command.transaction_type.value
         if command.category_id is not None:
+            if not self.category_repo.get_by_id(command.category_id, command.owner_id):
+                raise ValidationError("Category not found")
             txn.category_id = command.category_id
         if command.payee_id is not None:
+            if not self.payee_repo.get_by_id(command.payee_id, command.owner_id):
+                raise ValidationError("Payee not found")
             txn.payee_id = command.payee_id
         if command.description is not None:
             txn.description = command.description
@@ -721,13 +893,42 @@ class TransactionService(ApplicationService):
             txn.notes = command.notes
         if command.date is not None:
             txn.date = command.date
+        fields_set = getattr(command, "fields_set", frozenset()) or frozenset()
+        _validate_area(command.owner_id, getattr(command, "area_id", None))
+        for field in ("project_id", "goal_id", "contact_id", "area_id"):
+            if field in fields_set or getattr(command, field, None) is not None:
+                setattr(txn, field, getattr(command, field, None))
 
-        txn.save()
+        with db_transaction.atomic():
+            txn.save()
+            # Adjust the account balance by the delta of the change
+            # (recomputing from journal lines zeroed it: transactions
+            # do not create journal lines, and the initial balance is
+            # not derivable from transactions alone).
+            if command.amount is not None or command.transaction_type is not None:
+                account = txn.account
+                self._apply_balance_effect(
+                    account, old_type, old_reference_type, old_amount, sign=-1
+                )
+                self._apply_balance_effect(
+                    account, txn.transaction_type, txn.reference_type,
+                    txn.amount, sign=1,
+                )
 
-        # Recalculate balance if amount or type changed
-        if command.amount is not None or command.transaction_type is not None:
-            self._recalculate_account_balance(txn.account_id, txn.owner_id)
-
+        # Mirror attachments as links (funds/involves) for rollups.
+        try:
+            from django.contrib.auth import get_user_model
+            from modules.relations.application import services as link_svc
+            owner = get_user_model().objects.get(id=command.owner_id)
+            for entity_type, entity_id, relation in (
+                    ("project", txn.project_id, "funds"),
+                    ("goal", txn.goal_id, "funds"),
+                    ("contact", txn.contact_id, "involves")):
+                if entity_id:
+                    link_svc.create_link(owner, "transaction", txn.id,
+                                         entity_type, entity_id, relation)
+        except Exception:
+            pass
         self._record_event("transaction_updated", {"txn_id": str(txn.id)})
         return self._txn_to_dto(txn)
 
@@ -783,6 +984,10 @@ class TransactionService(ApplicationService):
             filters["amount__gte"] = query.min_amount
         if query.max_amount:
             filters["amount__lte"] = query.max_amount
+        if getattr(query, "area_id", None):
+            filters["area_id"] = query.area_id
+        if getattr(query, "project_id", None):
+            filters["project_id"] = query.project_id
 
         items, total = self.txn_repo.list(query.owner_id, filters=filters)
         return TransactionListResponse(
@@ -794,16 +999,25 @@ class TransactionService(ApplicationService):
         )
 
     def get_summary(self, query: GetTransactionSummaryQuery) -> TransactionSummaryDTO:
-        totals = self.txn_repo.get_totals_for_period(query.owner_id, query.start_date, query.end_date)
-        # Count transactions
+        totals = self.txn_repo.get_totals_for_period(
+            query.owner_id, query.start_date, query.end_date,
+            account_id=query.account_id, category_id=query.category_id,
+        )
+        # Count transactions in the same scope as the totals
         from modules.finance.infrastructure.models import Transaction
-        count = Transaction.objects.filter(
+        count_qs = Transaction.objects.filter(
             owner_id=query.owner_id,
+            is_deleted=False,
             date__gte=query.start_date,
             date__lte=query.end_date,
-        ).count()
+        )
+        if query.account_id:
+            count_qs = count_qs.filter(account_id=query.account_id)
+        if query.category_id:
+            count_qs = count_qs.filter(category_id=query.category_id)
+        count = count_qs.count()
 
-        currency_code = "USD"
+        currency_code = "IRR"
         if query.account_id:
             account = self.account_repo.get_by_id(query.account_id, query.owner_id)
             if account:
@@ -819,14 +1033,43 @@ class TransactionService(ApplicationService):
             currency_code=currency_code,
         )
 
-    def _recalculate_account_balance(self, account_id: uuid.UUID, owner_id: uuid.UUID) -> None:
-        account = self.account_repo.get_by_id(account_id, owner_id)
-        if not account:
-            return
+    @staticmethod
+    def _apply_balance_effect(account, transaction_type, reference_type, amount, sign=1):
+        """Apply (sign=1) or reverse (sign=-1) a transaction's balance effect."""
+        if transaction_type == TransactionCategory.INCOME.value:
+            account.update_balance(sign * amount)
+        elif transaction_type == TransactionCategory.EXPENSE.value:
+            account.update_balance(-sign * amount)
+        elif transaction_type == TransactionCategory.TRANSFER.value:
+            if reference_type == "transfer_in":
+                account.update_balance(sign * amount)
+            elif reference_type == "transfer_out":
+                account.update_balance(-sign * amount)
 
-        lines = self.line_repo.get_account_balance(owner_id, account_id)
-        account.current_balance = lines
-        account.save(update_fields=["current_balance", "updated_at"])
+    def delete_transaction(self, command: DeleteTransactionCommand) -> None:
+        txn = self.txn_repo.get_by_id(command.transaction_id, command.owner_id)
+        if not txn:
+            raise NotFoundError("Transaction not found")
+        if txn.is_reconciled:
+            raise ImmutableLedgerError("delete", "transaction", str(txn.id))
+        with db_transaction.atomic():
+            # Deleting one side of a transfer deletes the pair, so the
+            # two account balances stay consistent.
+            paired = txn.paired_transaction
+            if paired is None:
+                paired = txn.pair_of.filter(is_deleted=False).first()
+            self._apply_balance_effect(
+                txn.account, txn.transaction_type, txn.reference_type,
+                txn.amount, sign=-1,
+            )
+            txn.delete()
+            if paired is not None and not paired.is_deleted:
+                self._apply_balance_effect(
+                    paired.account, paired.transaction_type,
+                    paired.reference_type, paired.amount, sign=-1,
+                )
+                paired.delete()
+        self._record_event("transaction_deleted", {"txn_id": str(command.transaction_id)})
 
     def _txn_to_dto(self, txn) -> TransactionDTO:
         category_name = None
@@ -857,6 +1100,13 @@ class TransactionService(ApplicationService):
             is_reconciled=txn.is_reconciled,
             reconciled_at=txn.reconciled_at,
             paired_transaction_id=txn.paired_transaction_id,
+            project_id=getattr(txn, "project_id", None),
+            goal_id=getattr(txn, "goal_id", None),
+            contact_id=getattr(txn, "contact_id", None),
+            **_area_dto_fields(txn),
+            recurring_template_id=getattr(txn, "recurring_template_id", None),
+            payee_contact_id=(txn.payee.contact_id
+                              if txn.payee_id else None),
             created_at=txn.created_at,
             updated_at=txn.updated_at,
         )
@@ -897,6 +1147,25 @@ class ExchangeRateService(ApplicationService):
         )
 
         self._record_event("exchange_rate_created", {"rate_id": str(rate.id)})
+        return self._rate_to_dto(rate)
+
+    def update_rate(self, command: UpdateExchangeRateCommand) -> ExchangeRateDTO:
+        rate = self.rate_repo.get_by_id(command.rate_id, command.owner_id)
+        if not rate:
+            raise ExchangeRateNotFoundError("", "", None)
+        if command.from_currency_code is not None:
+            rate.from_currency_code = command.from_currency_code.upper()
+        if command.to_currency_code is not None:
+            rate.to_currency_code = command.to_currency_code.upper()
+        if command.rate is not None:
+            rate.rate = command.rate
+        if command.date is not None:
+            rate.date = command.date
+        if command.provider is not None:
+            rate.provider = command.provider.value
+        if command.is_active is not None:
+            rate.is_active = command.is_active
+        rate.save()
         return self._rate_to_dto(rate)
 
     def get_rate(self, query: GetExchangeRateQuery) -> ExchangeRateDTO:
@@ -971,10 +1240,17 @@ class BudgetService(ApplicationService):
     def create_budget(self, command: CreateBudgetCommand) -> BudgetDTO:
         from modules.finance.infrastructure.models import Budget
 
+        if command.category_id and not CategoryRepository().get_by_id(
+            command.category_id, command.owner_id
+        ):
+            raise ValidationError("Category not found")
+
+        _validate_area(command.owner_id, command.area_id)
         budget = Budget.objects.create(
             owner_id=command.owner_id,
             name=command.name,
             category_id=command.category_id,
+            area_id=command.area_id,
             amount=command.amount,
             currency_code=command.currency_code,
             period=command.period.value,
@@ -984,6 +1260,8 @@ class BudgetService(ApplicationService):
             rollover=command.rollover,
             alert_threshold=command.alert_threshold,
             description=command.description,
+            goal_id=getattr(command, "goal_id", None),
+            project_id=getattr(command, "project_id", None),
         )
         self._record_event("budget_created", {"budget_id": str(budget.id), "name": budget.name})
         return self._budget_to_dto(budget)
@@ -1009,6 +1287,22 @@ class BudgetService(ApplicationService):
             budget.alert_threshold = command.alert_threshold
         if command.description is not None:
             budget.description = command.description
+        if command.currency_code is not None:
+            budget.currency_code = command.currency_code.upper()
+        if command.period is not None:
+            budget.period = command.period.value
+        if command.category_id is not None:
+            if not CategoryRepository().get_by_id(command.category_id, command.owner_id):
+                raise ValidationError("Category not found")
+            budget.category_id = command.category_id
+        if "area_id" in (getattr(command, "fields_set", frozenset()) or frozenset()) \
+                or command.area_id is not None:
+            _validate_area(command.owner_id, command.area_id)
+            budget.area_id = command.area_id
+        if getattr(command, "goal_id", None) is not None:
+            budget.goal_id = command.goal_id
+        if getattr(command, "project_id", None) is not None:
+            budget.project_id = command.project_id
 
         budget.save()
         self._record_event("budget_updated", {"budget_id": str(budget.id)})
@@ -1032,6 +1326,8 @@ class BudgetService(ApplicationService):
             filters["period_end__lte"] = query.period_end
         if query.is_active is not None:
             filters["is_active"] = query.is_active
+        if getattr(query, "area_id", None):
+            filters["area_id"] = query.area_id
 
         items, total = self.budget_repo.list(query.owner_id, filters=filters)
         return BudgetListResponse(
@@ -1072,12 +1368,25 @@ class BudgetService(ApplicationService):
         category_name = None
         if budget.category:
             category_name = budget.category.name
+        perf = {}
+        try:
+            from django.contrib.auth import get_user_model
+            from modules.relations.application.phase2 import budget_performance
+            owner = get_user_model().objects.get(id=budget.owner_id)
+            perf = budget_performance(owner, budget)
+        except Exception:
+            perf = {}
         return BudgetDTO(
             id=budget.id,
             owner_id=budget.owner_id,
             name=budget.name,
             category_id=budget.category_id,
             category_name=category_name,
+            area_id=getattr(budget, "area_id", None),
+            area_name=(budget.area.name
+                       if getattr(budget, "area_id", None) else None),
+            area_color=(budget.area.color
+                        if getattr(budget, "area_id", None) else None),
             amount=budget.amount,
             currency_code=budget.currency_code,
             period=_to_enum(BudgetPeriod, budget.period),
@@ -1087,6 +1396,13 @@ class BudgetService(ApplicationService):
             rollover=budget.rollover,
             alert_threshold=budget.alert_threshold,
             description=budget.description,
+            goal_id=getattr(budget, "goal_id", None),
+            project_id=getattr(budget, "project_id", None),
+            spent=Decimal(perf["spent"]) if perf else None,
+            remaining=Decimal(perf["remaining"]) if perf else None,
+            percent_used=perf.get("percent_used") if perf else None,
+            funding_status=perf.get("funding_status", "") if perf else "",
+            alert=bool(perf.get("alert")) if perf else False,
             created_at=budget.created_at,
             updated_at=budget.updated_at,
         )
@@ -1108,6 +1424,17 @@ class RecurringTransactionService(ApplicationService):
     def create_recurring(self, command: CreateRecurringTransactionCommand) -> RecurringTransactionDTO:
         from modules.finance.infrastructure.models import RecurringTransaction
 
+        if not FinancialAccountRepository().get_by_id(command.account_id, command.owner_id):
+            raise AccountNotFoundError(str(command.account_id))
+        if command.category_id and not CategoryRepository().get_by_id(
+            command.category_id, command.owner_id
+        ):
+            raise ValidationError("Category not found")
+        if command.payee_id and not PayeeRepository().get_by_id(
+            command.payee_id, command.owner_id
+        ):
+            raise ValidationError("Payee not found")
+
         recurring = RecurringTransaction.objects.create(
             owner_id=command.owner_id,
             name=command.name,
@@ -1122,6 +1449,9 @@ class RecurringTransactionService(ApplicationService):
             end_date=command.end_date,
             description=command.description,
             status=command.status.value,
+            project_id=getattr(command, "project_id", None),
+            goal_id=getattr(command, "goal_id", None),
+            contact_id=getattr(command, "contact_id", None),
         )
         self._record_event("recurring_created", {"recurring_id": str(recurring.id), "name": recurring.name})
         return self._recurring_to_dto(recurring)
@@ -1145,73 +1475,113 @@ class RecurringTransactionService(ApplicationService):
             recurring.status = command.status.value
         if command.description is not None:
             recurring.description = command.description
+        if command.account_id is not None:
+            if not FinancialAccountRepository().get_by_id(command.account_id, command.owner_id):
+                raise AccountNotFoundError(str(command.account_id))
+            recurring.account_id = command.account_id
+        if command.category_id is not None:
+            if not CategoryRepository().get_by_id(command.category_id, command.owner_id):
+                raise ValidationError("Category not found")
+            recurring.category_id = command.category_id
+        if command.payee_id is not None:
+            if not PayeeRepository().get_by_id(command.payee_id, command.owner_id):
+                raise ValidationError("Payee not found")
+            recurring.payee_id = command.payee_id
+        if command.currency_code is not None:
+            recurring.currency_code = command.currency_code.upper()
+        if command.transaction_type is not None:
+            recurring.transaction_type = command.transaction_type.value
+        for field in ("project_id", "goal_id", "contact_id"):
+            if getattr(command, field, None) is not None:
+                setattr(recurring, field, getattr(command, field))
 
         recurring.save()
         self._record_event("recurring_updated", {"recurring_id": str(recurring.id)})
         return self._recurring_to_dto(recurring)
 
     def generate_due(self, command: GenerateRecurringTransactionsCommand) -> List[TransactionDTO]:
-        from dateutil.rrule import rrulestr
+        """Catch-up generation (55): every missed occurrence up to as_of.
 
-        due_items = self.recurring_repo.get_due(command.owner_id, command.as_of)
+        Idempotent per (recurring_template, date): an existing generated
+        transaction for that date is not duplicated. Generated rows carry
+        recurring_template + project/goal/contact FKs and funds/involves
+        links (via _create_transaction).
+        """
+        from dateutil.rrule import rrulestr
+        from modules.finance.infrastructure.models import Transaction
+
+        if getattr(command, "recurring_id", None):
+            item = self.recurring_repo.get_by_id(
+                command.recurring_id, command.owner_id)
+            due_items = [item] if item else []
+        else:
+            due_items = self.recurring_repo.get_due(
+                command.owner_id, command.as_of)
         generated = []
 
         for recurring in due_items:
+            if recurring is None or recurring.status != "active":
+                continue
             try:
-                if recurring.end_date and recurring.next_date > recurring.end_date:
+                guard = 0
+                while recurring.next_date <= command.as_of and guard < 366:
+                    guard += 1
+                    if recurring.end_date and recurring.next_date > recurring.end_date:
+                        recurring.status = RecurringTransactionStatus.COMPLETED.value
+                        recurring.save(update_fields=["status", "updated_at"])
+                        break
+                    occ_date = recurring.next_date
+                    exists = Transaction.objects.filter(
+                        owner_id=recurring.owner_id,
+                        recurring_template=recurring, date=occ_date,
+                        is_deleted=False).exists()
+                    if not exists:
+                        txn = self.txn_svc._create_transaction(
+                            owner_id=recurring.owner_id,
+                            account_id=recurring.account_id,
+                            amount=recurring.amount,
+                            currency_code=recurring.currency_code,
+                            transaction_type=(
+                                TransactionCategory.INCOME
+                                if recurring.transaction_type
+                                == TransactionCategory.INCOME.value
+                                else TransactionCategory.EXPENSE
+                            ),
+                            date=occ_date,
+                            category_id=recurring.category_id,
+                            payee_id=recurring.payee_id,
+                            description=recurring.description or recurring.name,
+                            project_id=getattr(recurring, "project_id", None),
+                            goal_id=getattr(recurring, "goal_id", None),
+                            contact_id=getattr(recurring, "contact_id", None),
+                            recurring_template_id=recurring.id,
+                        )
+                        generated.append(txn)
+                    frequency = recurring.frequency or ""
+                    if "FREQ=" not in frequency.upper():
+                        frequency = f"FREQ={frequency.upper()}"
+                    rule = rrulestr(
+                        frequency,
+                        dtstart=datetime.combine(
+                            occ_date, datetime.min.time()),
+                    )
+                    following = rule.after(
+                        datetime.combine(occ_date, datetime.min.time()))
+                    if not following:
+                        recurring.status = RecurringTransactionStatus.COMPLETED.value
+                        recurring.last_generated = occ_date
+                        recurring.save(update_fields=[
+                            "status", "last_generated", "updated_at"])
+                        break
+                    recurring.last_generated = occ_date
+                    recurring.next_date = following.date()
+                    recurring.save(update_fields=[
+                        "last_generated", "next_date", "updated_at"])
+                if (recurring.end_date
+                        and recurring.next_date > recurring.end_date
+                        and recurring.status == "active"):
                     recurring.status = RecurringTransactionStatus.COMPLETED.value
                     recurring.save(update_fields=["status", "updated_at"])
-                    continue
-
-                # Generate transaction
-                if recurring.transaction_type == TransactionCategory.INCOME.value:
-                    cmd = CreateIncomeCommand(
-                        owner_id=recurring.owner_id,
-                        account_id=recurring.account_id,
-                        amount=recurring.amount,
-                        currency_code=recurring.currency_code,
-                        date=recurring.next_date,
-                        category_id=recurring.category_id,
-                        payee_id=recurring.payee_id,
-                        description=recurring.description,
-                    )
-                else:
-                    cmd = CreateExpenseCommand(
-                        owner_id=recurring.owner_id,
-                        account_id=recurring.account_id,
-                        amount=recurring.amount,
-                        currency_code=recurring.currency_code,
-                        date=recurring.next_date,
-                        category_id=recurring.category_id,
-                        payee_id=recurring.payee_id,
-                        description=recurring.description,
-                    )
-
-                txn = self.txn_svc._create_transaction(
-                    owner_id=cmd.owner_id,
-                    account_id=cmd.account_id,
-                    amount=cmd.amount,
-                    currency_code=cmd.currency_code,
-                    transaction_type=cmd.transaction_type,
-                    date=cmd.date,
-                    category_id=cmd.category_id,
-                    payee_id=cmd.payee_id,
-                    description=cmd.description,
-                )
-                generated.append(txn)
-
-                # Advance to next occurrence
-                rule = rrulestr(recurring.frequency)
-                next_dates = list(rule.between(recurring.next_date, recurring.next_date, inc=True))
-                if next_dates:
-                    next_date = next_dates[0]
-                else:
-                    next_date = recurring.next_date
-
-                recurring.last_generated = date.today()
-                recurring.next_date = next_date
-                recurring.save(update_fields=["last_generated", "next_date", "updated_at"])
-
             except Exception as e:
                 recurring.last_error = str(e)
                 recurring.save(update_fields=["last_error", "updated_at"])
@@ -1266,6 +1636,9 @@ class RecurringTransactionService(ApplicationService):
             status=_to_enum(RecurringTransactionStatus, recurring.status),
             last_generated=recurring.last_generated,
             last_error=recurring.last_error,
+            project_id=getattr(recurring, "project_id", None),
+            goal_id=getattr(recurring, "goal_id", None),
+            contact_id=getattr(recurring, "contact_id", None),
             created_at=recurring.created_at,
             updated_at=recurring.updated_at,
         )
@@ -1331,6 +1704,18 @@ class ReconciliationService(ApplicationService):
             reconciliation.difference = reconciliation.statement_balance - command.calculated_balance
         if command.notes is not None:
             reconciliation.notes = command.notes
+        if command.account_id is not None:
+            account = self.account_repo.get_by_id(command.account_id, command.owner_id)
+            if not account:
+                raise AccountNotFoundError(str(command.account_id))
+            reconciliation.account = account
+        if command.statement_date is not None:
+            reconciliation.statement_date = command.statement_date
+        if command.statement_balance is not None:
+            reconciliation.statement_balance = command.statement_balance
+            reconciliation.difference = (
+                command.statement_balance - reconciliation.calculated_balance
+            )
 
         reconciliation.save()
         self._record_event("reconciliation_updated", {"reconciliation_id": str(reconciliation.id)})
@@ -1473,7 +1858,7 @@ class ReportingService(ReadOnlyService):
                 income=values["income"],
                 expenses=values["expenses"],
                 net=net,
-                currency_code="USD",
+                currency_code="IRR",
             ))
             total_income += values["income"]
             total_expenses += values["expenses"]
@@ -1515,7 +1900,7 @@ class ReportingService(ReadOnlyService):
                 category_name=ct["category__name"] or "Uncategorized",
                 category_type=_to_enum(TransactionCategory, ct["category__category_type"] or "expense"),
                 amount=amount,
-                currency_code="USD",
+                currency_code="IRR",
                 transaction_count=ct["count"],
                 percentage=Decimal("0"),  # Will calculate below
             ))

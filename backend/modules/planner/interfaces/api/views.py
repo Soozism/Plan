@@ -7,6 +7,7 @@ unhandled ``ValueError`` -> 500, ``estimated_duration`` in minutes) and
 responses are rendered with the read serializers, which accept the
 DTOs the services return as well as model instances.
 """
+import uuid
 from datetime import timedelta, date
 
 from django.db.models import Q
@@ -49,7 +50,60 @@ from modules.planner.application.queries import (
     GetTimeEntriesQuery, GetTodayScheduleQuery, GetWeeklyScheduleQuery,
     FindAvailableTimeQuery, GetOverdueTasksQuery,
 )
-from shared.pagination import PaginationParams
+from shared.pagination import PaginationParams, parse_ordering, parse_pagination_params
+
+
+def _query_uuid(request, *names):
+    for name in names:
+        raw = request.query_params.get(name)
+        if raw:
+            try:
+                return uuid.UUID(str(raw))
+            except (ValueError, AttributeError, TypeError):
+                raise ValidationError({name: "A valid UUID is required."})
+    return None
+
+
+def _query_uuid_list(request, *names):
+    values = []
+    for name in names:
+        for raw in request.query_params.getlist(name):
+            for part in str(raw).split(","):
+                part = part.strip()
+                if not part:
+                    continue
+                try:
+                    values.append(uuid.UUID(part))
+                except (ValueError, AttributeError, TypeError):
+                    raise ValidationError({name: "A valid UUID is required."})
+        if values:
+            break
+    return values or None
+
+
+def _query_enum_list(request, enum_cls, name):
+    values = []
+    for raw in request.query_params.getlist(name):
+        for part in str(raw).split(","):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                values.append(enum_cls(part))
+            except ValueError:
+                raise ValidationError({name: f"Invalid value: {part}"})
+    return values or None
+
+
+def _query_bool(request, name, default=None):
+    raw = request.query_params.get(name)
+    if raw is None:
+        return default
+    if raw.lower() in ("true", "1", "yes"):
+        return True
+    if raw.lower() in ("false", "0", "no"):
+        return False
+    raise ValidationError({name: "Must be true or false."})
 
 
 def _validated(serializer_class, data):
@@ -100,36 +154,38 @@ class TaskViewSet(viewsets.ModelViewSet):
         self.service = TaskService()
 
     def get_queryset(self):
-        # No "goal" relation on the model; select_related it raised
-        # FieldError on retrieve/today.
         return Task.objects.filter(owner=self.request.user, is_deleted=False).select_related(
-            "project", "project_node", "parent_task", "category"
+            "project", "project_node", "goal", "parent_task", "category", "area"
         ).prefetch_related("tags")
 
     def list(self, request, *args, **kwargs):
-        params = PaginationParams(
-            page=int(request.query_params.get("page", 1)),
-            page_size=int(request.query_params.get("page_size", 20)),
-        )
         query = ListTasksQuery(
             owner_id=request.user.id,
-            params=params,
-            status=request.query_params.getlist("status"),
-            priority=request.query_params.getlist("priority"),
-            project_id=request.query_params.get("project_id")
-            or request.query_params.get("project"),
-            project_node_id=request.query_params.get("project_node_id"),
-            goal_id=request.query_params.get("goal_id"),
-            tag_ids=request.query_params.getlist("tag_ids")
-            or request.query_params.getlist("tags"),
-            category_id=request.query_params.get("category_id")
-            or request.query_params.get("category"),
-            overdue_only=request.query_params.get("overdue_only") == "true",
+            params=parse_pagination_params(request.query_params),
+            status=_query_enum_list(request, TaskStatus, "status"),
+            priority=_query_enum_list(request, TaskPriority, "priority"),
+            project_id=_query_uuid(request, "project_id", "project"),
+            project_node_id=_query_uuid(request, "project_node_id"),
+            goal_id=_query_uuid(request, "goal_id", "goal"),
+            tag_ids=_query_uuid_list(request, "tag_ids", "tags"),
+            category_id=_query_uuid(request, "category_id", "category"),
+            area_id=_query_uuid(request, "area_id", "area"),
+            overdue_only=bool(_query_bool(request, "overdue_only", False)),
             due_before=_query_datetime(request, "due_before"),
             due_after=_query_datetime(request, "due_after"),
             search=request.query_params.get("search"),
-            ordering=request.query_params.getlist("ordering")
-            or ["-priority", "due_date", "-created_at"],
+            horizon=([h.strip() for h in
+                      request.query_params.get("horizon", "").split(",")
+                      if h.strip()] or None),
+            milestone_id=_query_uuid(request, "milestone_id", "milestone"),
+            ordering=parse_ordering(
+                request.query_params,
+                allowed_fields={
+                    "title", "status", "priority", "start_date", "due_date",
+                    "estimated_duration", "created_at", "updated_at",
+                },
+                default=["-priority", "due_date", "-created_at"],
+            ),
         )
         return _paginated(self.service.list_tasks(query), TaskSerializer)
 
@@ -150,6 +206,13 @@ class TaskViewSet(viewsets.ModelViewSet):
             parent_task_id=data.get("parent_task_id"),
             tag_ids=data.get("tag_ids") or [],
             category_id=data.get("category_id"),
+            area_id=data.get("area_id"),
+            habit_id=data.get("habit_id"),
+            contact_ids=data.get("contact_ids"),
+            note_ids=data.get("note_ids"),
+            horizon=data.get("horizon"),
+            milestone_id=data.get("milestone_id"),
+            board_order=data.get("board_order"),
         )
         task_dto = self.service.create_task(command)
         return Response(
@@ -176,12 +239,25 @@ class TaskViewSet(viewsets.ModelViewSet):
             parent_task_id=data.get("parent_task_id"),
             tag_ids=data.get("tag_ids"),
             category_id=data.get("category_id"),
+            area_id=data.get("area_id"),
+            habit_id=data.get("habit_id"),
+            contact_ids=data.get("contact_ids"),
+            note_ids=data.get("note_ids"),
+            horizon=data.get("horizon"),
+            milestone_id=data.get("milestone_id"),
+            board_order=data.get("board_order"),
             # Keys present with an explicit null clear the field;
             # absent keys leave it untouched (partial update).
             fields_set=set(data.keys()),
         )
         task_dto = self.service.update_task(command)
         return Response(TaskSerializer(task_dto).data)
+
+    @action(detail=True, methods=["post"])
+    def move(self, request, pk=None):
+        """Drag move/resize; conflicts + capacity in response (19)."""
+        from modules.relations.application import phase3
+        return Response(phase3.move_block(request.user, pk, request.data))
 
     @action(detail=True, methods=["post"])
     def complete(self, request, pk=None):
@@ -229,11 +305,10 @@ class TaskViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"])
     def overdue(self, request):
         """Get overdue tasks."""
-        params = PaginationParams(
-            page=int(request.query_params.get("page", 1)),
-            page_size=int(request.query_params.get("page_size", 20)),
+        query = GetOverdueTasksQuery(
+            owner_id=request.user.id,
+            params=parse_pagination_params(request.query_params),
         )
-        query = GetOverdueTasksQuery(owner_id=request.user.id, params=params)
         return _paginated(self.service.get_overdue_tasks(query), TaskSerializer)
 
     @action(detail=False, methods=["get"])
@@ -247,8 +322,33 @@ class TaskViewSet(viewsets.ModelViewSet):
         tasks = self.get_queryset().filter(
             Q(due_date__gte=start, due_date__lt=end)
             | Q(start_date__gte=start, start_date__lt=end)
-        ).exclude(status__in=["done", "cancelled"])
+            | Q(horizon__in=["today", "evening"])
+        ).exclude(status__in=["done", "cancelled"]).distinct()
+        # Blocked tasks are excluded from today's suggestions (9),
+        # unless ?include_blocked=true.
+        if request.query_params.get("include_blocked") not in ("true", "1"):
+            from modules.relations.application.phase2 import blocked_by
+            tasks = [t for t in tasks if not blocked_by(request.user, t)]
         return Response(TaskSerializer(tasks, many=True).data)
+
+    @action(detail=False, methods=["get"], url_path="next-actions")
+    def next_actions(self, request):
+        """Open unblocked next actions (feature 9)."""
+        from modules.relations.application.phase2 import next_actions
+        return Response(TaskSerializer(
+            next_actions(request.user), many=True).data)
+
+    @action(detail=False, methods=["get"], url_path="horizons")
+    def horizons(self, request):
+        """Tasks grouped by Things horizon (feature 28)."""
+        from modules.relations.application.phase2 import HORIZONS, card_for
+        grouped = {h: [] for h in HORIZONS}
+        for task in self.get_queryset().exclude(
+                status__in=["cancelled"])[:500]:
+            grouped.setdefault(task.horizon or "inbox", []).append(
+                card_for(request.user, "task", task))
+        return Response({"horizons": grouped,
+                         "counts": {k: len(v) for k, v in grouped.items()}})
 
 
 class TaskDependencyViewSet(viewsets.ModelViewSet):
@@ -295,22 +395,24 @@ class CalendarEventViewSet(viewsets.ModelViewSet):
         self.service = CalendarService()
 
     def get_queryset(self):
-        # No "habit" relation / "tags" M2M on the model; referencing
-        # them raised FieldError on retrieve.
         return CalendarEvent.objects.filter(owner=self.request.user, is_deleted=False).select_related(
-            "task"
+            "task", "habit", "area"
         ).prefetch_related("contacts")
 
     def list(self, request, *args, **kwargs):
         start = _query_datetime(request, "start", required=True)
         end = _query_datetime(request, "end", required=True)
+        if end <= start:
+            raise ValidationError({"end": "end must be after start."})
         query = GetCalendarEventsQuery(
             owner_id=request.user.id,
             start_date=start,
             end_date=end,
-            event_types=request.query_params.getlist("event_types"),
-            include_recurring=request.query_params.get("include_recurring", "true")
-            == "true",
+            event_types=_query_enum_list(request, EventType, "event_types"),
+            include_recurring=bool(
+                _query_bool(request, "include_recurring", True)
+            ),
+            area_id=_query_uuid(request, "area_id", "area"),
         )
         return _paginated(self.service.get_events(query), CalendarEventSerializer)
 
@@ -335,6 +437,7 @@ class CalendarEventViewSet(viewsets.ModelViewSet):
             reminder_minutes=data.get("reminder_minutes", []),
             task_id=data.get("task_id"),
             habit_id=data.get("habit_id"),
+            area_id=data.get("area_id"),
         )
         event_dto = self.service.create_event(command)
         return Response(
@@ -363,6 +466,8 @@ class CalendarEventViewSet(viewsets.ModelViewSet):
             recurrence_exceptions=data.get("recurrence_exceptions"),
             reminder_minutes=data.get("reminder_minutes"),
             task_id=data.get("task_id"),
+            habit_id=data.get("habit_id"),
+            area_id=data.get("area_id"),
             fields_set=set(data.keys()),
         )
         event_dto = self.service.update_event(command)
@@ -383,15 +488,10 @@ class TimeEntryViewSet(viewsets.ModelViewSet):
         return TimeEntry.objects.filter(owner=self.request.user, is_deleted=False).select_related("task")
 
     def list(self, request, *args, **kwargs):
-        params = PaginationParams(
-            page=int(request.query_params.get("page", 1)),
-            page_size=int(request.query_params.get("page_size", 20)),
-        )
         query = GetTimeEntriesQuery(
             owner_id=request.user.id,
-            params=params,
-            task_id=request.query_params.get("task_id")
-            or request.query_params.get("task"),
+            params=parse_pagination_params(request.query_params),
+            task_id=_query_uuid(request, "task_id", "task"),
             start_date=_query_date(request, "start_date"),
             end_date=_query_date(request, "end_date"),
         )
@@ -438,7 +538,7 @@ class TimeEntryViewSet(viewsets.ModelViewSet):
     def running_timer(self, request):
         """Get currently running timer."""
         entry = TimeEntry.objects.filter(
-            owner=request.user, is_running=True
+            owner=request.user, is_running=True, is_deleted=False
         ).select_related("task").first()
         if entry:
             return Response(TimeEntrySerializer(entry).data)
@@ -467,7 +567,7 @@ class TimeBlockViewSet(viewsets.ModelViewSet):
             "items": items,
             "total": len(items),
             "page": 1,
-            "page_size": len(items),
+            "page_size": max(len(items), 1),
             "total_pages": 1,
             "has_next": False,
             "has_previous": False,
@@ -475,6 +575,17 @@ class TimeBlockViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         data = _validated(TimeBlockInputSerializer, request.data)
+        # Phase 3 (19): titled/kind blocks and force-create go through
+        # the phase-3 helper (conflict list + capacity in response).
+        if data.get("title") or data.get("kind") or data.get("force") \
+                or data.get("allow_conflict") or not data.get("task_id"):
+            from modules.relations.application import phase3
+            payload = phase3.create_block(request.user, {
+                **request.data,
+                "task_id": str(data["task_id"]) if data.get("task_id")
+                else None,
+                "start": data.get("start"), "end": data.get("end")})
+            return Response(payload, status=status.HTTP_201_CREATED)
         if not data.get("task_id") or not data.get("start") or not data.get("end"):
             raise ValidationError("task, start and end are required.")
         command = CreateTimeBlockCommand(
@@ -491,6 +602,23 @@ class TimeBlockViewSet(viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         data = _validated(TimeBlockInputSerializer, request.data)
+        # Phase 3 (19): drag move/resize with title/kind/force.
+        if data.get("title") is not None or data.get("kind") \
+                or data.get("force") or data.get("allow_conflict"):
+            from modules.relations.application import phase3
+            payload = phase3.move_block(request.user, kwargs.get("pk"), {
+                **request.data, "start": data.get("start"),
+                "end": data.get("end")})
+            block = TimeBlock.objects.get(id=kwargs.get("pk"),
+                                          owner=request.user)
+            changed = []
+            for field in ("is_completed", "is_cancelled"):
+                if data.get(field) is not None:
+                    setattr(block, field, data[field]); changed.append(field)
+            if changed:
+                block.save(update_fields=changed + ["updated_at"])
+                payload.update({f: getattr(block, f) for f in changed})
+            return Response(payload)
         command = UpdateTimeBlockCommand(
             block_id=kwargs.get("pk"),
             owner_id=request.user.id,
@@ -527,7 +655,7 @@ class ScheduleViewSet(viewsets.GenericViewSet):
         query = GetTodayScheduleQuery(
             owner_id=request.user.id,
             date=_query_date(request, "date"),
-            timezone=request.query_params.get("timezone", "UTC"),
+            timezone=request.query_params.get("timezone"),
         )
         schedule = self.service.get_today_schedule(query)
         return Response(TodayScheduleSerializer(schedule).data)
@@ -538,7 +666,7 @@ class ScheduleViewSet(viewsets.GenericViewSet):
         query = GetWeeklyScheduleQuery(
             owner_id=request.user.id,
             week_start=_query_date(request, "week_start"),
-            timezone=request.query_params.get("timezone", "UTC"),
+            timezone=request.query_params.get("timezone"),
         )
         schedule = self.service.get_weekly_schedule(query)
         return Response(WeeklyScheduleSerializer(schedule).data)
@@ -550,13 +678,32 @@ class ScheduleViewSet(viewsets.GenericViewSet):
             duration = int(request.query_params.get("duration", 60))
         except ValueError:
             raise ValidationError({"duration": "Enter a valid integer."})
+        if not 1 <= duration <= 1440:
+            raise ValidationError({"duration": "Must be between 1 and 1440."})
         query = FindAvailableTimeQuery(
             owner_id=request.user.id,
             duration=duration,
             start_date=_query_datetime(request, "start", required=True),
             end_date=_query_datetime(request, "end", required=True),
-            timezone=request.query_params.get("timezone", "UTC"),
-            exclude_task_id=request.query_params.get("exclude_task_id"),
+            timezone=request.query_params.get("timezone"),
+            exclude_task_id=_query_uuid(request, "exclude_task_id"),
         )
         slots = self.service.find_available_time(query)
         return Response(AvailableTimeSerializer(slots, many=True).data)
+
+
+
+class WeekBoardViewSet(viewsets.GenericViewSet):
+    """GET /planner/week-board/?date=YYYY-MM-DD (Saturday..Friday).
+
+    Response: {week_start, week_end, jalali_week_start/end, days[7]
+    {date, jalali, weekday, tasks, habits, events, promises,
+    budget_alerts, overdue_contacts, counts}, overdue_contacts,
+    budget_alerts, next_actions, settings}.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def list(self, request):
+        from modules.relations.application.phase2 import week_board
+        anchor = _query_date(request, "date")
+        return Response(week_board(request.user, anchor))

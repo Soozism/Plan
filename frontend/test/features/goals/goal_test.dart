@@ -217,6 +217,8 @@ void main() {
         'target_date': '2027-03-31',
         'parent_goal_id': 'g-parent',
         'project_id': 'p-1',
+        'area_id': null,
+        'tag_ids': <String>[],
       });
     });
 

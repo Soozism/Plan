@@ -5,12 +5,26 @@ import uuid
 from datetime import timedelta
 from django.utils import timezone
 from django.conf import settings
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from modules.identity.infrastructure.models import (
     User, EmailVerificationToken, PasswordResetToken, UserSession
 )
 from shared.domain.exceptions import ValidationError, NotFoundError, PermissionError
 from shared.domain.value_objects import Email
+
+
+def _validate_new_password(password, user=None):
+    """Apply settings.AUTH_PASSWORD_VALIDATORS (previously unused)."""
+    try:
+        validate_password(password, user=user)
+    except DjangoValidationError as exc:
+        raise ValidationError(
+            "Password does not meet the password policy",
+            field="password",
+            messages=list(exc.messages),
+        )
 
 
 class IdentityService:
@@ -24,10 +38,19 @@ class IdentityService:
         last_name: str = "",
     ) -> User:
         """Register a new user."""
-        email_obj = Email(value=email)
+        try:
+            email_obj = Email(value=email)
+        except ValueError:
+            raise ValidationError("Invalid email address", field="email")
 
-        if User.objects.filter(email=email_obj.value).exists():
+        if User.objects.filter(email__iexact=email_obj.value).exists():
             raise ValidationError("User with this email already exists", field="email")
+
+        _validate_new_password(
+            password,
+            user=User(email=email_obj.value, first_name=first_name,
+                      last_name=last_name),
+        )
 
         user = User.objects.create_user(
             email=email_obj.value,
@@ -84,7 +107,7 @@ class IdentityService:
     def request_password_reset(self, email: str) -> PasswordResetToken | None:
         """Request password reset (always returns None to prevent enumeration)."""
         try:
-            user = User.objects.get(email=email)
+            user = User.objects.get(email__iexact=(email or "").strip())
         except User.DoesNotExist:
             return None  # Don't reveal if email exists
 
@@ -120,6 +143,7 @@ class IdentityService:
             raise ValidationError("Reset token has expired or been used")
 
         user = reset_token.user
+        _validate_new_password(new_password, user=user)
         user.set_password(new_password)
         user.save(update_fields=["password", "updated_at"])
         reset_token.mark_used()
@@ -140,6 +164,7 @@ class IdentityService:
         if not user.check_password(current_password):
             raise ValidationError("Current password is incorrect")
 
+        _validate_new_password(new_password, user=user)
         user.set_password(new_password)
         user.save(update_fields=["password", "updated_at"])
 

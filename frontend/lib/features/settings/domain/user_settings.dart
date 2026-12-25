@@ -1,5 +1,6 @@
 import '../../../core/utils/parsing.dart';
 import '../../auth/domain/app_user.dart';
+import '../../../core/utils/money.dart';
 
 /// Owner preferences from `/core/settings/` (UserSettingsSerializer).
 /// Every field is writable on the backend (`read_only_fields = []`).
@@ -11,7 +12,7 @@ class UserSettings {
     this.dateFormat = 'YYYY-MM-DD',
     this.timeFormat = 'HH:mm',
     this.datetimeFormat = 'YYYY-MM-DD HH:mm',
-    this.defaultCurrency = 'USD',
+    this.defaultCurrency = defaultCurrencyCode,
     this.emailNotifications = true,
     this.pushNotifications = true,
     this.taskReminders = true,
@@ -35,6 +36,7 @@ class UserSettings {
     this.analyticsEnabled = true,
     this.crashReporting = true,
     this.dataSharing = false,
+    this.dockConfig = const {},
   });
 
   final String timezone;
@@ -69,6 +71,7 @@ class UserSettings {
   final bool analyticsEnabled;
   final bool crashReporting;
   final bool dataSharing;
+  final Map<String, dynamic> dockConfig;
 
   factory UserSettings.fromJson(Map<String, dynamic> json) => UserSettings(
         timezone: stringOrNull(json['timezone']) ?? 'UTC',
@@ -76,8 +79,10 @@ class UserSettings {
         weekStartDay: intOrNull(json['week_start_day']) ?? 0,
         dateFormat: stringOrNull(json['date_format']) ?? 'YYYY-MM-DD',
         timeFormat: stringOrNull(json['time_format']) ?? 'HH:mm',
-        datetimeFormat: stringOrNull(json['datetime_format']) ?? 'YYYY-MM-DD HH:mm',
-        defaultCurrency: stringOrNull(json['default_currency']) ?? 'USD',
+        datetimeFormat:
+            stringOrNull(json['datetime_format']) ?? 'YYYY-MM-DD HH:mm',
+        defaultCurrency:
+            stringOrNull(json['default_currency']) ?? defaultCurrencyCode,
         emailNotifications: boolOr(json['email_notifications'], fallback: true),
         pushNotifications: boolOr(json['push_notifications'], fallback: true),
         taskReminders: boolOr(json['task_reminders'], fallback: true),
@@ -86,9 +91,11 @@ class UserSettings {
         budgetAlerts: boolOr(json['budget_alerts'], fallback: true),
         goalReminders: boolOr(json['goal_reminders'], fallback: true),
         habitReminders: boolOr(json['habit_reminders'], fallback: true),
-        aiApprovalRequests: boolOr(json['ai_approval_requests'], fallback: true),
+        aiApprovalRequests:
+            boolOr(json['ai_approval_requests'], fallback: true),
         defaultTaskDuration: intOrNull(json['default_task_duration']) ?? 60,
-        showCompletedTasks: boolOr(json['show_completed_tasks'], fallback: true),
+        showCompletedTasks:
+            boolOr(json['show_completed_tasks'], fallback: true),
         autoArchiveCompleted: boolOr(json['auto_archive_completed']),
         autoArchiveDays: intOrNull(json['auto_archive_days']) ?? 30,
         aiEnabled: boolOr(json['ai_enabled'], fallback: true),
@@ -97,10 +104,14 @@ class UserSettings {
         aiMaxTokens: intOrNull(json['ai_max_tokens']) ?? 4000,
         aiAutoExecuteRead: boolOr(json['ai_auto_execute_read'], fallback: true),
         aiAutoExecuteControlled: boolOr(json['ai_auto_execute_controlled']),
-        aiRequireApprovalSensitive: boolOr(json['ai_require_approval_sensitive'], fallback: true),
+        aiRequireApprovalSensitive:
+            boolOr(json['ai_require_approval_sensitive'], fallback: true),
         analyticsEnabled: boolOr(json['analytics_enabled'], fallback: true),
         crashReporting: boolOr(json['crash_reporting'], fallback: true),
         dataSharing: boolOr(json['data_sharing']),
+        dockConfig: json['dock_config'] is Map
+            ? Map<String, dynamic>.from(json['dock_config'] as Map)
+            : const {},
       );
 
   /// Wire payload for PATCH/PUT — exactly the serializer's writable fields.
@@ -190,7 +201,8 @@ class UserSessionInfo {
   final DateTime? revokedAt;
   final bool isCurrent;
 
-  factory UserSessionInfo.fromJson(Map<String, dynamic> json) => UserSessionInfo(
+  factory UserSessionInfo.fromJson(Map<String, dynamic> json) =>
+      UserSessionInfo(
         id: (json['id'] ?? '').toString(),
         sessionKey: (json['session_key'] ?? '').toString(),
         ipAddress: stringOrNull(json['ip_address']),
@@ -199,5 +211,52 @@ class UserSessionInfo {
         expiresAt: parseApiDateTime(json['expires_at']),
         revokedAt: parseApiDateTime(json['revoked_at']),
         isCurrent: json['is_current'] == true,
+      );
+}
+
+/// Personal access token metadata (secret is shown once at creation).
+class PersonalAccessTokenInfo {
+  const PersonalAccessTokenInfo({
+    required this.id,
+    required this.name,
+    this.prefix = '',
+    this.scopes = const [],
+    this.expiresAt,
+    this.lastUsedAt,
+    this.revokedAt,
+    this.isActive = true,
+    this.createdAt,
+    this.plaintext,
+  });
+
+  final String id;
+  final String name;
+  final String prefix;
+  final List<String> scopes;
+  final DateTime? expiresAt;
+  final DateTime? lastUsedAt;
+  final DateTime? revokedAt;
+  final bool isActive;
+  final DateTime? createdAt;
+
+  /// Only present in the create response; never stored or listed.
+  final String? plaintext;
+
+  bool get canWrite => scopes.contains('write');
+
+  factory PersonalAccessTokenInfo.fromJson(Map<String, dynamic> json) =>
+      PersonalAccessTokenInfo(
+        id: (json['id'] ?? '').toString(),
+        name: (json['name'] ?? '').toString(),
+        prefix: (json['prefix'] ?? '').toString(),
+        scopes: [
+          for (final s in (json['scopes'] as List? ?? const [])) s.toString(),
+        ],
+        expiresAt: parseApiDateTime(json['expires_at']),
+        lastUsedAt: parseApiDateTime(json['last_used_at']),
+        revokedAt: parseApiDateTime(json['revoked_at']),
+        isActive: json['is_active'] == true,
+        createdAt: parseApiDateTime(json['created_at']),
+        plaintext: stringOrNull(json['token']),
       );
 }

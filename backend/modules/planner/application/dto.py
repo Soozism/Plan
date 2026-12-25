@@ -30,7 +30,22 @@ class TaskDTO(BaseDTO):
     parent_task_id: Optional[uuid.UUID] = None
     tag_ids: List[uuid.UUID] = field(default_factory=list)
     category_id: Optional[uuid.UUID] = None
+    area_id: Optional[uuid.UUID] = None
+    area_name: Optional[str] = None
+    area_color: Optional[str] = None
     project_name: Optional[str] = None
+    goal_name: Optional[str] = None
+    habit_id: Optional[uuid.UUID] = None
+    contact_ids: List[uuid.UUID] = field(default_factory=list)
+    note_ids: List[uuid.UUID] = field(default_factory=list)
+    horizon: str = "inbox"
+    rollover_count: int = 0
+    milestone_id: Optional[uuid.UUID] = None
+    board_order: int = 0
+    is_blocked: bool = False
+    blocked_by: List[dict] = field(default_factory=list)
+    blocking: List[dict] = field(default_factory=list)
+    is_next_action: bool = False
     category_name: Optional[str] = None
     parent_task_title: Optional[str] = None
     completed_at: Optional[datetime] = None
@@ -87,9 +102,13 @@ class CalendarEventDTO(BaseDTO):
     reminder_minutes: List[int] = field(default_factory=list)
     task_id: Optional[uuid.UUID] = None
     habit_id: Optional[uuid.UUID] = None
+    area_id: Optional[uuid.UUID] = None
+    area_name: Optional[str] = None
+    area_color: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     task_title: Optional[str] = None
+    habit_title: Optional[str] = None
 
     @property
     def duration(self) -> timedelta:

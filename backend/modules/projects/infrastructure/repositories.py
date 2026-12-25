@@ -18,7 +18,10 @@ class ProjectRepository(BaseRepository):
         return qs
 
     def count_for_project(self, owner_id: uuid.UUID, project_id: uuid.UUID) -> int:
-        return self.for_owner(owner_id).filter(id=project_id).count()
+        """Node count for a project (kept for callers expecting a count)."""
+        return ProjectNode.objects.filter(
+            owner_id=owner_id, project_id=project_id, is_deleted=False
+        ).count()
 
 
 class ProjectNodeRepository(BaseRepository):

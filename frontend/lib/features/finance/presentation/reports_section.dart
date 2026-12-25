@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
@@ -7,10 +6,13 @@ import '../../../core/design_system/components/async_region.dart';
 import '../../../core/design_system/components/surfaces.dart';
 import '../../../core/design_system/tokens.dart';
 import '../../../core/design_system/typography.dart';
+import '../../phase4/presentation/phase4_pages.dart';
 import '../domain/finance.dart';
 import 'finance_controller.dart';
 import 'finance_sheet.dart';
 import 'finance_widgets.dart';
+import '../../../core/utils/jalali.dart';
+import '../../../core/utils/money.dart';
 
 class FinanceReportsSection extends ConsumerWidget {
   const FinanceReportsSection({super.key});
@@ -100,20 +102,25 @@ class FinanceReportsSection extends ConsumerWidget {
                   for (var i = 0; i < report.items.length; i++)
                     FinanceSpendingRow(
                       item: report.items[i],
-                      color: AppColors.chartSeries[i % AppColors.chartSeries.length],
+                      color: AppColors
+                          .chartSeries[i % AppColors.chartSeries.length],
                     ),
                 ],
               ),
             ),
           ),
+          const SizedBox(height: Space.md),
+          const FinanceFlowSection(),
           const SizedBox(height: Space.xxl),
         ],
       ),
     );
   }
 
-  Future<void> _pick(BuildContext context, WidgetRef ref, ReportRange range, {required bool start}) async {
-    final picked = await pickFinanceDate(context, start ? range.start : range.end);
+  Future<void> _pick(BuildContext context, WidgetRef ref, ReportRange range,
+      {required bool start}) async {
+    final picked =
+        await pickFinanceDate(context, start ? range.start : range.end);
     if (picked == null) return;
     final notifier = ref.read(financeReportRangeProvider.notifier);
     if (start) {
@@ -137,8 +144,8 @@ class _CashFlowBody extends StatelessWidget {
     final locale = Localizations.localeOf(context).toLanguageTag();
     final rangeLabel = report.startDate != null && report.endDate != null
         ? l10n.financeDateRange(
-            DateFormat.yMMMd(locale).format(report.startDate!),
-            DateFormat.yMMMd(locale).format(report.endDate!),
+            formatAppDate(report.startDate!, locale),
+            formatAppDate(report.endDate!, locale),
           )
         : null;
 
@@ -149,8 +156,14 @@ class _CashFlowBody extends StatelessWidget {
           spacing: Space.xl,
           runSpacing: Space.md,
           children: [
-            FinanceMetric(label: l10n.financeTotalIncome, value: report.totalIncome, currency: report.currencyCode),
-            FinanceMetric(label: l10n.financeTotalExpenses, value: report.totalExpenses, currency: report.currencyCode),
+            FinanceMetric(
+                label: l10n.financeTotalIncome,
+                value: report.totalIncome,
+                currency: report.currencyCode),
+            FinanceMetric(
+                label: l10n.financeTotalExpenses,
+                value: report.totalExpenses,
+                currency: report.currencyCode),
             FinanceMetric(
               label: l10n.financeNetCashFlow,
               value: report.netCashFlow,
@@ -179,15 +192,21 @@ class _CashFlowBody extends StatelessWidget {
                   children: [
                     _StatLine(
                       label: l10n.financeIncome,
-                      value: '${report.points[i].income ?? l10n.financeUnknown} ${report.points[i].currencyCode}',
+                      value: formatMoney(report.points[i].income,
+                          report.points[i].currencyCode, locale,
+                          unknown: l10n.financeUnknown),
                     ),
                     _StatLine(
                       label: l10n.financeExpenses,
-                      value: '${report.points[i].expenses ?? l10n.financeUnknown} ${report.points[i].currencyCode}',
+                      value: formatMoney(report.points[i].expenses,
+                          report.points[i].currencyCode, locale,
+                          unknown: l10n.financeUnknown),
                     ),
                     _StatLine(
                       label: l10n.financeNet,
-                      value: '${report.points[i].net ?? l10n.financeUnknown} ${report.points[i].currencyCode}',
+                      value: formatMoney(report.points[i].net,
+                          report.points[i].currencyCode, locale,
+                          unknown: l10n.financeUnknown),
                     ),
                   ],
                 ),

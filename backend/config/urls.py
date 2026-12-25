@@ -10,14 +10,14 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
     SpectacularRedocView,
 )
-from rest_framework_simplejwt.views import (
-    TokenVerifyView,
-    TokenBlacklistView,
-)
+from rest_framework_simplejwt.views import TokenVerifyView
 from modules.identity.interfaces.api.views import (
+    CustomTokenBlacklistView,
     CustomTokenObtainPairView,
     CustomTokenRefreshView,
 )
+
+from modules.relations.interfaces.api.alias_views import ModuleRootView
 
 urlpatterns = [
     # Admin
@@ -30,12 +30,21 @@ urlpatterns = [
     path("api/v1/auth/token/", CustomTokenObtainPairView.as_view(), name="token_obtain_pair"),
     path("api/v1/auth/token/refresh/", CustomTokenRefreshView.as_view(), name="token_refresh"),
     path("api/v1/auth/token/verify/", TokenVerifyView.as_view(), name="token_verify"),
-    path("api/v1/auth/token/blacklist/", TokenBlacklistView.as_view(), name="token_blacklist"),
+    path("api/v1/auth/token/blacklist/", CustomTokenBlacklistView.as_view(), name="token_blacklist"),
+    path("api/v1/auth/token/refresh-cookie/", CustomTokenRefreshView.as_view(), name="token_refresh_cookie"),
 
     # API Documentation
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
+
+    # No-slash module roots (frontend root constants resolve).
+    path("api/v1/finance", ModuleRootView.as_view(module="finance"),
+         name="finance-root-noslash"),
+    path("api/v1/goals", ModuleRootView.as_view(module="goals"),
+         name="goals-root-noslash"),
+    path("api/v1/habits", ModuleRootView.as_view(module="habits"),
+         name="habits-root-noslash"),
 
     # Module APIs
     path("api/v1/core/", include("modules.core.urls")),
@@ -53,6 +62,7 @@ urlpatterns = [
     path("api/v1/analytics/", include("modules.analytics.urls")),
     path("api/v1/notifications/", include("modules.notifications.urls")),
     path("api/v1/search/", include("modules.search.urls")),
+    path("api/v1/relations/", include("modules.relations.urls")),
 ]
 
 # Static and media files in development

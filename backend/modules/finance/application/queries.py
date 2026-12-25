@@ -16,6 +16,18 @@ from modules.finance.domain.enums import (
     ReconciliationStatus,
 )
 
+def _coerce_enum(enum_cls, value):
+    """Accept an enum member or its raw wire string (serializer/query param).
+
+    Serializers (ChoiceField) and query params deliver raw strings while
+    the services expect enum members (``.value``); without this every
+    such call 500s with ``'str' object has no attribute 'value'``.
+    Invalid values raise ValueError, which the API layer maps to 400.
+    """
+    if value is None or isinstance(value, enum_cls):
+        return value
+    return enum_cls(value)
+
 
 @dataclass
 class GetAccountQuery(Query):
@@ -31,6 +43,10 @@ class ListAccountsQuery(Query):
     is_active: Optional[bool] = True
     include_hidden: bool = False
     include_deleted: bool = False
+    area_id: Optional[uuid.UUID] = None
+
+    def __post_init__(self):
+        self.account_type = _coerce_enum(AccountType, self.account_type)
 
 
 @dataclass
@@ -66,6 +82,10 @@ class ListCategoriesQuery(Query):
     parent_id: Optional[uuid.UUID] = None
     is_active: Optional[bool] = True
     include_children: bool = False
+    area_id: Optional[uuid.UUID] = None
+
+    def __post_init__(self):
+        self.category_type = _coerce_enum(TransactionCategory, self.category_type)
 
 
 @dataclass
@@ -82,6 +102,9 @@ class ListJournalEntriesQuery(Query):
     end_date: Optional[date] = None
     reference_id: Optional[uuid.UUID] = None
     reference_type: Optional[str] = None
+
+    def __post_init__(self):
+        self.status = _coerce_enum(JournalEntryStatus, self.status)
 
 
 @dataclass
@@ -102,6 +125,11 @@ class ListTransactionsQuery(Query):
     is_reconciled: Optional[bool] = None
     min_amount: Optional[Decimal] = None
     max_amount: Optional[Decimal] = None
+    area_id: Optional[uuid.UUID] = None
+    project_id: Optional[uuid.UUID] = None
+
+    def __post_init__(self):
+        self.transaction_type = _coerce_enum(TransactionCategory, self.transaction_type)
 
 
 @dataclass
@@ -144,6 +172,10 @@ class ListBudgetsQuery(Query):
     period_start: Optional[date] = None
     period_end: Optional[date] = None
     is_active: Optional[bool] = True
+    area_id: Optional[uuid.UUID] = None
+
+    def __post_init__(self):
+        self.period = _coerce_enum(BudgetPeriod, self.period)
 
 
 @dataclass
@@ -167,6 +199,9 @@ class ListRecurringTransactionsQuery(Query):
     is_due: Optional[bool] = None
     as_of: Optional[date] = None
 
+    def __post_init__(self):
+        self.status = _coerce_enum(RecurringTransactionStatus, self.status)
+
 
 @dataclass
 class GetReconciliationQuery(Query):
@@ -182,12 +217,15 @@ class ListReconciliationsQuery(Query):
     start_date: Optional[date] = None
     end_date: Optional[date] = None
 
+    def __post_init__(self):
+        self.status = _coerce_enum(ReconciliationStatus, self.status)
+
 
 @dataclass
 class GetNetWorthQuery(Query):
     owner_id: uuid.UUID
     as_of: Optional[date] = None
-    functional_currency: str = "USD"
+    functional_currency: str = "IRR"
 
 
 @dataclass
@@ -204,3 +242,6 @@ class GetSpendingByCategoryQuery(Query):
     start_date: date
     end_date: date
     category_type: Optional[TransactionCategory] = TransactionCategory.EXPENSE
+
+    def __post_init__(self):
+        self.category_type = _coerce_enum(TransactionCategory, self.category_type)
