@@ -1,8 +1,11 @@
 """Tool handlers: one method per MCP tool, pure API composition.
 
 Kept independent of the MCP SDK so handlers are unit-testable with a
-mocked client. No delete operations exist by design.
+mocked client. Full human parity: every app capability has a tool,
+including deletes (confirm=true required). Only credential/security
+self-escalation is excluded (see docs/MCP-COVERAGE.md).
 """
+import base64
 import re
 from datetime import date, datetime, time, timedelta, timezone
 
@@ -39,6 +42,101 @@ class Tools:
     def _require_write(self):
         if self.read_only:
             raise ApiError(403, "MCP server is in read-only mode")
+
+    def _audit(self, tool, kind, entity, status="ok", detail=""):
+        try:
+            self.client.post("/identity/mcp-audit/", {
+                "tool": tool, "kind": kind, "entity": str(entity)[:255],
+                "status": status, "detail": str(detail)[:255]})
+        except Exception:
+            pass  # audit must never break the operation itself
+
+    def execute_operation(self, entry, args):
+        """Run one registry tool with scope/confirm/audit enforcement."""
+        args = dict(args or {})
+        kind = entry["kind"]
+        if kind in ("write", "delete"):
+            self._require_write()
+        if kind == "delete" and args.pop("confirm", False) is not True:
+            raise ApiError(400, "delete requires confirm=true")
+        path = entry["path"]
+        entity = ""
+        for param in entry["path_params"]:
+            value = args.pop(param, None)
+            if value is None:
+                raise ApiError(400, f"missing path parameter: {param}")
+            entity = str(value)
+            path = path.replace("{" + param + "}", str(value))
+        rel = path[len("/api/v1"):] if path.startswith("/api/v1") else path
+        query = {q["name"]: args.pop(q["name"]) for q in entry["query"]
+                 if args.get(q["name"]) is not None}
+        # common pagination/filter params the schema may not declare
+        for extra in ("page", "page_size", "ordering", "search", "area", "status"):
+            if entry["method"] == "GET" and args.get(extra) is not None:
+                query[extra] = args.pop(extra)
+        body = {}
+        for field in entry["body"]:
+            if args.get(field["name"]) is not None:
+                body[field["name"]] = args.pop(field["name"])
+        if entry["name"] == "upload_attachment":
+            for key in ("filename", "content_base64", "content_type",
+                        "entity_type", "entity_id", "description"):
+                if args.get(key) is not None:
+                    body[key] = args.pop(key)
+        data = args.pop("data", None)
+        if isinstance(data, dict):
+            body.update(data)
+        if args:
+            raise ApiError(400, f"unknown arguments: {sorted(args)}")
+        try:
+            if entry["name"] == "upload_attachment":
+                result = self._upload_attachment(body)
+            elif entry["name"] == "download_attachment":
+                result = self._download_attachment(entity)
+            elif entry["method"] == "GET":
+                result = self.client.get(rel, query or None)
+            elif entry["method"] == "DELETE":
+                result = self.client.delete(rel)
+            elif entry["method"] == "POST":
+                result = self.client.post(rel, body)
+            elif entry["method"] == "PATCH":
+                result = self.client.patch(rel, body)
+            else:
+                result = self.client.put(rel, body)
+        except ApiError as error:
+            if kind in ("write", "delete") and entry["name"] != "record_mcp_audit_log":
+                self._audit(entry["name"], kind, entity, "error", error.status)
+            raise
+        if isinstance(result, list):
+            result = {"results": result, "count": len(result)}
+        if kind in ("write", "delete") and entry["name"] != "record_mcp_audit_log":
+            if not entity and isinstance(result, dict):
+                entity = str(result.get("id") or "")
+            self._audit(entry["name"], kind, entity)
+        return result
+
+    def _upload_attachment(self, body):
+        content_b64 = body.pop("content_base64", None)
+        if not content_b64:
+            raise ApiError(400, "content_base64 is required")
+        return self.client.post_multipart(
+            "/attachments/", body,
+            body.pop("filename", "upload.bin") if "filename" in body else "upload.bin",
+            base64.b64decode(content_b64),
+            body.pop("content_type", "application/octet-stream")
+            if "content_type" in body else "application/octet-stream")
+
+    def _download_attachment(self, attachment_id):
+        meta = self.client.get(f"/attachments/{attachment_id}/")
+        raw, content_type = self.client.get_raw(
+            f"/attachments/{attachment_id}/download/")
+        result = {"metadata": meta, "content_type": content_type,
+                  "size_bytes": len(raw)}
+        if len(raw) <= 2_000_000:
+            result["content_base64"] = base64.b64encode(raw).decode()
+        else:
+            result["note"] = "file larger than 2MB; download it in the app"
+        return result
 
     # -- read ---------------------------------------------------------
     def get_today_summary(self):

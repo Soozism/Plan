@@ -143,3 +143,21 @@ def test_cross_owner_isolation(owner, other):
     assert _client(other).delete(
         f"/api/v1/identity/tokens/{rows[0]['id']}/"
     ).status_code == 404
+
+
+@pytest.mark.django_db
+def test_mcp_audit_log_append_and_owner_isolation(owner, other):
+    read_token = _create(owner, scopes=["read"])["token"]
+    # Even a read-scope PAT may append its own audit entries.
+    response = _client(token=read_token).post(
+        "/api/v1/identity/mcp-audit/",
+        {"tool": "delete_planner_tasks_by_id", "kind": "delete",
+         "entity": "abc", "status": "error", "detail": "403"},
+        format="json",
+    )
+    assert response.status_code == 201
+    rows = _client(token=read_token).get("/api/v1/identity/mcp-audit/").json()
+    assert rows and rows[0]["tool"] == "delete_planner_tasks_by_id"
+    other_token = _create(other, scopes=["read"])["token"]
+    assert _client(token=other_token).get(
+        "/api/v1/identity/mcp-audit/").json() == []

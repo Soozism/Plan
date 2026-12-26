@@ -21,13 +21,20 @@ _jwt_secret = os.environ.get("JWT_SECRET_KEY", "")
 if _jwt_secret in _insecure or len(_jwt_secret) < 32:
     raise RuntimeError("Set a strong JWT_SECRET_KEY (>=32 chars) for production.")
 
-ALLOWED_HOSTS = env("ALLOWED_HOSTS")  # noqa: F405
-CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")  # noqa: F405
+# Altare: domains are assigned at app creation, so derive hosts/CORS
+# from PLAN_API_DOMAIN / PLAN_WEB_DOMAIN when explicit lists are absent.
+_api_domain = os.environ.get("PLAN_API_DOMAIN", "")
+_web_domain = os.environ.get("PLAN_WEB_DOMAIN", "")
+ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=[]) or [  # noqa: F405
+    h for h in (_api_domain, ".go.altare.global", ".internal",
+                "localhost", "127.0.0.1") if h]
+CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[]) or (  # noqa: F405
+    [f"https://{_web_domain}"] if _web_domain else [])
 CORS_ALLOW_ALL_ORIGINS = False
 
 # Behind Caddy (TLS terminator on the same compose network).
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=True)  # noqa: F405
+SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=False)  # noqa: F405
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 REFRESH_COOKIE_SECURE = True
@@ -52,3 +59,18 @@ REST_FRAMEWORK = {  # noqa: F405
 
 LOGGING["loggers"]["personal_os"]["level"] = "INFO"  # noqa: F405
 STRUCTLOG_JSON_LOGS = True
+
+
+# Altare managed Valkey: one REDIS_URL (rediss://) for cache + Celery.
+if os.environ.get("REDIS_URL") and not os.environ.get("CELERY_BROKER_URL"):
+    CELERY_BROKER_URL = os.environ["REDIS_URL"]
+    CELERY_RESULT_BACKEND = os.environ["REDIS_URL"]
+
+# Serve collected static files (admin) from the API process itself.
+try:
+    import whitenoise  # noqa: F401
+    MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")  # noqa: F405
+    STORAGES["staticfiles"] = {  # noqa: F405
+        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"}
+except ImportError:
+    pass

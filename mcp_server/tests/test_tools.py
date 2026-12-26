@@ -28,6 +28,10 @@ class FakeClient:
         self.calls.append(("POST", path, body))
         return {"id": "new", **(body or {})}
 
+    def delete(self, path):
+        self.calls.append(("DELETE", path, None))
+        return {"status": 204}
+
     def patch(self, path, body):
         self.calls.append(("PATCH", path, body))
         return {"id": "x", **body}
@@ -67,6 +71,11 @@ def test_today_summary_overdue_excludes_done():
     assert summary["open_task_count"] == 1
 
 
-def test_no_delete_tools():
-    names = [n for n in dir(Tools) if not n.startswith("_")]
-    assert not any("delete" in n or "remove" in n for n in names)
+def test_delete_requires_confirm_and_write_scope():
+    from mcp_server.operations import BY_NAME
+    entry = BY_NAME["delete_planner_tasks_by_id"]
+    with pytest.raises(ApiError):
+        Tools(FakeClient()).execute_operation(entry, {"id": "t1"})
+    with pytest.raises(ApiError):
+        Tools(FakeClient(), read_only=True).execute_operation(
+            entry, {"id": "t1", "confirm": True})

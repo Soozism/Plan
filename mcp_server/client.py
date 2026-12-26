@@ -41,7 +41,13 @@ class PersonalOsClient:
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 raw = response.read()
-                return json.loads(raw) if raw else {}
+                if not raw:
+                    return {"status": response.status}
+                try:
+                    return json.loads(raw)
+                except ValueError:
+                    return {"content_type": response.headers.get_content_type(),
+                            "content": raw.decode("utf-8", "replace")}
         except urllib.error.HTTPError as error:
             raw = error.read().decode("utf-8", "replace")
             try:
@@ -60,6 +66,58 @@ class PersonalOsClient:
 
     def patch(self, path, body):
         return self.request("PATCH", path, body=body)
+
+    def put(self, path, body):
+        return self.request("PUT", path, body=body)
+
+    def delete(self, path):
+        return self.request("DELETE", path)
+
+    def get_raw(self, path, params=None):
+        url = f"{self.base_url}/api/v1{path}"
+        if params:
+            clean = {k: v for k, v in params.items() if v is not None}
+            if clean:
+                url += "?" + urllib.parse.urlencode(clean, doseq=True)
+        request = urllib.request.Request(
+            url, headers={"Authorization": f"Bearer {self._token}"}, method="GET")
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                return response.read(), response.headers.get_content_type()
+        except urllib.error.HTTPError as error:
+            raise ApiError(error.code, error.read().decode("utf-8", "replace")[:300]) from None
+
+    def post_multipart(self, path, fields, filename, content, content_type):
+        import uuid as _uuid
+        boundary = "----personal-os-" + _uuid.uuid4().hex
+        parts = []
+        for key, value in (fields or {}).items():
+            if value is None:
+                continue
+            parts.append(
+                f"--{boundary}\r\nContent-Disposition: form-data; "
+                f'name="{key}"\r\n\r\n{value}\r\n'.encode())
+        parts.append(
+            f"--{boundary}\r\nContent-Disposition: form-data; "
+            f'name="file"; filename="{filename}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n".encode() + content + b"\r\n")
+        parts.append(f"--{boundary}--\r\n".encode())
+        request = urllib.request.Request(
+            f"{self.base_url}/api/v1{path}", data=b"".join(parts), method="POST",
+            headers={"Authorization": f"Bearer {self._token}",
+                     "Content-Type": f"multipart/form-data; boundary={boundary}",
+                     "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                raw = response.read()
+                return json.loads(raw) if raw else {"status": response.status}
+        except urllib.error.HTTPError as error:
+            raw = error.read().decode("utf-8", "replace")
+            try:
+                detail = json.loads(raw)
+            except ValueError:
+                detail = raw[:300]
+            raise ApiError(error.code, detail) from None
 
 
 def rows(payload):

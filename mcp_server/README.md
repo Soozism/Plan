@@ -2,9 +2,9 @@
 
 اتصال Muse و دیگر کلاینت‌های MCP به Personal OS — خواندن و نوشتن حوزه‌ها،
 پروژه‌ها، تسک‌ها، هدف‌ها، عادت‌ها، مالی (ریال)، آدم‌ها، یادداشت‌ها و تقویم.
-بدون ابزار حذف. SDK رسمی پایتون MCP نسخه `2.4.1` (پین‌شده در `pyproject.toml`).
+برابری کامل با کاربر: هر کاری که انسان در اپ می‌تواند بکند این MCP هم می‌تواند، شامل حذف با `confirm=true`؛ فقط ساخت/لغو توکن، تغییر رمز، مدیریت سشن و ثبت‌نام/ورود مستثناست تا امنیت توکن شکست نخورد. ماتریس پوشش: `docs/MCP-COVERAGE.md`. SDK رسمی پایتون MCP نسخه `2.4.1` (پین‌شده در `pyproject.toml`).
 
-Connect Muse and other MCP clients to Personal OS. No delete tools.
+Connect Muse and other MCP clients to Personal OS. Full human parity (582 tools), including deletes with confirm=true; only credential/security self-escalation is excluded. See docs/MCP-COVERAGE.md.
 Official MCP Python SDK, pinned `mcp==2.4.1`.
 
 ## امنیت / Security
@@ -17,14 +17,14 @@ Official MCP Python SDK, pinned `mcp==2.4.1`.
 - Create a token in Settings → Security → Access tokens. Only its SHA-256
   hash is stored; scopes, expiry and revocation supported.
 
-## ابزارها / Tools (22)
+## ابزارها / Tools (582: 560 registry + 22 convenience)
 
 `get_today_summary`, `list_areas`, `get_area_dashboard`, `list_projects`,
 `get_project`, `list_tasks`, `create_task`, `complete_task`, `update_task`,
 `list_goals`, `create_goal`, `list_habits`, `check_habit`,
 `finance_summary`, `add_transaction` (Rial), `list_transactions`,
 `list_people`, `list_events`, `create_event`, `create_note`, `search`,
-`quick_capture` (مثل «۲۵۰هزار تومان قهوه خریدم»).
+`quick_capture` (مثل «۲۵۰هزار تومان قهوه خریدم») + همه ابزارهای رجیستری همه ماژول‌ها (CRUD و اکشن‌ها و حذف‌ها). هر نوشتن/حذف در audit log ثبت می‌شود (`list_mcp_audit_logs`).
 Resources: `personalos://today`, `personalos://areas`. Prompt: `today_brief`.
 
 ## اجرای محلی (stdio)

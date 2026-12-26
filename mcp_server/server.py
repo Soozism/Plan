@@ -26,6 +26,7 @@ from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 
 from .client import ApiError, PersonalOsClient
+from .operations import TOOLS as REGISTRY_TOOLS
 from .tools import Tools
 
 API_URL = os.environ.get("PERSONAL_OS_API_URL", "http://127.0.0.1:8000")
@@ -55,8 +56,10 @@ def build_server() -> MCPServer:
         description="Areas, projects, tasks, goals, habits, finance (Rial), "
         "people, notes and calendar of the token owner's Personal OS. "
         "Dates are ISO Gregorian in the API; display Jalali to the user. "
-        "Money amounts are Rial (IRR). There are no delete tools.",
-        version="1.0.0",
+        "Money amounts are Rial (IRR). Full human parity: every app "
+        "capability is a tool, including deletes (confirm=true). Only "
+        "credential/security self-escalation is excluded.",
+        version="2.0.0",
     )
     read = ToolAnnotations(readOnlyHint=True, destructiveHint=False)
     write = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
@@ -180,6 +183,66 @@ def build_server() -> MCPServer:
         """One-line capture: Persian expense/income ('۲۵۰هزار تومان قهوه خریدم'),
         'یادداشت: ...' for a note, anything else becomes a task."""
         return _tools().quick_capture(text, area_id)
+
+
+    # -- full-parity registry tools (docs/MCP-COVERAGE.md) -----------
+    import inspect as _inspect
+
+    _types = {"string": str, "integer": int, "number": float,
+              "boolean": bool, "array": list, "object": dict}
+
+    def _register(entry):
+        params = []
+        for name in entry["path_params"]:
+            params.append(_inspect.Parameter(
+                name, _inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=str))
+        optional = []
+        for q in entry["query"]:
+            optional.append((q["name"], _types.get(q["type"], str)))
+        for f in entry["body"]:
+            optional.append((f["name"], _types.get(f["type"], str)))
+        if entry["name"] == "upload_attachment":
+            optional += [("filename", str), ("content_base64", str),
+                         ("content_type", str)]
+        if entry["method"] in ("POST", "PATCH") and not entry["body"]:
+            optional.append(("data", dict))
+        if entry["method"] == "GET":
+            optional += [("page", int), ("page_size", int),
+                         ("ordering", str), ("search", str),
+                         ("area", str), ("status", str)]
+        seen_names = {p.name for p in params}
+        for name, typ in optional:
+            if name in seen_names or not name.isidentifier():
+                continue
+            seen_names.add(name)
+            params.append(_inspect.Parameter(
+                name, _inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                default=None, annotation=typ))
+        if entry["kind"] == "delete":
+            params.append(_inspect.Parameter(
+                "confirm", _inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                default=False, annotation=bool))
+
+        def handler(**kwargs):
+            return _tools().execute_operation(
+                entry, {k: v for k, v in kwargs.items() if v is not None})
+
+        handler.__name__ = entry["name"]
+        handler.__signature__ = _inspect.Signature(params)
+        handler.__annotations__ = {p.name: p.annotation for p in params}
+        handler.__doc__ = (
+            f"{entry['method']} {entry['path']} — full-parity tool. "
+            + ("DELETE: requires confirm=true. " if entry["kind"] == "delete" else "")
+            + ("Body fields not in the schema go in `data`. "
+               if entry["method"] in ("POST", "PATCH") and not entry["body"] else "")
+            + "Dates ISO Gregorian (display Jalali); money Rial (IRR).")
+        annotations = ToolAnnotations(
+            readOnlyHint=entry["kind"] == "read",
+            destructiveHint=entry["kind"] == "delete")
+        mcp.tool(name=entry["name"], annotations=annotations)(handler)
+
+    for _entry in REGISTRY_TOOLS:
+        _register(_entry)
 
     @mcp.resource("personalos://today", mime_type="application/json")
     def today_resource() -> str:

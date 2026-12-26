@@ -1,0 +1,14 @@
+# plan-web: Flutter web static site. API address is runtime config:
+# set API_BASE_URL env on the Altare app; entrypoint writes config.js.
+FROM ghcr.io/cirruslabs/flutter:stable AS build
+WORKDIR /src
+COPY frontend/pubspec.yaml frontend/pubspec.lock ./
+RUN flutter pub get
+COPY frontend ./
+RUN flutter build web --release --no-web-resources-cdn
+FROM nginx:1.27-alpine
+COPY deploy/altare/nginx-web.conf.template /etc/nginx/templates/default.conf.template
+COPY deploy/altare/web-entrypoint.sh /docker-entrypoint.d/40-plan-config.sh
+COPY --from=build /src/build/web /usr/share/nginx/html
+RUN chmod +x /docker-entrypoint.d/40-plan-config.sh
+EXPOSE 8080

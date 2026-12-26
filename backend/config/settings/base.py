@@ -393,12 +393,15 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL")
 
-# File Storage (S3/MinIO)
-AWS_S3_ENDPOINT_URL = env("MINIO_ENDPOINT")
-AWS_ACCESS_KEY_ID = env("MINIO_ACCESS_KEY")
-AWS_SECRET_ACCESS_KEY = env("MINIO_SECRET_KEY")
-AWS_STORAGE_BUCKET_NAME = env("MINIO_BUCKET")
-AWS_S3_REGION_NAME = "us-east-1"
+# File Storage (S3/MinIO/U3). Altare U3 Connect-to-app sets S3_* +
+# AWS_* variables; those win over the local MinIO defaults.
+AWS_S3_ENDPOINT_URL = os.environ.get("S3_ENDPOINT") or env("MINIO_ENDPOINT")
+AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID") or env("MINIO_ACCESS_KEY")
+AWS_SECRET_ACCESS_KEY = (os.environ.get("AWS_SECRET_ACCESS_KEY")
+                         or env("MINIO_SECRET_KEY"))
+AWS_STORAGE_BUCKET_NAME = os.environ.get("S3_BUCKET") or env("MINIO_BUCKET")
+AWS_S3_REGION_NAME = os.environ.get("S3_REGION") or "us-east-1"
+AWS_S3_ADDRESSING_STYLE = "path"  # required by U3/MinIO
 AWS_S3_USE_SSL = env("MINIO_USE_SSL")
 AWS_S3_VERIFY = False
 AWS_DEFAULT_ACL = None

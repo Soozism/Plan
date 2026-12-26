@@ -198,3 +198,23 @@ class PersonalAccessToken(UUIDModel, TimestampedModel):
     def revoke(self):
         self.revoked_at = timezone.now()
         self.save(update_fields=["revoked_at", "updated_at"])
+
+
+class McpAuditLog(UUIDModel, TimestampedModel):
+    """Append-only audit of MCP write/delete actions (no secrets)."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="mcp_audit_logs")
+    token = models.ForeignKey(
+        PersonalAccessToken, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="audit_logs",
+    )
+    tool = models.CharField(max_length=160)
+    kind = models.CharField(max_length=16)  # write | delete
+    entity = models.CharField(max_length=255, blank=True, default="")
+    status = models.CharField(max_length=16, default="ok")  # ok | error
+    detail = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        db_table = "identity_mcp_audit_logs"
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["user", "-created_at"])]

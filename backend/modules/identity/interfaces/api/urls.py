@@ -7,7 +7,7 @@ from modules.identity.interfaces.api.views import (
     CustomTokenBlacklistView, CustomTokenObtainPairView,
     CustomTokenRefreshView,
     register, verify_email, request_password_reset, confirm_password_reset,
-    UserViewSet, UserSessionViewSet, PersonalAccessTokenViewSet,
+    UserViewSet, UserSessionViewSet, PersonalAccessTokenViewSet, McpAuditLogView,
 )
 
 router = DefaultRouter()
@@ -38,5 +38,6 @@ urlpatterns = [
         ),
         name="me",
     ),
+    path("mcp-audit/", McpAuditLogView.as_view(), name="mcp_audit"),
     path("", include(router.urls)),
 ]

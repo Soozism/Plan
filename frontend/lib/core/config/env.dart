@@ -1,10 +1,18 @@
-/// Build-time configuration. Override with:
-///   --dart-define=API_BASE_URL=https://api.example.com
+import 'runtime_config_stub.dart'
+    if (dart.library.js_interop) 'runtime_config_web.dart';
+
+/// Configuration: runtime `window.__PLAN_API_BASE_URL__` (set by
+/// config.js, generated from the API_BASE_URL env var when the web
+/// container starts) wins over the build-time
+/// --dart-define=API_BASE_URL=https://api.example.com.
 abstract final class Env {
-  static const String apiBaseUrl = String.fromEnvironment(
+  static const String _buildTimeApiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: 'http://localhost:8000',
   );
+
+  static String get apiBaseUrl =>
+      runtimeApiBaseUrl() ?? _buildTimeApiBaseUrl;
 
   /// Legacy flag, kept so existing --dart-define invocations keep working.
   /// The BR-04..BR-10 modules are wired to real endpoints; nothing is

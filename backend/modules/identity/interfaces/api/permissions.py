@@ -21,6 +21,8 @@ _PAT_FORBIDDEN_FRAGMENTS = (
 
 def pat_may_access(record, method, path) -> bool:
     """Single source of truth for PAT scope/path rules."""
+    if path.rstrip("/").endswith("/identity/mcp-audit") and method == "POST":
+        return True  # append-only audit of the token's own actions
     if any(fragment in path for fragment in _PAT_FORBIDDEN_FRAGMENTS):
         return path.rstrip("/").endswith("/identity/tokens/me") and method in SAFE_METHODS
     if method in SAFE_METHODS:

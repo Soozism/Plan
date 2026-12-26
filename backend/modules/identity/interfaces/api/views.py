@@ -12,7 +12,7 @@ from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from django.contrib.auth import get_user_model
 from django.utils import timezone
-from modules.identity.infrastructure.models import PersonalAccessToken, User, UserSession
+from modules.identity.infrastructure.models import McpAuditLog, PersonalAccessToken, User, UserSession
 from modules.identity.application.services import IdentityService
 from modules.identity.interfaces.api.serializers import (
     UserSerializer, UserRegistrationSerializer, UserLoginSerializer,
@@ -333,3 +333,33 @@ class PersonalAccessTokenViewSet(viewsets.GenericViewSet):
         data = self.get_serializer(auth).data
         data["user_id"] = str(request.user.id)
         return Response(data)
+
+
+class McpAuditLogView(__import__("rest_framework.views", fromlist=["APIView"]).APIView):
+    """Append/list MCP write+delete audit entries for the token owner."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        rows = McpAuditLog.objects.filter(user=request.user)[:200]
+        return Response([
+            {"id": str(r.id), "tool": r.tool, "kind": r.kind,
+             "entity": r.entity, "status": r.status, "detail": r.detail,
+             "token_id": str(r.token_id) if r.token_id else None,
+             "created_at": r.created_at.isoformat()}
+            for r in rows
+        ])
+
+    def post(self, request):
+        auth = getattr(request, "auth", None)
+        data = request.data or {}
+        row = McpAuditLog.objects.create(
+            user=request.user,
+            token=auth if isinstance(auth, PersonalAccessToken) else None,
+            tool=str(data.get("tool", ""))[:160],
+            kind=str(data.get("kind", "write"))[:16],
+            entity=str(data.get("entity", ""))[:255],
+            status=str(data.get("status", "ok"))[:16],
+            detail=str(data.get("detail", ""))[:255],
+        )
+        return Response({"id": str(row.id)}, status=status.HTTP_201_CREATED)
