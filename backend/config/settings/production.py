@@ -68,13 +68,14 @@ STRUCTLOG_JSON_LOGS = True
 # baked into the image at /app/plan-cache-ca.crt, so verify against it
 # when present and fall back to CERT_NONE only without it. A URL that
 # already specifies ssl_cert_reqs is left untouched.
-def _rediss_url(url):
+def _rediss_url(url, cert_reqs):
     if url.startswith("rediss://") and "ssl_cert_reqs" not in url:
         sep = "&" if "?" in url else "?"
         ca = os.environ.get("REDIS_CA_CERT", "/app/plan-cache-ca.crt")
         if os.path.exists(ca):
-            return f"{url}{sep}ssl_cert_reqs=CERT_REQUIRED&ssl_ca_certs={ca}"
-        return f"{url}{sep}ssl_cert_reqs=CERT_NONE"
+            return f"{url}{sep}ssl_cert_reqs={cert_reqs}&ssl_ca_certs={ca}"
+        none = "CERT_NONE" if cert_reqs == "CERT_REQUIRED" else "none"
+        return f"{url}{sep}ssl_cert_reqs={none}"
     return url
 
 
@@ -87,11 +88,14 @@ if os.path.exists(_db_ca):
         {"sslmode": "verify-full", "sslrootcert": _db_ca})
 
 if os.environ.get("REDIS_URL"):
-    _redis_url = _rediss_url(os.environ["REDIS_URL"])
-    CACHES["default"]["LOCATION"] = _redis_url  # noqa: F405
+    # redis-py (django-redis cache) wants ssl_cert_reqs=required, while
+    # Celery's redis backend wants CERT_REQUIRED; same CA either way.
+    CACHES["default"]["LOCATION"] = _rediss_url(  # noqa: F405
+        os.environ["REDIS_URL"], "required")
     if not os.environ.get("CELERY_BROKER_URL"):
-        CELERY_BROKER_URL = _redis_url
-        CELERY_RESULT_BACKEND = _redis_url
+        _celery_url = _rediss_url(os.environ["REDIS_URL"], "CERT_REQUIRED")
+        CELERY_BROKER_URL = _celery_url
+        CELERY_RESULT_BACKEND = _celery_url
 
 # Serve collected static files (admin) from the API process itself.
 try:
