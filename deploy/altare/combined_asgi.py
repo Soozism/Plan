@@ -29,7 +29,11 @@ def _get_mcp_app():
 
 async def application(scope, receive, send):
     path = scope.get("path", "")
-    if scope["type"] == "http" and (path == "/healthz" or path.startswith("/mcp")):
+    # Lifespan must reach the MCP app so its session manager task group
+    # starts; Django's ASGI app has no lifespan work.
+    if scope["type"] == "lifespan":
+        await _get_mcp_app()(scope, receive, send)
+    elif scope["type"] == "http" and (path == "/healthz" or path.startswith("/mcp")):
         await _get_mcp_app()(scope, receive, send)
     else:
         await _django_app(scope, receive, send)

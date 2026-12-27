@@ -312,6 +312,18 @@ def http_app():
     limiter = _RateLimiter(int(os.environ.get("MCP_RATE_LIMIT", "120")))
 
     async def guarded(scope, receive, send):
+        if scope["type"] == "lifespan":
+            # Run the SDK session manager for the app's lifetime;
+            # without this every authenticated request fails with
+            # "Task group is not initialized".
+            async with app.router.lifespan_context(app):
+                while True:
+                    message = await receive()
+                    if message["type"] == "lifespan.startup":
+                        await send({"type": "lifespan.startup.complete"})
+                    elif message["type"] == "lifespan.shutdown":
+                        await send({"type": "lifespan.shutdown.complete"})
+                        return
         if scope["type"] == "http" and scope.get("path") == "/healthz":
             await JSONResponse({"status": "ok"})(scope, receive, send)
             return
