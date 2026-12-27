@@ -302,10 +302,10 @@ def http_app():
         streamable_http_path="/mcp", stateless_http=True, json_response=True,
         transport_security=TransportSecuritySettings(
             allowed_hosts=allowed_hosts,
-            allowed_origins=[
-                "https://plan-api.go.altare.global",
-                "http://46.100.234.41:8081",
-            ],
+            # Non-browser MCP clients may send an Origin we cannot
+            # enumerate (e.g. a credential proxy); PAT bearer auth is
+            # the real gate here, so origin validation is off.
+            validate_origin=False,
         ),
     )
     limiter = _RateLimiter(int(os.environ.get("MCP_RATE_LIMIT", "120")))
