@@ -14,9 +14,10 @@ RUN pip install . "mcp==2.4.1" \
  && mkdir -p /app/backend/staticfiles /data \
  && chown -R plan:plan /app /data
 COPY deploy/altare/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+COPY deploy/altare/combined_asgi.py /app/combined_asgi.py
+RUN chmod +x /entrypoint.sh && chown plan:plan /app/combined_asgi.py
 USER plan
 EXPOSE 8000
 HEALTHCHECK --interval=20s --timeout=5s --retries=5 \
-  CMD python -c "import os,urllib.request; urllib.request.urlopen(f\"http://127.0.0.1:{os.environ.get('PORT','8000')}/api/health/\" if os.environ.get('APP_ROLE','api')=='api' else f\"http://127.0.0.1:{os.environ.get('PORT','8000')}/healthz\")" || exit 1
+  CMD python -c "import os,urllib.request; urllib.request.urlopen(f\"http://127.0.0.1:{os.environ.get('PORT','8000')}/healthz\" if os.environ.get('APP_ROLE','api')=='mcp' else f\"http://127.0.0.1:{os.environ.get('PORT','8000')}/api/health/\")" || exit 1
 ENTRYPOINT ["/entrypoint.sh"]
