@@ -1,4 +1,5 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Holds credentials for the API client.
 ///
@@ -14,6 +15,14 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 ///   IndexedDB, so it is not readable as plaintext from localStorage,
 ///   though like any JS-reachable storage it is not a substitute for
 ///   an HttpOnly cookie if the backend ever offers one.
+///
+/// WebCrypto (`crypto.subtle`) only exists in secure contexts
+/// (HTTPS or localhost). On a plain-HTTP origin the secure-storage
+/// write throws or never completes, which used to hang login forever
+/// after a successful 200 response. Every storage operation therefore
+/// has a timeout and falls back to SharedPreferences (localStorage on
+/// web) so the session still persists; on HTTPS the encrypted store
+/// is used as before.
 abstract interface class TokenStore {
   String? get accessToken;
   Future<String?> readRefreshToken();
@@ -30,15 +39,32 @@ class SecureTokenStore implements TokenStore {
             );
 
   static const _kRefresh = 'personal_os.refresh_token';
+  static const _timeout = Duration(seconds: 3);
 
   final FlutterSecureStorage _storage;
   String? _access;
 
+  /// True once the encrypted store has failed (e.g. insecure origin);
+  /// from then on go straight to the fallback.
+  bool _secureUnavailable = false;
+
   @override
   String? get accessToken => _access;
 
+  Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
+
   @override
-  Future<String?> readRefreshToken() => _storage.read(key: _kRefresh);
+  Future<String?> readRefreshToken() async {
+    if (!_secureUnavailable) {
+      try {
+        final value = await _storage.read(key: _kRefresh).timeout(_timeout);
+        if (value != null) return value;
+      } catch (_) {
+        _secureUnavailable = true;
+      }
+    }
+    return (await _prefs).getString(_kRefresh);
+  }
 
   @override
   Future<void> writeTokens({required String access, String? refresh}) async {
@@ -46,9 +72,16 @@ class SecureTokenStore implements TokenStore {
     // A null refresh means "backend did not rotate"; keep the stored
     // one. Callers establishing a brand-new session (login) clear the
     // store first so a previous account's token can never survive.
-    if (refresh != null) {
-      await _storage.write(key: _kRefresh, value: refresh);
+    if (refresh == null) return;
+    if (!_secureUnavailable) {
+      try {
+        await _storage.write(key: _kRefresh, value: refresh).timeout(_timeout);
+        return;
+      } catch (_) {
+        _secureUnavailable = true;
+      }
     }
+    await (await _prefs).setString(_kRefresh, refresh);
   }
 
   @override
@@ -59,7 +92,14 @@ class SecureTokenStore implements TokenStore {
   @override
   Future<void> clear() async {
     _access = null;
-    await _storage.delete(key: _kRefresh);
+    if (!_secureUnavailable) {
+      try {
+        await _storage.delete(key: _kRefresh).timeout(_timeout);
+      } catch (_) {
+        _secureUnavailable = true;
+      }
+    }
+    await (await _prefs).remove(_kRefresh);
   }
 }
 
