@@ -64,11 +64,16 @@ STRUCTLOG_JSON_LOGS = True
 # Altare managed Valkey: one REDIS_URL (rediss://) for cache + Celery.
 # Celery's redis backend refuses rediss:// without ssl_cert_reqs, and
 # django-redis needs it too. Altare's managed Valkey presents a
-# self-signed certificate (verified live 2026-12-27), so verification
-# must be off unless the URL already specifies ssl_cert_reqs itself.
+# self-signed certificate (verified live 2026-12-27); its CA cert is
+# baked into the image at /app/plan-cache-ca.crt, so verify against it
+# when present and fall back to CERT_NONE only without it. A URL that
+# already specifies ssl_cert_reqs is left untouched.
 def _rediss_url(url):
     if url.startswith("rediss://") and "ssl_cert_reqs" not in url:
         sep = "&" if "?" in url else "?"
+        ca = os.environ.get("REDIS_CA_CERT", "/app/plan-cache-ca.crt")
+        if os.path.exists(ca):
+            return f"{url}{sep}ssl_cert_reqs=CERT_REQUIRED&ssl_ca_certs={ca}"
         return f"{url}{sep}ssl_cert_reqs=CERT_NONE"
     return url
 

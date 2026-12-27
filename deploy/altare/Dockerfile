@@ -15,7 +15,8 @@ RUN pip install . "mcp==2.4.1" \
  && chown -R plan:plan /app /data
 COPY deploy/altare/entrypoint.sh /entrypoint.sh
 COPY deploy/altare/combined_asgi.py /app/combined_asgi.py
-RUN chmod +x /entrypoint.sh && chown plan:plan /app/combined_asgi.py
+COPY deploy/altare/plan-cache-ca.crt /app/plan-cache-ca.crt
+RUN chmod +x /entrypoint.sh && chown plan:plan /app/combined_asgi.py /app/plan-cache-ca.crt
 USER plan
 EXPOSE 8000
 HEALTHCHECK --interval=20s --timeout=5s --retries=5 \
