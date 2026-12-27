@@ -62,9 +62,23 @@ STRUCTLOG_JSON_LOGS = True
 
 
 # Altare managed Valkey: one REDIS_URL (rediss://) for cache + Celery.
-if os.environ.get("REDIS_URL") and not os.environ.get("CELERY_BROKER_URL"):
-    CELERY_BROKER_URL = os.environ["REDIS_URL"]
-    CELERY_RESULT_BACKEND = os.environ["REDIS_URL"]
+# Celery's redis backend refuses rediss:// without ssl_cert_reqs, and
+# django-redis needs it too. Altare's managed Valkey presents a
+# self-signed certificate (verified live 2026-12-27), so verification
+# must be off unless the URL already specifies ssl_cert_reqs itself.
+def _rediss_url(url):
+    if url.startswith("rediss://") and "ssl_cert_reqs" not in url:
+        sep = "&" if "?" in url else "?"
+        return f"{url}{sep}ssl_cert_reqs=CERT_NONE"
+    return url
+
+
+if os.environ.get("REDIS_URL"):
+    _redis_url = _rediss_url(os.environ["REDIS_URL"])
+    CACHES["default"]["LOCATION"] = _redis_url  # noqa: F405
+    if not os.environ.get("CELERY_BROKER_URL"):
+        CELERY_BROKER_URL = _redis_url
+        CELERY_RESULT_BACKEND = _redis_url
 
 # Serve collected static files (admin) from the API process itself.
 try:
