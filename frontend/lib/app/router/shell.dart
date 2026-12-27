@@ -7,6 +7,7 @@ import '../../app/localization/generated/app_localizations.dart';
 import '../../app/widgets/global_actions.dart';
 import '../../app/widgets/orbit_composer.dart';
 import '../../core/design_system/components/buttons.dart';
+import '../../core/design_system/components/glass.dart';
 import '../../core/design_system/components/motif.dart';
 import '../../core/design_system/components/surfaces.dart';
 import '../../core/design_system/tokens.dart';
@@ -125,7 +126,8 @@ class _AppShellState extends ConsumerState<AppShell> {
         autofocus: true,
         child: Scaffold(
           backgroundColor: c.canvas,
-          body: SafeArea(
+          body: AmbientBackground(
+            child: SafeArea(
             child: Stack(
               children: [
                 Column(
@@ -182,6 +184,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                     ),
                   ),
               ],
+            ),
             ),
           ),
         ),

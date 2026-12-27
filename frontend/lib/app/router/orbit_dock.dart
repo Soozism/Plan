@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/widgets/orbit_composer.dart';
+import '../../core/design_system/components/glass.dart';
 import '../../core/design_system/tokens.dart';
 import '../../core/design_system/typography.dart';
 import '../../features/projects/presentation/projects_controller.dart';
@@ -430,16 +431,15 @@ class _OrbitDockState extends ConsumerState<OrbitDock> {
     final dockBar = GestureDetector(
       onLongPress: () => showDockCustomize(context),
       onSecondaryTap: () => showDockCustomize(context),
-      child: Container(
+      child: GlassSurface(
+        borderRadius: BorderRadius.circular(34),
+        tint: c.surfaceRaised,
+        alpha: 0.58,
+        blur: Glass.blurDock,
+        child: Container(
         width: vertical ? dockWidth : null,
         padding: EdgeInsets.symmetric(
             horizontal: vertical ? 7 : 10, vertical: vertical ? 10 : 7),
-        decoration: BoxDecoration(
-          color: c.surfaceRaised.withValues(alpha: 0.97),
-          borderRadius: BorderRadius.circular(30),
-          border: Border.all(color: c.border),
-          boxShadow: Elevation.level3,
-        ),
         child: vertical
             ? Column(
                 mainAxisSize: MainAxisSize.min,
@@ -474,6 +474,7 @@ class _OrbitDockState extends ConsumerState<OrbitDock> {
                     ),
                 ],
               ),
+        ),
       ),
     );
 

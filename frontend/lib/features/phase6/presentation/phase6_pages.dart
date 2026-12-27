@@ -10,6 +10,7 @@ import '../../../core/design_system/components/surfaces.dart';
 import '../../../core/design_system/tokens.dart';
 import '../../../core/design_system/typography.dart';
 import '../../../core/errors/error_copy.dart';
+import '../../../core/utils/clipboard.dart';
 import '../../../core/utils/jalali.dart';
 import '../data/phase6_repository.dart';
 import '../domain/phase6.dart';
@@ -175,7 +176,7 @@ class _ShareBoardPanelState extends ConsumerState<ShareBoardPanel> {
 
   Future<void> _copy(BoardShareLink share) async {
     final l10n = AppLocalizations.of(context);
-    await Clipboard.setData(ClipboardData(text: share.copyableUrl));
+    await copyText(share.copyableUrl);
     if (!mounted) return;
     setState(() => _message = l10n.p6ShareCopied);
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(

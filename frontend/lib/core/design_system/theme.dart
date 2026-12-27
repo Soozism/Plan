@@ -91,7 +91,7 @@ abstract final class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         isDense: true,
         filled: true,
-        fillColor: colors.surface,
+        fillColor: colors.surface.withValues(alpha: isDark ? 0.55 : 0.66),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
         constraints: const BoxConstraints(minHeight: Space.controlHeight),
@@ -125,7 +125,7 @@ abstract final class AppTheme {
         ),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: colors.surfaceRaised,
+        backgroundColor: colors.surfaceRaised.withValues(alpha: 0.82),
         contentTextStyle: type.body.copyWith(color: colors.textPrimary),
         actionTextColor: colors.accentText,
         behavior: SnackBarBehavior.floating,
@@ -134,7 +134,7 @@ abstract final class AppTheme {
         insetPadding: const EdgeInsets.all(Space.lg),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: colors.surface,
+        backgroundColor: colors.surface.withValues(alpha: 0.6),
         selectedColor: colors.accentSubtle,
         disabledColor: colors.surfaceSunken,
         side: BorderSide(color: colors.border),
@@ -142,7 +142,7 @@ abstract final class AppTheme {
         secondaryLabelStyle:
             type.bodySecondary.copyWith(color: colors.accentText),
         padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 6),
-        shape: const RoundedRectangleBorder(borderRadius: Radii.allSm),
+        shape: const RoundedRectangleBorder(borderRadius: Radii.allFull),
         showCheckmark: false,
       ),
       tabBarTheme: TabBarThemeData(
@@ -165,7 +165,7 @@ abstract final class AppTheme {
         shape: const RoundedRectangleBorder(borderRadius: Radii.allMd),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: colors.surfaceRaised,
+        backgroundColor: colors.surfaceRaised.withValues(alpha: 0.88),
         surfaceTintColor: Colors.transparent,
         elevation: 24,
         shape: RoundedRectangleBorder(borderRadius: Radii.allLg, side: BorderSide(color: colors.border)),
@@ -173,20 +173,20 @@ abstract final class AppTheme {
         contentTextStyle: type.bodySecondary,
       ),
       cardTheme: CardThemeData(
-        color: colors.surface,
+        color: colors.surface.withValues(alpha: 0.72),
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         shape: RoundedRectangleBorder(
             borderRadius: Radii.allMd, side: BorderSide(color: colors.border)),
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: colors.surfaceRaised,
+        backgroundColor: colors.surfaceRaised.withValues(alpha: 0.88),
         surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.vertical(top: Radii.lg)),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: colors.surfaceRaised,
+        color: colors.surfaceRaised.withValues(alpha: 0.9),
         surfaceTintColor: Colors.transparent,
         elevation: 8,
         shape: RoundedRectangleBorder(
