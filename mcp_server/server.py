@@ -316,8 +316,12 @@ def http_app():
             await response(scope, receive, send)
             return
         # Validate against the backend and learn scopes before serving.
+        # In a thread: the client is synchronous, and in the single-app
+        # deployment the API is this same process — blocking the event
+        # loop here deadlocks the validation request against itself.
         try:
-            info = PersonalOsClient(API_URL, token).get("/identity/tokens/me/")
+            info = await asyncio.to_thread(
+                PersonalOsClient(API_URL, token).get, "/identity/tokens/me/") 
         except ApiError as error:
             status = 401 if error.status in (401, 403) else 502
             response = JSONResponse(
