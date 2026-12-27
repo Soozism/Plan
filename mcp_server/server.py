@@ -287,9 +287,26 @@ def http_app():
     """Streamable HTTP ASGI app guarded by PAT bearer auth + rate limit."""
     from starlette.responses import JSONResponse
 
+    from mcp.server.transport_security import TransportSecuritySettings
+
     server = build_server()
+    allowed_hosts = [
+        h.strip() for h in os.environ.get(
+            "MCP_ALLOWED_HOSTS",
+            "plan-api.go.altare.global,plan-api.go.altare.global:*"
+            ",nl-ams05.altare.global:*,localhost,localhost:*"
+            ",127.0.0.1,127.0.0.1:*",
+        ).split(",") if h.strip()
+    ]
     app = server.streamable_http_app(
         streamable_http_path="/mcp", stateless_http=True, json_response=True,
+        transport_security=TransportSecuritySettings(
+            allowed_hosts=allowed_hosts,
+            allowed_origins=[
+                "https://plan-api.go.altare.global",
+                "http://46.100.234.41:8081",
+            ],
+        ),
     )
     limiter = _RateLimiter(int(os.environ.get("MCP_RATE_LIMIT", "120")))
 
