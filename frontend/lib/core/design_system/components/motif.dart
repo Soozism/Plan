@@ -64,23 +64,19 @@ class _GirihPainter extends CustomPainter {
   bool shouldRepaint(_GirihPainter old) => old.color != color || old.stroke != stroke;
 }
 
-/// The app mark: girih star in a deep-teal tile (saffron centre dot).
+/// The app mark: the Personal OS P logo (transparent asset).
 class BrandMark extends StatelessWidget {
   const BrandMark({super.key, this.size = 30});
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    return Container(
+    return Image.asset(
+      'assets/logo.png',
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: c.accent,
-        borderRadius: BorderRadius.circular(size * 0.3),
-      ),
-      alignment: Alignment.center,
-      child: GirihStar(size: size * 0.68, color: c.onAccent, stroke: 1.4),
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
     );
   }
 }
