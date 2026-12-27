@@ -2,7 +2,6 @@
 .env
 .venv
 venv
-frontend
 docs
 frontend_prompt.md
 prompt.md
@@ -15,3 +14,11 @@ media
 .mypy_cache
 .ruff_cache
 htmlcov
+# frontend/ must stay in the build context: deploy/altare/Dockerfile.web
+# COPYs it. Only its build outputs are excluded.
+frontend/build
+frontend/.dart_tool
+frontend/.pub-cache
+frontend/android
+frontend/ios
+frontend/windows
