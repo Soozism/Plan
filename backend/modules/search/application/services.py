@@ -14,7 +14,7 @@ ALL_TYPES = (
     "transaction", "event", "attachment", "interaction",
     "budget", "payee", "account", "journal_entry",
     "recurring_transaction", "reconciliation", "contact_event",
-    "project_node", "milestone", "key_result",
+    "project_node", "milestone", "key_result", "area",
 )
 TYPE_ALIASES = {
     "finance": "transaction", "transactions": "transaction",
@@ -107,6 +107,16 @@ def _habits(owner, q):
         "habit", h, h.title, h.status, f"/habits/{h.id}"
     )
 
+
+
+def _areas(owner, q):
+    from modules.core.infrastructure.models import Area
+    qs = Area.objects.for_owner(owner).filter(
+        Q(name__icontains=q) | Q(description__icontains=q)
+    ).order_by("-updated_at")
+    return qs, lambda a: _item(
+        "area", a, a.name,
+        "archived" if a.archived else "area", f"/areas/{a.id}")
 
 
 def _transactions(owner, q):
@@ -299,6 +309,7 @@ _SEARCHERS = {
     "project_node": _project_nodes,
     "milestone": _milestones,
     "key_result": _key_results,
+    "area": _areas,
 }
 
 
