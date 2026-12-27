@@ -7,6 +7,7 @@ import '../../../core/api/api_result.dart';
 import '../../../core/design_system/components/buttons.dart';
 import '../../../core/design_system/components/motif.dart';
 import '../../../core/design_system/components/fields.dart';
+import '../../../core/design_system/components/glass.dart';
 import '../../../core/design_system/components/surfaces.dart';
 import '../../../core/design_system/tokens.dart';
 import '../../../core/design_system/typography.dart';
@@ -35,7 +36,8 @@ class AuthScaffold extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     return Scaffold(
       backgroundColor: c.canvas,
-      body: SafeArea(
+      body: AmbientBackground(
+        child: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(Space.xl),
@@ -60,15 +62,13 @@ class AuthScaffold extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: Space.xl),
-                  Container(
-                    padding: const EdgeInsets.all(Space.xl),
-                    decoration: BoxDecoration(
-                      color: c.sheet,
+                  GlassReveal(
+                    child: GlassSurface(
                       borderRadius: Radii.allXl,
-                      border: Border.all(color: c.border),
-                      boxShadow: Elevation.sheet,
-                    ),
-                    child: Column(
+                      blur: Glass.blurDialog,
+                      child: Padding(
+                        padding: const EdgeInsets.all(Space.xl),
+                        child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(title, style: t.pageTitle),
@@ -77,8 +77,10 @@ class AuthScaffold extends StatelessWidget {
                           Text(subtitle!, style: t.bodySecondary),
                         ],
                         const SizedBox(height: Space.lg),
-                        child,
-                      ],
+                          child,
+                        ],
+                        ),
+                      ),
                     ),
                   ),
                   if (footer != null) ...[
@@ -89,6 +91,7 @@ class AuthScaffold extends StatelessWidget {
               ),
             ),
           ),
+        ),
         ),
       ),
     );

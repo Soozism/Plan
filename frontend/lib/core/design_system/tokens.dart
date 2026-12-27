@@ -380,9 +380,9 @@ abstract final class Space {
 /// xl floating content sheet.
 abstract final class Radii {
   static const Radius xs = Radius.circular(6);
-  static const Radius sm = Radius.circular(8);
-  static const Radius md = Radius.circular(12);
-  static const Radius lg = Radius.circular(16);
+  static const Radius sm = Radius.circular(12);
+  static const Radius md = Radius.circular(16);
+  static const Radius lg = Radius.circular(22);
   static const Radius xl = Radius.circular(20);
   static const Radius full = Radius.circular(999);
 
@@ -402,6 +402,12 @@ abstract final class Motion {
   static const Duration slow = Duration(milliseconds: 240);
   static const Duration page = Duration(milliseconds: 220);
   static const Duration exit = Duration(milliseconds: 140);
+
+  /// Liquid Glass spring settle (slight overshoot).
+  static const Duration spring = Duration(milliseconds: 420);
+  static const Duration reveal = Duration(milliseconds: 520);
+  static const Curve springCurve = Cubic(0.22, 1.36, 0.36, 1);
+  static const Curve fluidCurve = Cubic(0.32, 0.72, 0, 1);
 
   static const Curve standard = Curves.easeOutCubic;
   static const Curve emphasized = Cubic(0.22, 0.7, 0.2, 1);

@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/localization/generated/app_localizations.dart';
@@ -17,6 +16,7 @@ import '../../auth/presentation/auth_controller.dart';
 import '../../phase6/presentation/phase6_pages.dart' show HardeningPanel;
 import '../domain/user_settings.dart';
 import 'settings_controller.dart';
+import '../../../core/utils/clipboard.dart';
 import '../../../core/utils/jalali.dart';
 
 class SettingsPage extends ConsumerWidget {
@@ -1322,8 +1322,10 @@ class _TokensSection extends ConsumerWidget {
             icon: Icons.copy_rounded,
             variant: AppButtonVariant.secondary,
             onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: plaintext));
-              if (ctx.mounted) _snack(ctx, l10n.settingsTokenCopied);
+              final ok = await copyText(plaintext);
+              if (ctx.mounted) {
+                _snack(ctx, ok ? l10n.settingsTokenCopied : plaintext);
+              }
             },
           ),
           AppButton(

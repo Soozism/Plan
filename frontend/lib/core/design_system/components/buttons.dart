@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens.dart';
+import 'glass.dart';
 import '../typography.dart';
 
 enum AppButtonVariant { primary, secondary, ghost, danger, link }
@@ -49,7 +50,7 @@ class AppButton extends StatelessWidget {
     };
     final bg = switch (variant) {
       AppButtonVariant.primary => c.accent,
-      AppButtonVariant.secondary => c.surface,
+      AppButtonVariant.secondary => c.surface.withValues(alpha: 0.66),
       AppButtonVariant.ghost => Colors.transparent,
       AppButtonVariant.danger => c.error,
       AppButtonVariant.link => Colors.transparent,
@@ -67,7 +68,7 @@ class AppButton extends StatelessWidget {
       tapTargetSize: MaterialTapTargetSize.padded,
       visualDensity: VisualDensity.standard,
       shape: const WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: Radii.allSm)),
+          RoundedRectangleBorder(borderRadius: Radii.allFull)),
       backgroundColor: WidgetStateProperty.resolveWith((states) {
         if (!_enabled) {
           return variant == AppButtonVariant.primary ||
@@ -80,7 +81,7 @@ class AppButton extends StatelessWidget {
               ? c.accentHover
               : variant == AppButtonVariant.secondary ||
                       variant == AppButtonVariant.ghost
-                  ? c.surfaceHover
+                  ? c.surfaceHover.withValues(alpha: 0.85)
                   : bg;
         }
         if (states.contains(WidgetState.hovered) ||
@@ -89,7 +90,7 @@ class AppButton extends StatelessWidget {
               ? c.accentHover
               : variant == AppButtonVariant.secondary ||
                       variant == AppButtonVariant.ghost
-                  ? c.surfaceHover
+                  ? c.surfaceHover.withValues(alpha: 0.85)
                   : bg;
         }
         return bg;
@@ -162,8 +163,9 @@ class AppButton extends StatelessWidget {
           child: child),
     };
 
-    if (tooltip == null) return button;
-    return Tooltip(message: tooltip!, child: button);
+    final pressable = GlassPressable(enabled: _enabled, child: button);
+    if (tooltip == null) return pressable;
+    return Tooltip(message: tooltip!, child: pressable);
   }
 
   Color foregroundOf(BuildContext context) {
@@ -210,7 +212,9 @@ class AppIconButton extends StatelessWidget {
                 : c.textSecondary;
     return Tooltip(
       message: tooltip,
-      child: IconButton(
+      child: GlassPressable(
+        enabled: enabled,
+        child: IconButton(
         tooltip: null,
         onPressed: onPressed,
         icon: Icon(icon, size: 18),
@@ -220,7 +224,7 @@ class AppIconButton extends StatelessWidget {
           tapTargetSize: MaterialTapTargetSize.padded,
           padding: const WidgetStatePropertyAll(EdgeInsets.zero),
           shape: const WidgetStatePropertyAll(
-              RoundedRectangleBorder(borderRadius: Radii.allSm)),
+              RoundedRectangleBorder(borderRadius: Radii.allFull)),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
             if (selected) return c.accentSubtle;
             if (states.contains(WidgetState.hovered) ||
@@ -236,6 +240,7 @@ class AppIconButton extends StatelessWidget {
                   ? BorderSide(color: c.focusRing, width: 2)
                   : BorderSide.none),
           elevation: const WidgetStatePropertyAll(0),
+        ),
         ),
       ),
     );

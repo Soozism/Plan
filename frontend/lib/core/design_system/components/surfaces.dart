@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens.dart';
+import 'glass.dart';
 import '../typography.dart';
 
 /// A content surface: one background step + optional hairline. Never nest panels
@@ -31,13 +32,8 @@ class AppPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: Radii.allMd,
-        border: Border.all(color: c.border),
-      ),
-      clipBehavior: Clip.antiAlias,
+    return GlassSurface(
+      borderRadius: Radii.allMd,
       child: LayoutBuilder(
         builder: (context, constraints) {
           // Exact-height allocation (Expanded panel): body gets the

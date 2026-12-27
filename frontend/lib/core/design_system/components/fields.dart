@@ -7,7 +7,7 @@ import '../tokens.dart';
 import '../typography.dart';
 
 /// Labelled text input. Label above, helper/error below, no floating label.
-class AppTextField extends StatelessWidget {
+class AppTextField extends StatefulWidget {
   const AppTextField({
     super.key,
     required this.label,
@@ -52,9 +52,46 @@ class AppTextField extends StatelessWidget {
   final FormFieldValidator<String>? validator;
 
   @override
+  State<AppTextField> createState() => _AppTextFieldState();
+}
+
+class _AppTextFieldState extends State<AppTextField> {
+  bool _revealed = false;
+
+  @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
+    final label = widget.label;
+    final hint = widget.hint;
+    final helper = widget.helper;
+    final errorText = widget.errorText;
+    final prefixIcon = widget.prefixIcon;
+    // Password fields get a show/hide eye unless caller gave a suffix.
+    final suffix = widget.suffix ??
+        (widget.obscureText
+            ? IconButton(
+                tooltip: isFaLocale(
+                        Localizations.localeOf(context).toLanguageTag())
+                    ? (_revealed ? 'پنهان کردن رمز' : 'نمایش رمز')
+                    : (_revealed ? 'Hide password' : 'Show password'),
+                icon: Icon(
+                  _revealed
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  size: 18,
+                  color: c.textTertiary,
+                ),
+                onPressed: widget.enabled
+                    ? () => setState(() => _revealed = !_revealed)
+                    : null,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(40, 40),
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
+              )
+            : null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -66,19 +103,19 @@ class AppTextField extends StatelessWidget {
                     style: t.label.copyWith(color: c.textSecondary)))),
         const SizedBox(height: Space.labelGap),
         TextFormField(
-          controller: controller,
-          focusNode: focusNode,
-          obscureText: obscureText,
-          enabled: enabled,
-          autofocus: autofocus,
-          keyboardType: keyboardType,
-          textInputAction: textInputAction,
-          autofillHints: autofillHints,
-          maxLines: maxLines,
-          inputFormatters: inputFormatters,
-          validator: validator,
-          onChanged: onChanged,
-          onFieldSubmitted: onSubmitted,
+          controller: widget.controller,
+          focusNode: widget.focusNode,
+          obscureText: widget.obscureText && !_revealed,
+          enabled: widget.enabled,
+          autofocus: widget.autofocus,
+          keyboardType: widget.keyboardType,
+          textInputAction: widget.textInputAction,
+          autofillHints: widget.autofillHints,
+          maxLines: widget.maxLines,
+          inputFormatters: widget.inputFormatters,
+          validator: widget.validator,
+          onChanged: widget.onChanged,
+          onFieldSubmitted: widget.onSubmitted,
           style: t.body.copyWith(color: c.textPrimary),
           cursorColor: c.accent,
           cursorWidth: 1.5,
@@ -101,7 +138,7 @@ class AppTextField extends StatelessWidget {
         ),
         if (helper != null && errorText == null) ...[
           const SizedBox(height: Space.xs),
-          Text(helper!, style: t.caption),
+          Text(helper, style: t.caption),
         ],
       ],
     );

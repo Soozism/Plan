@@ -13,6 +13,7 @@ import '../../core/design_system/tokens.dart';
 import '../../core/design_system/typography.dart';
 import '../../core/errors/app_error.dart';
 import '../../core/errors/error_copy.dart';
+import '../../core/utils/clipboard.dart';
 import '../../core/utils/jalali.dart';
 import '../../features/notes/data/notes_repository.dart';
 import '../../features/notes/domain/note.dart';
@@ -938,7 +939,7 @@ String shortcutLabel(String key) {
 /// Copies technical details for support without exposing tokens.
 Future<void> copyErrorDetails(BuildContext context, AppError error) async {
   final text = 'code=${errorCodeOf(error)} request=${error.requestId ?? '-'}';
-  await Clipboard.setData(ClipboardData(text: text));
+  await copyText(text);
   if (context.mounted) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(content: Text('Copied: $text')),
