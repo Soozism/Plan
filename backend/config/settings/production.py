@@ -78,6 +78,14 @@ def _rediss_url(url):
     return url
 
 
+# Altare managed Postgres: DATABASE_URL carries sslmode=require, which
+# encrypts but does not verify the server. Its self-signed CA cert is
+# baked into the image; upgrade to verify-full against it when present.
+_db_ca = os.environ.get("DATABASE_CA_CERT", "/app/plan-db-ca.crt")
+if os.path.exists(_db_ca):
+    DATABASES["default"].setdefault("OPTIONS", {}).update(  # noqa: F405
+        {"sslmode": "verify-full", "sslrootcert": _db_ca})
+
 if os.environ.get("REDIS_URL"):
     _redis_url = _rediss_url(os.environ["REDIS_URL"])
     CACHES["default"]["LOCATION"] = _redis_url  # noqa: F405
