@@ -16,6 +16,7 @@ Env:
   MCP_RATE_LIMIT        HTTP requests/minute per token (default 120)
 """
 import argparse
+import asyncio
 import contextvars
 import json
 import os
